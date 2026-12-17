@@ -286,7 +286,8 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   it never refuses them or skips them silently. A plan with no yielding sale reconciles every year.
   The engine's first yielding sale is read from its own rows by the same test
   (`first_yielding_sale`); when it falls in another year the years are compared up to the
-  earlier one and both are reported, never refused. With H2 undone the shipped example
+  earlier one and both are reported only when the two taxable withdrawals agree within a cent
+  there (`annual.compared_prefix`); any other disagreement is refused, naming both years. With H2 undone the shipped example
   reconciles all 60 years, 0 of 5,760 values beyond a cent (printed by the same test), which
   backs the label "known H2 differences". The run's progress line
   and the filing receipt carry the counts. On the shipped example, 24 of 60 years (2,304 values)

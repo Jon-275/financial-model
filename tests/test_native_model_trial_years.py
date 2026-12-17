@@ -3,7 +3,8 @@
 The trial sheets' formulas tax brokerage income on the whole opening value; the engine taxes
 it on what a sale leaves invested (H2). ``native_model_acceptance.compare_years`` holds every
 value before the first brokerage sale with a yield, read from both sides by
-``annual.first_yielding_sale``, and counts the later years as known H2 differences.
+``annual.compared_prefix``, and counts the later years as known H2 differences. The two sides
+may disagree on that year only where their taxable withdrawals agree within a cent.
 All data is fictional.
 """
 
@@ -38,11 +39,19 @@ class CompareYearsTests(TestCase):
             compare_years(saved, engine, 1)
 
     def test_the_earlier_of_the_two_first_sales_is_used(self) -> None:
-        """The engine sells with a yield in year 1 and the workbook in year 2: the cut is year 1."""
+        """The engine's 0.012 sells with a yield in year 1 and the workbook's 0.005 does not: the cut is year 1."""
         saved = [year(0, 5), year(0.005, 5, 3.0), year(100, 5)]
-        engine = [year(0, 5), year(100, 5, 9.0), year(100, 5)]
+        engine = [year(0, 5), year(0.012, 5, 9.0), year(100, 5)]
         found = compare_years(saved, engine, 1)
         self.assertEqual((found.prefix, found.workbook_first, found.engine_first), (1, 2, 1))
+
+    def test_an_engine_that_sells_before_the_workbook_is_refused(self) -> None:
+        """The engine sells 100 in year 1 where the workbook sells 0.005: H2 cannot explain it, so it fails."""
+        saved = [year(0, 5), year(0.005, 5, 3.0), year(100, 5)]
+        engine = [year(0, 5), year(100, 5, 9.0), year(100, 5)]
+        with self.assertRaisesRegex(ValueError, 'in plan year 3 and the engine in plan year 2, and their taxable '
+                                                'withdrawals differ by 99.995 in plan year 2'):
+            compare_years(saved, engine, 1)
 
     def test_a_plan_with_no_yielding_sale_is_held_in_every_year(self) -> None:
         """No sale with a yield: every year is compared and none is counted."""

@@ -13,10 +13,12 @@ States and invariants:
    values beyond the tolerance are reported as known H2 differences, never skipped silently.
 4. The engine's own first yielding sale is found by the same test on its own audited rows
    (``first_yielding_sale``: ``V`` above the tolerance, ``AC`` or ``AF`` not zero), the one
-   definition the workbook side and the movement counter use. When the two years differ (a
-   draw within a cent of the tolerance on one side, or a sale that empties the account and
-   leaves the engine no income that year), the years are compared up to the earlier one and
-   both years are reported: a disagreement is never refused.
+   definition the workbook side and the movement counter use. H2 changes nothing in a year
+   with no sale, so the two years may differ only where the two taxable withdrawals agree
+   within the tolerance at the earlier one (a draw straddling the tolerance, or a sale that
+   empties the account and leaves the engine no income that year); the years are then
+   compared up to the earlier one and both years are reported. Any other disagreement, such
+   as an engine that sells years before the workbook, is refused, naming both years.
 5. With the rule before H2 put back (``h2_undone``) the shipped example reconciles every
    year, 0 values beyond the tolerance, and so does every audit case (``audit_cases``): the
    later years differ from the workbook by H2 alone, which is what "known H2 differences" says.
@@ -118,29 +120,48 @@ class FirstSaleTests(TestCase):
             reconcile(model, base)
 
     def test_a_first_sale_the_two_sides_disagree_on_is_reconciled_to_the_earlier_year_and_reported(self) -> None:
-        """A draw of 0.005 against 0.02, either way round, and an engine that never sells: compared to the earlier year."""
+        """A draw of 0.005 against 0.012, either way round: the draws agree within a cent, so up to the earlier year."""
         cases = (
-            # The workbook sells 0.02 with a yield in 2031; the engine's 0.005 is no sale, and it first sells in 2032.
-            ([year(0, 0.0, 500.0), year(1, 0.02, 510.0), year(2, 4000.0, 520.0)],
-             [year(0, 0.0, 500.0), year(1, 0.005, 510.0), year(2, 4000.0, 400.0)], (2031, 2032), 1),
-            # The other way round: the engine's 0.02 is its first sale, a year before the workbook's.
+            # The workbook sells 0.012 with a yield in 2031; the engine's 0.005 is no sale, and it first sells in 2032.
+            ([year(0, 0.0, 500.0), year(1, 0.012, 510.0), year(2, 4000.0, 520.0)],
+             [year(0, 0.0, 500.0), year(1, 0.005, 510.0), year(2, 4000.0, 400.0)], (2031, 2032)),
+            # The other way round: the engine's 0.012 is its first sale, a year before the workbook's.
             ([year(0, 0.0, 500.0), year(1, 0.005, 510.0), year(2, 4000.0, 520.0)],
-             [year(0, 0.0, 500.0), year(1, 0.02, 510.0), year(2, 4000.0, 400.0)], (2032, 2031), 1),
-            # The engine never sells with a yield.
-            ([year(0, 0.0, 500.0), year(1, 0.0, 510.0), year(2, 4000.0, 520.0)],
-             [year(0, 0.0, 500.0), year(1, 0.0, 510.0), year(2, 0.0, 520.0)], (2032, None), 2),
+             [year(0, 0.0, 500.0), year(1, 0.012, 510.0), year(2, 4000.0, 400.0)], (2032, 2031)),
         )
-        for saved, engine, (workbook_year, engine_year), prefix in cases:
+        for saved, engine, (workbook_year, engine_year) in cases:
             with self.subTest(sales=([cells['Projection']['V'] for cells in saved],
                                      [cells['Projection']['V'] for cells in engine])):
                 model, base = plan(saved, engine)
                 found = reconcile(model, base)
                 self.assertEqual((found['first_yielding_sale_year'], found['years_reconciled'], found['known_h2_years']),
-                                 (2030 + prefix, prefix, 3 - prefix))
+                                 (2031, 1, 2))
                 self.assertEqual(found['first_yielding_sale_years'], {'workbook': workbook_year, 'engine': engine_year})
-                self.assertIn(f'the workbook first sells with a yield in {workbook_year or "no year"} and the engine in '
-                              f'{engine_year or "no year"}, so the years are compared up to the earlier',
-                              reconciled_line(found))
+                self.assertIn(f'the workbook first sells with a yield in {workbook_year} and the engine in '
+                              f'{engine_year}, so the years are compared up to the earlier', reconciled_line(found))
+
+    def test_a_first_sale_disagreement_that_h2_cannot_explain_is_refused(self) -> None:
+        """An engine selling 28 years before the workbook, one that never sells, and 0.005 against 0.02: refused."""
+        cases = (
+            # The council's probe: from 2032 the engine sells 25,000 a year and every other value is off by 999,899.
+            ([year(position, 0.0, 500.0 + position) for position in range(30)] + [year(30, 4000.0, 530.0)],
+             [year(0, 0.0, 500.0), year(1, 0.0, 501.0)]
+             + [year(position, 25000.0, 10.0, other=999999.0) for position in range(2, 31)],
+             'in 2060 and the engine in 2032, and their taxable withdrawals differ by 25,000.000 in 2032'),
+            # The engine never sells with a yield where the workbook sells 4,000.
+            ([year(0, 0.0, 500.0), year(1, 0.0, 510.0), year(2, 4000.0, 520.0)],
+             [year(0, 0.0, 500.0), year(1, 0.0, 510.0), year(2, 0.0, 520.0)],
+             'in 2032 and the engine in no year, and their taxable withdrawals differ by 4,000.000 in 2032'),
+            # Draws 0.015 apart straddle the tolerance but do not agree within it.
+            ([year(0, 0.0, 500.0), year(1, 0.02, 510.0), year(2, 4000.0, 520.0)],
+             [year(0, 0.0, 500.0), year(1, 0.005, 510.0), year(2, 4000.0, 400.0)],
+             'in 2031 and the engine in 2032, and their taxable withdrawals differ by 0.015 in 2031'),
+        )
+        for saved, engine, message in cases:
+            with self.subTest(message):
+                model, base = plan(saved, engine)
+                with self.assertRaisesRegex(ValueError, message):
+                    reconcile(model, base)
 
     def test_the_two_sides_and_the_movement_counter_read_one_definition(self) -> None:
         """The engine's rows go through ``first_yielding_sale`` as the workbook's do; the counter calls it with no tolerance."""

@@ -40,10 +40,10 @@ from risk_engine import funding
 from risk_engine import ledger as fields
 from risk_engine.allocation import allocation_facts, plain_draws
 from risk_engine.funding import FundingInputs, solve_funding
-from risk_engine.funding_domain import CashQuote, Money
+from risk_engine.funding_domain import CashQuote, Money, _regions
 from risk_engine.quote import (QuoteFacts, _split, pooled_closing, pooled_sale, post, quote, quote_cash,
                                quote_facts, tax_floor)
-from risk_engine.state_quote import SharedHousehold
+from risk_engine.state_quote import LegacyGrid, SharedHousehold
 from risk_engine.tax import KansasTaxInputs, TaxInputs, TaxTables, YearTax
 from state_policy import KANSAS_CANDIDATE_POLICY, OREGON_SHARED_POLICY
 from test_risk_quote_pure import certified_cases
@@ -524,38 +524,70 @@ class CentSearchTests(TestCase):
         self.assertEqual(result.requested_draw, crossing)
 
     def test_an_oregon_marketplace_year_with_a_yielding_sale(self) -> None:
-        """Oregon subtracts federal tax less the premium credit, so its tax can fall as income rises.
+        """Oregon subtracts federal tax less the premium credit, so its tax rises as the credit falls.
 
-        A fictional Oregon Joint year with Marketplace cover and 3,000 of brokerage paying 4%
-        interest and 3% dividends. The floor (``quote.tax_floor``) is at most the tax of every
-        cent between its two draws, over 100-cent intervals across the whole range, and the
-        search (the shared rows' released grid) stops within a cent below the sweep's first
-        paying cent, with the same status.
+        A fictional Oregon Joint year with Marketplace cover, 70,000 of other income and 5,000
+        of brokerage paying 4% interest and 3% dividends. Federal tax exceeds the credit at
+        every draw and the credit stays positive, so Oregon's subtraction (federal tax less
+        the credit, up to its cap) is live: the year's Oregon tax exceeds the same year's with
+        no credit by the credit times Oregon's 8.75% top rate. The floor (``quote.tax_floor``)
+        is at most the tax of every cent of each 100-cent interval inside each region the
+        certified search would split the cents into (its structural draws and Marketplace
+        cutoffs). The search stops within a cent below the sweep's first paying cent, with the
+        same status. Oregon's shared rows take the released grid, not the certified search,
+        so the solver asks the floor nothing here; that is asserted, so a change is seen.
         """
         cells = dict(check.plan('texas-example')[0].scenario.tax)
         cells['B219'] = 1
         year_tax = TaxTables.from_cells(cells, state_policy=OREGON_SHARED_POLICY).for_year(
             2028, .025, 1.025 ** 2, 'MFJ', 63, 63)
-        market = (14_000.0, 12_000.0, 21_000.0)
-        household = SharedHousehold(wages=0.0, primary_wages=0.0, deferral=0.0, hsa_contribution=0.0,
-                                    other_income=30_000.0, account_owner=1, marketplace=market)
-        income = TaxInputs(30_000.0, qualified_dividends=90.0, investment_interest=120.0, household=household)
-        cash = FundingInputs(
-            cash_income=30_000.0, required_spending=40_000.0, hsa_paid=0.0, opening_tax_payable=0.0,
-            taxable_available=3000.0, traditional_available=0.0, roth_available=0.0, mandatory=0.0, headroom=0.0,
-            opening_traditional=0.0, basis_ratio=0.25, requested_conversion=0.0, order=1, conversion_allowed=False,
-            opening_brokerage_basis=750.0, aca_actual=market[0], aca_benchmark=market[1], aca_fpl=market[2])
+
+        def year(market: tuple[float, float, float]) -> tuple[TaxInputs, FundingInputs]:
+            """Return the year's income and cash with one Marketplace record."""
+            household = SharedHousehold(wages=0.0, primary_wages=0.0, deferral=0.0, hsa_contribution=0.0,
+                                        other_income=70_000.0, account_owner=1, marketplace=market)
+            return (TaxInputs(70_000.0, qualified_dividends=150.0, investment_interest=200.0, household=household),
+                    FundingInputs(
+                        cash_income=70_000.0, required_spending=64_000.0, hsa_paid=0.0, opening_tax_payable=0.0,
+                        taxable_available=5000.0, traditional_available=0.0, roth_available=0.0, mandatory=0.0,
+                        headroom=0.0, opening_traditional=0.0, basis_ratio=0.25, requested_conversion=0.0, order=1,
+                        conversion_allowed=False, opening_brokerage_basis=1250.0, aca_actual=market[0],
+                        aca_benchmark=market[1], aca_fpl=market[2]))
+
+        income, cash = year((9_000.0, 9_000.0, 21_000.0))
         facts = quote_facts(year_tax, income, cash)
-        self.assertTrue(quote(facts, 0.0, False).premium_credit > quote(facts, 3000.0, False).premium_credit > 0)
-        taxes = [quote_cash(facts, cent / 100, False).tax for cent in range(300001)]
-        for low in range(0, 300000, 10000):
-            floor = tax_floor(facts, low / 100, (low + 10000) / 100, False)
-            self.assertLessEqual(floor, min(taxes[low:low + 10001]), low)
-            COUNTED['Oregon Marketplace floor intervals checked cent by cent'] += 1
-        for spending in (40_000.0, 40_800.0, 41_600.0, 42_300.0, 42_600.0):
+        no_credit = quote_facts(year_tax, *year((9_000.0, 0.0, 21_000.0)))
+        for draw in (0.0, 2500.0, 5000.0):
+            priced, unpriced = quote(facts, draw, False), quote(no_credit, draw, False)
+            federal = priced.tax.total_tax - priced.tax.state_income_tax
+            self.assertTrue(federal > priced.premium_credit > 0 == unpriced.premium_credit, draw)
+            self.assertAlmostEqual(priced.tax.state_income_tax - unpriced.tax.state_income_tax,
+                                   .0875 * priced.premium_credit, delta=.01, msg=draw)
+        search = funding._FundingSearch(year_tax, income, cash)
+        self.assertIsInstance(year_tax.funding_requirements(income, marketplace=search.aca), LegacyGrid)
+        cash_quotes = [quote_cash(facts, cent / 100, False) for cent in range(500001)]
+        taxes = [priced.tax for priced in cash_quotes]
+        regions = list(_regions(cash_quotes.__getitem__, 500000, (*search._structural_nodes(), cash.mandatory),
+                                search._credit_cutoffs()))
+        self.assertEqual(regions[-1][1], 500000)
+        for left, right in regions:
+            for low in range(left, right, 100):
+                high = min(right, low + 100)
+                self.assertLessEqual(tax_floor(facts, low / 100, high / 100, False), min(taxes[low:high + 1]), low)
+                COUNTED['Oregon Marketplace floor intervals checked cent by cent'] += 1
+        asked_floor: list[tuple[float, float]] = []
+
+        def counted_floor(given: QuoteFacts, low: float, high: float, convert: bool) -> float:
+            """Count the solver's floor requests."""
+            asked_floor.append((low, high))
+            return tax_floor(given, low, high, convert)
+
+        for spending in (63_000.0, 63_900.0, 64_500.0, 65_500.0, 66_500.0, 67_000.0, 68_500.0):
             asked = replace(cash, required_spending=spending)
-            result = solve_funding(year_tax, income, asked)
+            with patch.object(funding, 'tax_floor', counted_floor):
+                result = solve_funding(year_tax, income, asked)
             draw, pays = sweep(quote_facts(year_tax, income, asked))
             self.assertEqual(result.status, 'Funded' if pays else 'Unfunded', spending)
             self.assertTrue(draw - 0.01 < result.requested_draw <= draw, (spending, result.requested_draw, draw))
             COUNTED['Oregon Marketplace searches within a cent of the sweep'] += 1
+        self.assertEqual(asked_floor, [])
