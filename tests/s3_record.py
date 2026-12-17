@@ -42,9 +42,9 @@ MANIFEST = GOLDEN / 'MANIFEST.json'
 MARKET = GOLDEN / 'market.json.gz'
 SCHEMA = 1
 STAGE = 'S3'
-# The commit that made the schedules the engine's one state form.
-ENGINE_COMMIT = 'f52e38b2'
-ENGINE_TREE = '5e95c3a0bed9bb733be9f5ac95b070d8acff01aa'
+# The commit that made the schedules the engine's one state form, as reviewed: each chart band read from its floor.
+ENGINE_COMMIT = '14e89061'
+ENGINE_TREE = '9afe579fdbb2d96841620cf1dd833b721425c5b1'
 INPUTS = 'the entered inputs held by golden/python_v170 and golden/older_layout_v170'
 Record = dict[str, Any]
 
