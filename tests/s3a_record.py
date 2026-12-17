@@ -18,9 +18,9 @@ forerunner of S4a, not a sub-stage of S3. Its ``s2_*`` fields are the live engin
 checkout (``schedule_cases`` runs ``solve_funding``), not the frozen S2 record, so:
 
 - PR C (the state arithmetic in one form, stage S3) moves state tax and so this record's
-  engine side; that PR re-makes the record against the S3 engine under the recorder rule
-  below, naming the S3 commit, and ``test_risk_h3_s3a_moves`` holds the re-made record to
-  this one plus S3's movement;
+  engine side; that PR re-made the record against the S3 engine under the recorder rule
+  below, naming the S3 commit (0440851d), and ``test_risk_h3_s3a_moves`` holds the re-made
+  record to the first one plus S3's movement, which is empty on every recorded year;
 - PR D (the direct funding search) retires it: S4a, S3 against the cent oracle, is measured
   from the S3 re-make and replaces this file, and ``LegacyGrid`` goes with it.
 
