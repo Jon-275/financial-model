@@ -13,6 +13,7 @@ the cell. ``test_risk_precision_moves`` counts what the engine gives without it.
 
 from __future__ import annotations
 
+import h2_undone
 import json
 from collections import Counter
 from contextlib import nullcontext
@@ -173,14 +174,17 @@ class LedgerTests(TestCase):
         """The recorded ledger, results and funding traces come back from facts alone, rounded as saved."""
         for household in baseline.households():
             stored = record(household.name)
-            ledger, funding = baseline.computed(saved_model_of(household.name))
+            # The model holds the saved facts; the run puts back the v1.7.0 brokerage income rule too.
+            with h2_undone.undone():
+                ledger, funding = baseline.computed(saved_model_of(household.name))
             found = gate.differences(stored['ledger'], ledger, 'ledger') + gate.differences(stored['funding'], funding, 'funding')
             self.assertEqual(found, [], household.name)
 
     def test_the_2000_market_endings_of_the_example_are_reproduced(self) -> None:
         """The Example plan's market trials end where the record says, on a model built from facts."""
         stored = record(baseline.EXAMPLE)
-        found = baseline.market(saved_model_of(baseline.EXAMPLE), stored['risk_settings'])
+        with h2_undone.undone():
+            found = baseline.market(saved_model_of(baseline.EXAMPLE), stored['risk_settings'])
         self.assertEqual((found['endings'], found['fixed_failed'], found['flexible_failed']), (2000, 4, 1))
         if baseline.machine() != stored['market']['machine']:
             self.skipTest(f'2000 market endings not compared by hex: they were recorded on {stored["market"]["machine"]} '
@@ -200,7 +204,7 @@ class LedgerTests(TestCase):
                     if field.name not in ('sheet', 'medical', 'qualified_medical'):
                         self.assertEqual(getattr(before, field.name), getattr(after, field.name), (name, field.name))
                 self.assertEqual(before.sheet.year, after.sheet.year)
-                # The three amounts ``price_path`` reads by their v1.7.0 cell are facts of the year; no other cell is held.
+                # The three amounts the v1.7.0 ``price_path`` read by their v1.7.0 cell are facts of the year; no other cell is held.
                 self.assertEqual((before.sheet.projection['BT'], before.sheet.projection['BU'], before.sheet.health['K']),
                                  (year.primary_wages, year.spouse_wages, year.long_term_care))
                 self.assertEqual((after.sheet.projection, after.sheet.cash, after.sheet.health, after.sheet.roth),

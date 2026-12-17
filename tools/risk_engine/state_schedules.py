@@ -281,7 +281,8 @@ def _california(ops: _Ops, state: CaliforniaQuote, tax: YearTax, income: TaxInpu
     fixed = (income.ordinary_income + income.investment_interest + income.hsa_contribution
              + income.qualified_dividends - state.deduction)
     moving = ops.add(ops.add(_need(measures, 'traditional_draw'), _need(measures, 'conversion')), capital)
-    taxable = ops.max2('CaliforniaDeduction', zero, ops.add(moving, _const(fixed)))
+    taxable = ops.max2('CaliforniaDeduction', zero, ops.add(ops.add(moving, _const(fixed)), _sold(
+        income.investment_interest + income.qualified_dividends, measures)))
     surcharge = ops.max2('CaliforniaSurcharge', zero, ops.sub(taxable, _const(state.surtax_threshold)))
     before = ops.add(ops.lookup(schedules[0], taxable), ops.scale(state.surtax_rate, surcharge))
     if len(schedules) == 2:
@@ -294,13 +295,26 @@ def _california(ops: _Ops, state: CaliforniaQuote, tax: YearTax, income: TaxInpu
     return ops.max2('CaliforniaCreditFloor', zero, ops.sub(before, credit))
 
 
+def _sold(amount: float, measures: Mapping[str, Local]) -> Local:
+    """Return what a brokerage sale takes from a sale-zero income amount, as a local value below zero.
+
+    The income of what stays invested is the amount times ``retained_share`` (``quote.pooled_sale``).
+    Adding this to a line that already holds the whole amount leaves the line's bits alone
+    when nothing is sold. A caller that gives no share prices a point with no sale.
+    """
+    share = measures.get('retained_share')
+    return _const(0.0) if share is None else schedule.scale(amount, schedule.sub(share, _const(1.0)))
+
+
 def _kansas(ops: _Ops, chart: Schedule, income: TaxInputs, measures: Mapping[str, Local]) -> Local:
     """Price Kansas (kansas_tax.py:158-171): federal AGI less taxable Social Security, on one chart."""
-    shift = (income.federal_exempt_non_kansas_municipal_interest + income.federal_excluded_kpers_contributions
-             - income.federal_taxable_kansas_exempt_retirement - income.federal_taxable_us_obligation_interest
-             ) if isinstance(income, KansasTaxInputs) else 0.0
+    shift, exempt_interest = 0.0, 0.0
+    if isinstance(income, KansasTaxInputs):
+        exempt_interest = income.federal_taxable_us_obligation_interest
+        shift = (income.federal_exempt_non_kansas_municipal_interest + income.federal_excluded_kpers_contributions
+                 - income.federal_taxable_kansas_exempt_retirement - exempt_interest)
     agi = ops.sub(_need(measures, 'federal_agi'), _need(measures, 'taxable_ss'))
-    return ops.lookup(chart, ops.add(agi, _const(shift)))
+    return ops.lookup(chart, ops.sub(ops.add(agi, _const(shift)), _sold(exempt_interest, measures)))
 
 
 def _oregon(ops: _Ops, state: SharedStateQuote, measures: Mapping[str, Local]) -> Local:
@@ -328,7 +342,8 @@ def _missouri(ops: _Ops, state: SharedStateQuote, income: TaxInputs, measures: M
         wage_share = household.primary_wages / household.wages if household.wages > 0 else 0.0
         fixed = (household.primary_wages - (household.deferral + household.hsa_contribution) * wage_share
                  + (household.other_income + income.investment_interest + income.qualified_dividends) / 2)
-        first = ops.add(_const(fixed), ops.scale(0.5, ops.add(benefits, capital)))
+        first = ops.add(ops.add(_const(fixed), ops.scale(0.5, ops.add(benefits, capital))),
+                        _sold((income.investment_interest + income.qualified_dividends) / 2, measures))
         if household.account_owner == 1:
             first = ops.add(first, ops.add(draw, _need(measures, 'conversion')))
         owners = [first, ops.sub(federal_agi, first)]

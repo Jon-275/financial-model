@@ -10,7 +10,8 @@ from published_tax import FEDERAL_ORDINARY_RATES_2027
 from risk_engine.funding import FundingInputs, solve_funding
 from risk_engine.missouri_editable_tax import MISSOURI_OWNER_PREVIEW, MissouriAtParFacts
 from risk_engine.missouri_owner_handoff import MissouriIncomeByOwner
-from risk_engine.native_annual import NativeAnnualModel, price_path
+from risk_engine.native_annual import NativeAnnualModel
+from v170_price_path import price_path
 from risk_engine.owned_brokerage import BrokerageAmounts, BrokerageOwnership
 from risk_engine.scenario import Scenario
 from risk_engine.tax import TaxInputs

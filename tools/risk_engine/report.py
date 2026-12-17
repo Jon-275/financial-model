@@ -10,7 +10,7 @@ from filing_profile import MARKET_DISABLED_REASON, PROFILE_ROW
 from state_policy import MULTI_STATE_PREVIEW_MARKET_DISABLED
 
 from . import __version__
-from .annual import AnnualModel, SHORTFALL, reconcile
+from .annual import AnnualModel, SHORTFALL, reconcile, reconciled_line
 from .state_quote import CONTRACT as STATE_QUOTE_CONTRACT
 from .paths import Guardrail, ReturnModel, RiskInputs, TrialOutcome, percentile, summarize
 
@@ -135,8 +135,7 @@ def run_analysis(scenario, *, trials, seed, volatility, source_sha256, workbook_
     parity = reconcile(model, base)
     planned_openings = model.planned_openings(base)
     if progress:
-        progress(f'No-shock reconciliation passed for {parity["years"]} years '
-                 f'and {parity["values_compared"]:,} values.')
+        progress(reconciled_line(parity))
 
     controls = scenario.sequence
     guardrail = Guardrail(controls[6], controls[7], controls[8])
@@ -209,7 +208,8 @@ def run_analysis(scenario, *, trials, seed, volatility, source_sha256, workbook_
         'controls': {'trigger': controls[6], 'cut': controls[7], 'flexible_share': controls[8],
                      'stress_years_requested': controls[5], 'stress_years_applied': applied_years},
         'baseline': _result(base, model.periods),
-        'reconciliation': parity,
+        # The report states the reconciliation as the run's output does, with any known H2 differences.
+        'reconciliation': {**parity, 'statement': reconciled_line(parity)},
         'fixed': _summarize(fixed),
         'flexible': _summarize(flexible),
         'spending_cuts': {'trials_with_cuts': len(paths_with_cuts),

@@ -808,14 +808,13 @@ Exactness is proven only for the ported slice, on one machine. [See what is not 
 This finding comes from the verification design for checkpoint CP2. It was measured read-only. Its output is not in the repository.
 
 - Every calculated cell that the v1.7 Python engine reads from the workbook is a 15-significant-digit number. About 25,000 values were checked.
-- The v1.8 engine recomputes those facts from raw inputs, in full precision. That moves results in their last bits. The Texas Example's real ending balance moves from `0x1.ddcb771852090p+20` to a value ending `084p+20`. Of the 2,000 market ending balances, 1,986 move, by at most 3.2e-8 dollars.
-- No cent moves. No failing trial moves. The outcomes digest does not move.
-- Later, with the removal in the repository (stage S1a, counted in `tests/golden/precision_moves/MOVES.json`): amounts that sat exactly on half a cent or half a dollar do display a different cent or dollar, and each is named there. No status, first shortfall age, failing trial or outcomes digest moves.
+- Design-time estimate, superseded by the measurement below: the v1.8 engine recomputes those facts from raw inputs, in full precision, which moves results in their last bits. The read-only estimate put the Texas Example's real ending balance at a value ending `084p+20` (from `0x1.ddcb771852090p+20`) and 1,986 of the 2,000 market ending balances moving by at most 3.2e-8 dollars, with no cent moving. No command in the repository prints those figures.
+- Measured in the repository, each stage against the one before, printed by `PYTHONPATH=tools:tests python tests/precision_moves.py` from `tests/golden/precision_moves/MOVES.json`: of the 2,000 market ending balances, 1,975 move at stage S1a (largest 3.35e-8 dollars), 1,374 at S1b (largest 1.12e-8) and 1,891 at S1c (largest 2.24e-8), with no ending's displayed cent changing. In the base plans and the household price paths, amounts that sat exactly on half a cent or half a dollar do display a different cent or dollar, and some amounts within 0.000000012 dollars of zero cross zero or change sign; each is counted and named there. No status, first shortfall age, failing trial or outcomes digest moves.
 
 What follows for CP2, which lands as three pull requests:
 
 1. **No movement.** Plan units P-1, P-2, P-3, P-4 and P-7. The recomputed facts keep a named saved-precision rounding, so every result is bit-exact with v1.7. This does not conflict with rule 8(b). That rule governs values an engine reads from a built workbook cell, and this pull request reads none: it recomputes the facts and applies one named saved-precision function, so that it reproduces the numbers v1.7 read. The function must match the saved cell text for every fact in the frozen record. The shortest text of the double, rounded half up to 15 significant digits, matched 2,137 of 2,137 cells, and plain `'%.15g'` missed 7. A test compares the function with the saved cells.
-2. **The precision commit and H2.** The second pull request removes the function. Removing the rounding is its own recorded movement. It also deletes `price_path`, the v1.7 way of pricing a market path, and prices each path from facts computed at the path's own prices. That moves market results in their last digits. The movement is counted and recorded in that pull request: how many of the recorded amounts move, the largest move, and that no cent and no failing trial moves. Until then no market figure moves.
+2. **The precision commit and H2.** The second pull request removes the function. Removing the rounding is its own recorded movement. It also deletes `price_path`, the v1.7 way of pricing a market path, and prices each path from facts computed at the path's own prices. That moves market results in their last digits. The movement is counted and recorded in that pull request: how many of the recorded amounts move, the largest move, every displayed cent and dollar that flips, named, and that no failing trial moves. Until then no market figure moves.
 3. **H3 and whole dollars,** with plan units P-5 and P-6.
 
 ### What the first pull request holds
@@ -831,6 +830,88 @@ The first pull request moves no figure. Each statement below is a test in the re
 - **Ledger coordinates.** `tests/ledger_coordinate_census.json` counts the hand-written sheet-and-column coordinates of each file under `tools` and `tests`. It is a ratchet: a file's count may fall, and a rise or a new file fails unless the file is listed with a count and a reason. The census began with 597 coordinates on the integration branch. This pull request adds 70 in four new files, the parity fixture test merged beside it has 5 and the engine test fixture has 1; each is listed with its reason, and none is rewritten.
 
 Left for the second pull request, beside the items above: the price tape of a market run is fingerprinted from price factors computed with the host's power function, while the facts of the ledger use an exact power and then the saved-precision rounding. The two agree to the last digit only by test. One source is needed. An exact power by fractions is not the repeated multiplication that port rule 7 and parity rule 4 require, so the second pull request chooses the source and records the choice.
+
+### H2: brokerage income on what a sale leaves invested
+
+v1.7 taxes a year's brokerage interest and dividends on the account's whole opening value,
+even when the year's sale takes part of it out. From stage S2 the engine taxes them on what
+the sale leaves invested. For one year with opening value V, cost basis K and sale S
+(`quote.pooled_sale` and `quote.pooled_closing`):
+
+- what stays invested is R = max(0, V - S), and its share is s = R / V (1 for an empty account);
+- interest is I0 x s and qualified dividends are D0 x s, where I0 and D0 are the year's
+  income with no sale;
+- the basis sold is min(K, S x K / V), or the whole basis K on a full sale; the gain is
+  S x (1 - K / V);
+- the account closes at (R + deposit) x (1 + return), and the basis closes at
+  K' = max(0, K - basis sold) + deposit + D + I (0 when the account closes empty).
+
+`solve_funding` returns the year's interest, dividends and basis sold
+(`FundingResult.interest`, `dividends`, `brokerage_basis_sold`). Kansas US-obligation
+interest, which the state exempts, scales with s in the same way.
+
+The room for a Roth conversion under a bracket (the headroom) is still measured with the
+interest and dividends of no sale. That is a planning proxy: the conversion is chosen before
+the year's sale is known, and the proxy keeps the choice a function of the year's opening
+values. Its effect is part of the S2 movement below and is not measured on its own.
+
+Reconcile to the first sale (owner ruling A, 2026-12-16). The workbook's formulas keep the
+v1.7 rule until the formula sheets are deleted, so the engine and the workbook part at the
+first brokerage sale with a nonzero yield. `annual.reconcile` proves the engine equals the
+saved rows in every year before that sale, read from the workbook's own sale column
+(`Projection!V` with `AC` or `AF`), and refuses any difference there. It reports the later
+years as known H2 differences, with their years, values and how many differ by more than a
+cent, and never refuses or skips them. A plan with no yielding sale reconciles in full. The
+engine's own first yielding sale is found by the same test on its own rows
+(`first_yielding_sale`, which the movement counter also uses, with no tolerance). H2 changes
+nothing in a year with no sale, so the two may disagree only where their taxable withdrawals
+(`Projection!V`) agree within a cent at the earlier year (a draw straddling the tolerance,
+or a sale of the whole account that leaves the engine no income); the years are then
+compared up to the earlier one and both years are reported. Any other disagreement, such as
+an engine that sells years before the workbook, is refused, naming both years
+(`annual.compared_prefix`, which the Calc acceptance checks also use). With the rule before
+H2 put back (`tests/h2_undone.py`) the shipped example reconciles in all 60 years with 0 of
+5,760 values beyond a cent, and the audit replay holds every case to the same: the 22 cases
+that change an input in Calc, and age/base, which reads the shipped workbook as saved and
+runs without Calc. That is what backs the label "known H2 differences". On the shipped example,
+24 of 60 years (2,304 values) reconcile and 36 years (3,456 values) from 2051 are reported,
+551 of them beyond a cent (printed by `test_risk_reconcile_first_sale`). 18 of 52 recorded
+base plans and 5 of the 23 audit cases sell with a yield in their first plan year and reconcile
+no year; their line says that no year was compared (printed by the same test). The risk report
+states the same line. The audit replay's engine leg follows the same rule: 15 of the 23 cases sell with a yield.
+10 of them compare 179 years before the sale and 5 (age/all, age/excess, edge/pay, edge/liquidate and other/large) compare none, as they sell in
+their first plan year; 695 years are left uncompared. 8 compare all 101 of theirs (printed by
+`test_audit_cases`). What holds the uncompared years is the H2-undone leg above, the hex chain
+of the recorded households (the S1c record with the S2 movement is the S2 record, and the
+engine with H2 undone is the S1c record) and `tests/reference`, which reprices each recorded
+year from the engine's own inputs and checks that each year opens at the last year's closing
+value, basis and carried loss. VBA parity compares VBA with Python and does not judge Python.
+
+Measured against stage S1c and printed by
+`PYTHONPATH=tools:tests python tests/precision_moves.py` from `tests/golden/precision_moves/MOVES.json`:
+
+- Base plans: 40,129 of 293,712 amounts move in 41 of 52 households, with 32,536 displayed
+  cents and 32,165 displayed dollars flipping. 6,507 amounts are added (the three funding
+  fields above). Two statuses and two first shortfall ages move, each later: audit-other-large
+  (2027 becomes funded, first shortfall 36 to 37) and x-ca-single-high-conv (year 22 becomes
+  funded, 84 to 85). Counting a move of half a cent or more, plan tax falls in 31 households,
+  stays the same in 18 and rises in 3: audit-age-excess, x-tx-single-aca and
+  x-fl-joint-sepp-spouse-owner. Each rise is named with its cause and each year it rose in the
+  S2 section. Two of the 18 move by less than half a cent (audit-claim-claim45 and
+  x-or-single-loss-late-open). Tax rises by half a cent or more in 434 years, each named with
+  its cause, and by less in 59: float dust, counted by plan with no cause. The three older-layout plans move no amount and sell with no yield.
+- The Example's 2,000 release endings: 1,836 move, the largest by 23,644.24 dollars (fixed:263).
+  The failing trials do not change (fixed 154, 403, 734 and 849; flexible 403). The outcomes
+  digest moves. The 33 stress codes: 19 endings move, the largest by 2,879.31 (2207), with no
+  first shortfall age or cut year moving.
+- The 312 household price paths: 143,625 of 1,261,296 amounts move in 43 households, and six
+  first shortfall ages move, each a year later.
+- Nothing moves in any year before a path's first sale with a yield (637 base-plan years: 611
+  of the 52 households and all 26 of the 3 older-layout plans, which sell with no yield;
+  48,000 release-ending years, 774 stress years and 3,503 price-path years), and no shortfall
+  comes earlier. The writer refuses either.
+
+`tests/golden/python_s2/` records the engine after stage S2.
 
 ## VBA port rules
 
@@ -1441,7 +1522,7 @@ Each item is a gap a spike or the review named. None may be assumed closed.
 | Shipped base-plan fields that depend on the math library (A10) | Decided: the Python engine writes the shipped values on the owner's Mac, base plan only. Market results ship empty (R1 unchanged). | The list of base-plan fields free of log, cos, sin, exp and power. Only those can be compared exactly in CI on Linux. The CI check that names and counts the rest. |
 | Cell values through the build | Measured with LibreOffice 26.8.3.1 on 2,001 test doubles: `tools/xlsx_values.write_values` writes exact text, and the LibreOffice re-save keeps 15 significant digits ([parity rule 8](#parity-contract)). | The same measurement on the CI image's LibreOffice. How Excel, on the Mac or on Windows, writes and parses 17-digit text. What Excel's `Range.Value2` returns for negative zero and for a number one unit in the last place from a whole number: LibreOffice's VBA layer changed both (2 of 2,001 doubles). |
 | Shipped values against a LibreOffice-built file (A10) | A value Excel saves on the owner's Mac may hold 17 digits (documentation, unmeasured). A LibreOffice-built file holds 15. Whole dollars and cents need 15 or fewer and match. | A measurement of what Excel for Mac saves. The list of shipped fields that need more than 15 digits, with its count. |
-| Saved-precision rounding in CP2 | Every calculated cell the v1.7 Python engine reads is a 15-digit number (about 25,000 checked). Recomputing facts moves last bits only: 1,986 of 2,000 market ending balances by at most 3.2e-8 dollars, with no cent, failing trial or outcomes digest moving. Measured read-only by the CP2 verification design; output not in the repository. | The named rounding in CP2's first pull request, with a test that it is bit-exact with v1.7. The recorded movement when the second pull request removes it. |
+| Saved-precision rounding in CP2 | Every calculated cell the v1.7 Python engine reads is a 15-digit number (about 25,000 checked). Recomputing facts moves last bits only. The design-time estimate (1,986 of 2,000 market ending balances by at most 3.2e-8 dollars, measured read-only, output not in the repository) is superseded by the measured stages in `tests/golden/precision_moves/MOVES.json`, printed by `python tests/precision_moves.py`: 1,975, 1,374 and 1,891 endings move at S1a, S1b and S1c, the largest by 3.35e-8 dollars. Displayed cents and dollars do flip in the base plans and price paths, each named; no failing trial or outcomes digest moves. | The named rounding in CP2's first pull request, with a test that it is bit-exact with v1.7. The recorded movement when the second pull request removes it. |
 | Policy indexing in VBA | Indexed policy was imported from Python | The port and its parity |
 | Path generation in VBA | The generator and Box-Muller are exact. Return paths were imported. | `Exp` and the construction of return paths from the draws, against Python |
 | The walk on harder plans | [S8 agreed with enumeration](#harder-plans-spike-s8) on joint filers, order 2, capped conversions, the retry pass, state tax and the Marketplace credit, in Python | The same in VBA. A positive alternative minimum tax on a real scenario. Market years outside the sample. |

@@ -1,0 +1,20 @@
+{
+ "base_plans": "golden/python_s1b: stage S1c moves no base plan, so the base plans of this stage are that record's, held by test_risk_precision_record",
+ "counts": {
+  "households": 52,
+  "price_path_amounts": 1260984,
+  "price_paths": 312,
+  "release_endings": 2000,
+  "stress_codes": 33,
+  "tape_outcomes": 2033
+ },
+ "engine_commit": "636857b29a84f5b1c4c1063ccdd917944c187229",
+ "engine_tools_tree": "7cea893119b83c038d21a99fcdb83dda9920bd9b",
+ "files": {
+  "market.json.gz": "9792119c0b453d2f281f0f4b2346de86888d26d8422c7be9a1f78ecc97a9f056"
+ },
+ "inputs": "the entered inputs held by golden/python_v170",
+ "machine": "darwin-arm64",
+ "schema": 1,
+ "stage": "S1c"
+}

@@ -385,10 +385,13 @@ class CensusTests(TestCase):
         pinned = json.loads(ledger_fields.CENSUS.read_text())
         self.assertLessEqual(sum(pinned['files'].values()), CENSUS_START)
         self.assertTrue(all(type(count) is int and count > 0 for count in pinned['files'].values()))
-        self.assertEqual(sum(rise['count'] for rise in pinned['raised'].values()), 76)
+        # Stage S2 and the reconcile ruling of 2026-12-16 add 17, each with its reason.
+        self.assertEqual(sum(rise['count'] for rise in pinned['raised'].values()), 93)
         self.assertEqual(sorted(pinned['raised']), [
-            'tests/engine_fixture_workbook.py', 'tests/golden/facts_reconciliation.json', 'tests/test_engine_fixture.py',
-            'tests/test_risk_facts.py',
+            'tests/README.md', 'tests/engine_fixture_workbook.py', 'tests/golden/facts_reconciliation.json',
+            'tests/precision_moves.py', 'tests/test_audit_cases.py', 'tests/test_engine_fixture.py',
+            'tests/test_risk_facts.py', 'tests/test_risk_reconcile_first_sale.py',
+            'tools/risk_engine/annual.py',
             'tools/risk_engine/facts.py',
             'tools/risk_engine/plan_inputs.py'])
 

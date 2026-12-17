@@ -36,7 +36,11 @@ from typing import Any
 
 import python_baseline as baseline
 from risk_engine.annual import PathResult
-from risk_engine.native_annual import NativeAnnualModel, price_path
+from risk_engine.native_annual import NativeAnnualModel
+try:  # The v1.7.0 engine this records with has its own ``price_path``; the engine after stage S1c has none.
+    from risk_engine.native_annual import price_path
+except ImportError:
+    from v170_price_path import price_path
 from risk_engine.native_paths import NativeReturnModel
 from risk_engine.paths import RiskInputs
 

@@ -13,9 +13,9 @@ counts the last-digit moves its removal causes. Two rules hold for every fact: a
 is ``compound(base, n)``, and a total is added left to right from zero (``_total``); no host
 power function, exact fraction or compensated sum is used. The VBA engine is written against
 ``compound``, ``plan_facts``, ``law_cells``, ``input_rows``, ``assumptions`` and the fields
-of ``YearFacts``, ``OpeningFacts`` and ``Assumptions``, so these are frozen. The market
-paths do not use facts on their own inflation path yet: they reprice the entered-rate facts
-with ``native_annual.price_path``, as v1.7.0 did.
+of ``YearFacts``, ``OpeningFacts`` and ``Assumptions``, so these are frozen. Each market
+path is priced from facts computed at its own prices (``market.priced_model``), so its price
+tape and its ledger read one price factor, made by ``compound``.
 
 One saved cell the v1.7.0 engine read is not a fact. With the simple healthcare budget,
 ``Healthcare!P`` includes the year's Medicare surcharge (``Healthcare!L``), which follows

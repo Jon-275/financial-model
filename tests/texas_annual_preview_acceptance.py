@@ -114,12 +114,14 @@ def main() -> None:
         root = Path(directory)
         jobs = [pool.submit(check_household, args.workbook, args.baseline, root, args.soffice, profile, trial)
                 for profile, trial in (('Joint', 1), ('Single', 1001))]
-        jobs.append(pool.submit(check_conversion, args.workbook, root, args.soffice))
         invalid = calculate(args.workbook, root, 'unsupported-state', args.soffice,
                             inputs={**BASE_INPUTS, 'D136': 'NY'}, trial=1)
         verify_invalid(invalid, WORKBOOK_JURISDICTION_ERROR, 'Inputs!D136')
         for job in jobs:
             job.result()
+        # After the households: the conversion check runs the engine by the rule before H2
+        # (``h2_undone``), which changes the engine for the whole process while it runs.
+        check_conversion(args.workbook, root, args.soffice)
 
 
 if __name__ == '__main__':
