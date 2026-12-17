@@ -699,8 +699,8 @@ def compared_prefix(workbook_rows: Sequence[Mapping[str, Any]], engine_rows: Seq
     are held to the workbook; with no yielding sale on either side, every year is. The two
     sides may disagree only where H2 can explain it: H2 changes nothing in a year with no
     sale and every earlier year agreed, so at the earlier year the two taxable withdrawals
-    (``Projection!V``) must agree within ``tolerance`` (a draw straddling the tolerance, or
-    a sale of the whole account that leaves the engine no income). Any other disagreement,
+    (``projection.taxable_withdrawal``) must agree within ``tolerance`` (a draw straddling
+    the tolerance, or a sale of the whole account that leaves the engine no income). Any other disagreement,
     such as an engine that sells years before the workbook, is refused, naming both years.
     ``years`` names the positions' calendar years in the message.
     """
