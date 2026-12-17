@@ -1,11 +1,17 @@
-"""Hold the Python engine to the frozen v1.7.0 record, bit for bit, without LibreOffice.
+"""Hold the Python engine to the frozen v1.7.0 record and its counted moves, bit for bit, without LibreOffice.
 
-What the gate runs: the base plan of each of the 46 recorded households (every audited
+What the gate runs: the base plan of each of the 52 recorded households (every audited
 ledger field and every funding number, by hex), and the Example plan's 2,000 market endings
 on the release route, where ``market.run_path`` prices every path as the v1.7.0 release run
 did. The endings pass through the host's power function and exponential, so they are
 compared on the recording machine only; elsewhere that test skips and says so, and
 ``test_baseline_diff`` still compares the same 2,000 endings to the cent.
+
+The engine no longer rounds a fact as a v1.7.0 workbook saved it, so its last digits differ
+from the record's. The gate is therefore two comparisons, both by hex and neither with a
+tolerance: the engine equals the record with the moves of ``golden/precision_moves`` applied
+(``precision_moves.py`` counts and names them), and the engine with the v1.7.0 arithmetic
+put back (``v170_precision.reapplied``) equals the record itself.
 
 What the gate does not run: ``quote_local``, ``schedule``, ``schedule_rules`` and
 ``state_schedules`` (no production code calls them yet) and the 33 stress codes; their own
@@ -17,7 +23,7 @@ from __future__ import annotations
 import gzip
 import json
 from collections import Counter
-from collections.abc import Iterator, Mapping
+from collections.abc import Mapping
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -26,17 +32,15 @@ import sys
 from unittest import TestCase
 from unittest.mock import patch
 
+import precision_moves
 import python_baseline as baseline
 import python_baseline_model
-import saved_ledger
-from risk_engine.annual import PathResult
-from risk_engine.facts import assumptions
-from risk_engine.market import PathSpec, path_model, path_specs, plan_ages, run_path
+import v170_precision
 
 
 # Pinned so that any change to the record shows in review. The manifest names the hash of every
 # household file; recording again means deleting files and changing this value in one change.
-MANIFEST = 'bd7cd4d8ede9cde0fe151ba9926fb2cec7f086f9f268f3d53b543a95f7af5622'
+MANIFEST = '0cfc3dd37484376355c0c8ff0504b52baae91eb09398e557bab65b8214ecedc8'
 COMPARED: Counter[str] = Counter()
 MARKET = ['not run']
 
@@ -44,7 +48,9 @@ MARKET = ['not run']
 def tearDownModule() -> None:
     """Say how much was compared, so a run that compared nothing cannot pass unnoticed."""
     print(f'\npython_v170: {COMPARED["households"]} households, {COMPARED["ledger"]} ledger numbers and '
-          f'{COMPARED["funding"]} funding numbers compared by hex; {COMPARED["differences"]} differ; '
+          f'{COMPARED["funding"]} funding numbers compared by hex with the record and its counted moves; '
+          f'{COMPARED["differences"]} differ; with the v1.7.0 arithmetic put back {COMPARED["oracle"]} households '
+          f'compared with the record itself, {COMPARED["oracle_differences"]} numbers differ; '
           f'market endings compared: {MARKET[0]}')
 
 
@@ -69,12 +75,12 @@ def differences(expected: Any, actual: Any, where: str = '') -> list[str]:
 class RecordTests(TestCase):
     """Keep the record complete, pinned and impossible to overwrite by accident."""
 
-    def test_the_record_holds_the_46_households(self) -> None:
-        """Twelve state cases, the shipped example, 23 audit cases and ten constructed cases, each with a file."""
+    def test_the_record_holds_the_52_households(self) -> None:
+        """Twelve state cases, the shipped example, 23 audit cases and sixteen constructed cases, each with a file."""
         households = baseline.households()
         self.assertEqual(Counter(household.kind for household in households),
-                         {'state': 12, 'example': 1, 'audit': 23, 'constructed': 10})
-        self.assertEqual(len({household.name for household in households}), 46)
+                         {'state': 12, 'example': 1, 'audit': 23, 'constructed': 16})
+        self.assertEqual(len({household.name for household in households}), 52)
         for household in households:
             self.assertTrue(baseline.path(household.name).is_file(), household.name)
         stored = {path.name for path in baseline.GOLDEN.iterdir()}
@@ -99,7 +105,7 @@ class RecordTests(TestCase):
             self.assertEqual(counts['years'], len(record['ledger']['years']))
             self.assertEqual(counts['years'], len(record['funding']))
             totals.update(counts)
-        self.assertEqual(manifest['totals'], {'households': 46, **totals})
+        self.assertEqual(manifest['totals'], {'households': 52, **totals})
         self.assertEqual(manifest['tools_tree'], baseline.ENGINE_TREE)
 
     def test_only_the_v170_engine_may_write_the_record(self) -> None:
@@ -135,6 +141,55 @@ class RecordTests(TestCase):
                           early['scenario']['inputs']['121'], early['scenario']['inputs']['28']), (105, 2, 2, 2))
         self.assertIn('COBRA', early['facts']['years']['Healthcare']['E'])
 
+    def test_the_brokerage_and_healthcare_shapes_are_in_the_record(self) -> None:
+        """A sale with no basis, losses and carried losses, saving then selling, survivor sales, COBRA and more."""
+        def column(name: str, sheet: str, field: str) -> list[float]:
+            """Return one audited ledger column of a household by year."""
+            return [float.fromhex(year['audit'][sheet][field]) for year in baseline.read(name)['ledger']['years']]
+
+        def fact(name: str, sheet: str, field: str) -> list[Any]:
+            """Return one saved fact column of a household by year."""
+            return [baseline.uncell(value) for value in baseline.read(name)['facts']['years'][sheet][field]]
+
+        def entered(name: str, row: int) -> Any:
+            """Return one input of a household as the v1.7.0 loader read it."""
+            return baseline.uncell(baseline.read(name)['scenario']['inputs'][str(row)])
+
+        # No cost basis: the first year's sale is all gain, and tax-exempt interest is received in every sale year.
+        name = 'x-tx-single-zero-basis-exempt'
+        sales, gains = column(name, 'Projection', 'V'), column(name, 'Projection', 'AE')
+        self.assertEqual((entered(name, 51), sales[0] > 0, gains[0]), (0, True, sales[0]))
+        self.assertEqual(sum(sale > 0 and exempt > 0 for sale, exempt in zip(sales, fact(name, 'Projection', 'AG'))), 34)
+        # A basis above the value: sales at a loss, a carried federal loss, and an opening year of 2030.
+        name = 'x-or-single-loss-late-open'
+        self.assertGreater(entered(name, 51), entered(name, 25))
+        self.assertEqual((sum(gain < 0 for gain in column(name, 'Projection', 'AE')),
+                          sum(carried > 0 for carried in column(name, 'Projection', 'BW')),
+                          baseline.read(name)['facts']['calendar'][0], entered(name, 127)), (7, 32, 2031, 25000))
+        # California: a federal and a California carried loss in every year, and sales at a loss.
+        name = 'x-ca-single-loss-carry'
+        self.assertEqual((sum(gain < 0 for gain in column(name, 'Projection', 'AE')),
+                          sum(carried > 0 for carried in column(name, 'Projection', 'BW')),
+                          sum(carried > 0 for carried in column(name, 'Projection', 'BY')), entered(name, 128)),
+                         (9, 33, 33, 30000))
+        # Saving years, then a sale year straight after a deposit year; both people have COBRA cover.
+        name = 'x-ks-joint-save-cobra-sell'
+        deposits, sales = column(name, 'Projection', 'BB'), column(name, 'Projection', 'V')
+        self.assertEqual(([deposit > 1 for deposit in deposits[:5]], [sale > 0 for sale in sales[:6]]),
+                         ([True] * 5, [False] * 5 + [True]))
+        self.assertEqual((fact(name, 'Healthcare', 'D').count('COBRA'), fact(name, 'Healthcare', 'E').count('COBRA')), (7, 9))
+        # A couple, then a survivor: sales in ten joint years and in 21 survivor years.
+        name = 'x-mo-joint-survivor-sales'
+        filing, sales = fact(name, 'Projection', 'F'), column(name, 'Projection', 'V')
+        self.assertEqual((sum(status == 'MFJ' and sale > 0 for status, sale in zip(filing, sales)),
+                          sum(status == 'Single' and sale > 0 for status, sale in zip(filing, sales))), (10, 21))
+        # The account owner works past the Medicare age, so saving stops; the spouse alone has Marketplace cover.
+        name = 'x-fl-joint-hsa-limit-aca'
+        self.assertEqual(([amount > 0 for amount in fact(name, 'Projection', 'K')[:3]],
+                          fact(name, 'Projection', 'E')[:3], fact(name, 'Healthcare', 'E').count('Marketplace'),
+                          sum(amount > 0 for amount in fact(name, 'Healthcare', 'O'))),
+                         ([True, True, False], ['Working'] * 3, 4, 4))
+
     def test_an_existing_household_file_is_never_overwritten(self) -> None:
         """Writing a household that exists fails and leaves the file unchanged."""
         with TemporaryDirectory() as directory:
@@ -166,22 +221,32 @@ class RecordTests(TestCase):
         self.assertEqual(len(differences({'a': 1}, {'b': 1})), 2)
 
 
-class NoMovementTests(TestCase):
-    """The engine reproduces every recorded figure of every household exactly."""
+class MovementTests(TestCase):
+    """The engine gives the v1.7.0 record with the counted precision moves, and the record itself with the v1.7.0 arithmetic."""
 
-    def test_the_ledger_and_every_funding_result_are_bit_identical_to_v170(self) -> None:
-        """Each audited field of each year and each funding number equals the record's hex value."""
+    def held(self, stage: str) -> None:
+        """Require every ledger and funding number of every household at one stage, by hex."""
         for household in baseline.households():
-            with self.subTest(household=household.name):
-                record = baseline.read(household.name)
-                ledger, funding = baseline.computed(python_baseline_model.model(record))
-                found = differences(record['ledger'], ledger, 'ledger') + differences(record['funding'], funding, 'funding')
-                COMPARED.update(households=1, ledger=baseline.count_numbers(record['ledger']),
-                                funding=baseline.count_numbers(record['funding']), differences=len(found))
-                self.assertEqual(found[:12], [], f'{len(found)} figures moved in {household.name}')
+            with self.subTest(household=household.name, stage=stage):
+                expected = precision_moves.at_stage('households', household.name, stage)
+                ledger, funding = baseline.computed(python_baseline_model.model(baseline.read(household.name)))
+                found = differences(expected['ledger'], ledger, 'ledger') + differences(expected['funding'], funding, 'funding')
+                COMPARED.update({'households': 1, 'ledger': baseline.count_numbers(expected['ledger']),
+                                 'funding': baseline.count_numbers(expected['funding']), 'differences': len(found)}
+                                if stage != 'S0' else {'oracle': 1, 'oracle_differences': len(found)})
+                self.assertEqual(found[:12], [], f'{len(found)} figures differ in {household.name} at {stage}')
 
-    def test_market_endings_on_the_release_route_are_bit_identical_on_the_recording_machine(self) -> None:
-        """The example's 2,000 endings and failure ages, priced as the release run prices them, hash as recorded."""
+    def test_the_ledger_and_every_funding_result_are_the_v170_record_with_the_counted_moves(self) -> None:
+        """Each number is the record's, or the record's moved as the stage files say: nothing else differs."""
+        self.held(precision_moves.STAGES[-1])
+
+    def test_with_the_v170_arithmetic_put_back_every_number_is_bit_identical_to_v170(self) -> None:
+        """The oracle: the engine with the saved rounding reapplied equals the record's hex value everywhere."""
+        with v170_precision.reapplied():
+            self.held('S0')
+
+    def test_market_endings_on_the_release_route_are_the_recorded_ones_on_the_recording_machine(self) -> None:
+        """The example's 2,000 endings hash as recorded with the v1.7.0 arithmetic, and as last counted without it."""
         record = baseline.read(baseline.EXAMPLE)
         expected = record['market']
         self.assertEqual(expected['route'], baseline.RELEASE_ROUTE)
@@ -190,22 +255,12 @@ class NoMovementTests(TestCase):
             self.skipTest(f'{expected["endings"]} market endings not compared by hex: they were recorded on '
                           f'{expected["machine"]} and depend on the host power function and exponential. '
                           f'test_baseline_diff compares them to the cent.')
-        actual = baseline.endings_digest(release_endings(record), record['risk_settings']['pairs'])
-        MARKET[0] = f'{actual["endings"]} of {expected["endings"]} on the release route'
+        with v170_precision.reapplied():
+            actual = baseline.endings_digest(precision_moves.endings(), record['risk_settings']['pairs'])
         self.assertEqual({'machine': baseline.machine(), **actual}, expected)
-
-
-def release_endings(record: Mapping[str, Any]) -> Iterator[tuple[str, int, PathResult]]:
-    """Run the Example's paired paths through ``market.run_path``, the route the release run takes."""
-    inputs = saved_ledger.plan_inputs(record)
-    settings = record['risk_settings']
-    if (inputs.risk.pairs, inputs.risk.seed, inputs.risk.volatility.hex()) != (
-            settings['pairs'], settings['seed'], settings['volatility']) or inputs.risk.vary_inflation:
-        raise ValueError('The Example\'s entered run settings are not the recorded ones.')
-    ages = plan_ages(inputs)
-    base = path_model(inputs, PathSpec(0, (), (float(inputs.values[14]),) * len(ages), ages[-1], 0.0, False))
-    planned = base.planned_openings(base.run(base.baseline_returns))
-    specs = tuple(path_specs(inputs, assumptions(inputs), pairs=inputs.risk.pairs))
-    for trial in range(1, inputs.risk.pairs + 1):
-        yield 'fixed', trial, run_path(inputs, specs[trial - 1], None)
-        yield 'flexible', trial, run_path(inputs, specs[inputs.risk.pairs + trial - 1], planned)
+        stage = precision_moves.STAGES[-1]
+        counted = precision_moves.summary()['stages'][stage][precision_moves.ENDINGS]['after']
+        actual = baseline.endings_digest(precision_moves.endings(), record['risk_settings']['pairs'])
+        MARKET[0] = f'{actual["endings"]} of {expected["endings"]} on the release route, with the v1.7.0 arithmetic and at {stage}'
+        self.assertEqual({name: actual[name] for name in ('endings_sha256', 'fixed_failed', 'flexible_failed')},
+                         {name: counted[name] for name in ('endings_sha256', 'fixed_failed', 'flexible_failed')})

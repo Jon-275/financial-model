@@ -1,12 +1,25 @@
-"""Compare populated release examples with the visible worksheet trial formulas."""
+"""Compare populated release examples with the visible worksheet trial formulas.
+
+A captured trial comes from the Python engine, which taxes brokerage income by the H2 rule;
+the worksheet trial formulas keep the rule before H2 until the formula sheets are deleted.
+By owner ruling A (2026-12-16), each checked trial is held three ways: its captured row equals
+the engine's own run of that trial, the worksheet equals the engine run with H2 undone
+(``h2_undone``) in every captured cell, and the cells H2 moves are reported by name and count.
+H2 may move no per-year cell of a year before the first brokerage sale with a yield, so there the
+captured row equals the worksheet; only path-summary cells and later years are reported as moved.
+A trial with no brokerage sale with a yield must match the worksheet directly.
+"""
 from __future__ import annotations
 
 import argparse
+from collections.abc import Callable, Collection, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass
 from math import isclose, isfinite
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
+from typing import Any
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from lxml import etree
@@ -14,6 +27,10 @@ from lxml import etree
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 import native_capture as trial
 import native_funding_paths as paths
+from native_capture_layout import (
+    ANNUAL_CAPACITY, FUNDING_ANNUAL_FIRST, FUNDING_RECORD_COLUMN, FUNDING_YEAR_WIDTH, TRIAL_ANNUAL_FIRST,
+    TRIAL_RECORD_COLUMN,
+)
 from workbook_recalc import clear_formula_results, recalculate
 from xlsx_read import Sheet, Workbook, col_letter
 from xlsx_values import X, sheet_parts, write_values
@@ -48,6 +65,127 @@ def compare_rows(sheet, saved_sheet, live, saved, last, code, *, first=1, refres
             raise AssertionError(f'Trial {code}, {sheet.title}!{label}{saved} differs from its worksheet result.')
         count += 1
     return count
+
+
+def trial_year(column: int) -> int | None:
+    """Return the year position of a ``Risk_Trials`` column (-1 for the opening balance), or None for a path summary."""
+    if not TRIAL_ANNUAL_FIRST <= column < TRIAL_RECORD_COLUMN:
+        return None
+    return (column - TRIAL_ANNUAL_FIRST) % ANNUAL_CAPACITY - 1
+
+
+def funding_year(column: int) -> int | None:
+    """Return the year position of a funding ledger column (-1 for the opening year), or None outside the years."""
+    if not FUNDING_ANNUAL_FIRST <= column < FUNDING_RECORD_COLUMN:
+        return None
+    return (column - FUNDING_ANNUAL_FIRST) // FUNDING_YEAR_WIDTH - 1
+
+
+@dataclass(frozen=True)
+class EngineRows:
+    """One captured row as the engine lays it out from column A: with H2, with H2 undone, and where the path first sells with a yield.
+
+    ``first_sale`` is the year position of the first brokerage sale with a yield (None when
+    there is none); ``year_of`` gives a column's year position, or None for a path-summary cell.
+    """
+
+    h2: Sequence[object]
+    undone: Sequence[object]
+    first_sale: int | None
+    year_of: Callable[[int], int | None]
+
+
+def compare_h2_rows(sheet: Any, saved_sheet: Any, live: int, saved: int, last: int, code: int, engine: EngineRows,
+                    *, first: int = 1, refresh_date: bool = False) -> tuple[int, list[str]]:
+    """Hold a captured row to the engine and the worksheet to the engine with H2 undone; return the count and the H2 cells.
+
+    For every column: the captured cell equals the engine's own run (``same``); the worksheet
+    cell equals the engine run with H2 undone; a cell where the two runs differ is named. A
+    cell of a year before the first yielding sale may not differ, so there the captured row
+    equals the worksheet. A path with no brokerage sale with a yield may have no such cell,
+    and its captured row must also equal the worksheet directly. A refresh date is checked
+    for validity on both sides.
+    """
+    count, moved = 0, []
+    for column in range(first, last + 1):
+        label = col_letter(column)
+        calculated = sheet[f'{label}{live}']
+        stored = saved_sheet[f'{label}{saved}']
+        count += 1
+        if refresh_date and label == 'AB':
+            check_refresh_date(sheet, calculated, code)
+            check_refresh_date(saved_sheet, stored, code)
+            continue
+        h2, undone = engine.h2[column - 1], engine.undone[column - 1]
+        if not same(stored.value, h2):
+            raise AssertionError(f"Trial {code}, {saved_sheet.title}!{label}{saved} differs from the engine's own run.")
+        if not same(calculated.value, undone):
+            raise AssertionError(f'Trial {code}, {saved_sheet.title}!{label}{saved} differs from the engine run '
+                                 'with H2 undone.')
+        if not same(h2, undone):
+            year = engine.year_of(column)
+            if year is not None and engine.first_sale is not None and year < engine.first_sale:
+                raise AssertionError(f'Trial {code}, {saved_sheet.title}!{label}{saved} moves under H2 in year {year}, '
+                                     f'before the first brokerage sale with a yield in year {engine.first_sale}.')
+            moved.append(f'{label}{saved}')
+    if engine.first_sale is None:
+        if moved:
+            raise AssertionError(f'Trial {code} has no brokerage sale with a yield, but H2 moves {", ".join(moved)}.')
+        compare_rows(sheet, saved_sheet, live, saved, last, code, first=first, refresh_date=refresh_date)
+    return count, moved
+
+
+def engine_rows(workbook: Path, codes: Collection[int], representatives: Collection[int]) -> dict[int, dict[str, EngineRows]]:
+    """Run each code's path on the engine as the release run captured it, with H2 and with H2 undone.
+
+    The plan is read from the completed run's own calculated sheets and its market settings
+    from ``Risk_Settings``; each trial row is laid out with its saved assumption record and
+    refresh date, so a captured row that equals it is the engine's own result. A representative
+    code also lays out its funding ledger row. The runs are serial: ``h2_undone`` patches
+    shared engine functions.
+    """
+    import h2_undone
+    from native_bootstrap import RunSettings, _funding_row, _run_inputs, _trial_row, planned_openings
+    from risk_engine.annual import first_yielding_sale
+    from risk_engine.facts import assumptions
+    from risk_engine.market import path_model, path_specs
+    from risk_engine.native_annual import NativeAnnualModel
+    from risk_engine.paths import Guardrail
+    from risk_engine.scenario import load_state_runtime_scenario
+
+    with Workbook(workbook) as book:
+        count, seed, volatility, vary, deviation, persistence, lower, upper = (
+            book['Risk_Settings'][f'B{row}'].value for row in range(29, 37))
+        settings = RunSettings(int(count), int(seed), volatility, bool(vary), deviation, persistence, lower, upper)
+        data = book[trial.SHEET]
+        saved = {int(data[f'A{row}'].value): (data[f'B{row}'].value, data[f'AB{row}'].value)
+                 for row in range(trial.FIRST, trial.LAST + 1) if data[f'A{row}'].value is not None}
+    calendar = NativeAnnualModel(load_state_runtime_scenario(workbook))
+    inputs = _run_inputs(calendar, settings)
+    specs = {spec.code: spec for spec in path_specs(inputs, assumptions(inputs), pairs=settings.count)}
+
+    def run(code: int) -> tuple[dict[str, tuple[object, ...]], int | None]:
+        """Lay out one code's captured rows on the running engine, with the year of its first yielding sale."""
+        spec, (context, timestamp) = specs[code], saved[code]
+        annual = path_model(inputs, spec)
+        flexible = {'guardrail': Guardrail(*inputs.risk.guardrail),
+                    'planned_openings': planned_openings(inputs, calendar)} if spec.flexible else {}
+        path = annual.run(spec.returns, audit=True, **flexible)
+        rows = {trial.SHEET: _trial_row(code, annual, path, context, timestamp)}
+        if code in representatives:
+            rows[paths.DATA_SHEET] = _funding_row(code, annual, annual.run(spec.returns, audit=True), context)
+        return rows, first_yielding_sale([year.audit['Projection'] for year in path.years])
+
+    result = {}
+    for code in codes:
+        h2, h2_sale = run(code)
+        with h2_undone.undone():
+            undone, undone_sale = run(code)
+        sales = [sale for sale in (h2_sale, undone_sale) if sale is not None]
+        sale = min(sales) if sales else None
+        result[code] = {sheet: EngineRows(h2[sheet], undone[sheet], sale,
+                                          funding_year if sheet == paths.DATA_SHEET else trial_year) for sheet in h2}
+    return result
 
 
 def _number(value, location, maximum=None):
@@ -197,6 +335,8 @@ def validate(workbook, requested, office, jobs=1):
     checked = tuple(codes if requested == 'all' else map(int, requested.split(',')))
     if any(code not in positions for code in checked):
         raise ValueError('A requested code does not belong to this completed batch.')
+    # Serial, before the Calc threads: the H2-undone run patches shared engine functions.
+    engine = engine_rows(workbook, checked, set(representatives.values()))
     with TemporaryDirectory() as temp:
         root = Path(temp)
         cleared = root / 'empty-trials.xlsx'
@@ -214,23 +354,34 @@ def validate(workbook, requested, office, jobs=1):
                 with Workbook(calculated) as book:
                     if book['Market_Paths']['J3'].value != 'OK' or book[trial.SHEET]['C7'].value != 1:
                         raise AssertionError(f'Trial {code} failed a worksheet check.')
-                    total = compare_rows(book[trial.SHEET], data, 7, positions[code], trial.SIGNATURE_COLUMN,
-                                         code, refresh_date=True)
+                    rows = engine[code]
+                    total, moved = compare_h2_rows(book[trial.SHEET], data, 7, positions[code], trial.SIGNATURE_COLUMN,
+                                                   code, rows[trial.SHEET], refresh_date=True)
+                    moved = [f'{trial.SHEET}!{label}' for label in moved]
                     for row, representative in representatives.items():
                         if code == representative:
-                            total += compare_rows(book[paths.DATA_SHEET], funding, paths.CURRENT_ROW, row,
-                                                  paths.SIGNATURE_COLUMN, code, first=2)
-                return code, total
-        comparisons = 0
+                            cells, funding_moved = compare_h2_rows(
+                                book[paths.DATA_SHEET], funding, paths.CURRENT_ROW, row, paths.SIGNATURE_COLUMN, code,
+                                rows[paths.DATA_SHEET], first=2)
+                            total += cells
+                            moved += [f'{paths.DATA_SHEET}!{label}' for label in funding_moved]
+                return code, total, moved
+        comparisons = h2_cells = 0
         pool = ThreadPoolExecutor(max_workers=jobs)
         try:
             for result in as_completed([pool.submit(verify, code) for code in checked]):
-                code, count = result.result()
+                code, count, moved = result.result()
                 print(f'PASS worksheet trial {code}: {count:,} captured cells', flush=True)
+                if moved:
+                    print(f'  Trial {code} sells from the brokerage account with a yield: {len(moved):,} captured cells '
+                          f'differ between the H2 and H2-undone runs (worksheet held to the H2-undone run, captured '
+                          f'row to the H2 run): {", ".join(moved)}', flush=True)
                 comparisons += count
+                h2_cells += len(moved)
         finally:
             pool.shutdown(wait=True, cancel_futures=True)
-        print(f'PASS {len(checked)} direct worksheet trials, {comparisons:,} captured cells.')
+        print(f'PASS {len(checked)} direct worksheet trials, {comparisons:,} captured cells; '
+              f'{h2_cells:,} of them differ between the H2 and H2-undone runs.')
 
 
 if __name__ == '__main__':

@@ -3,6 +3,10 @@
 An older workbook has no dated Medicare return history. The v1.7.0 engine read the filing
 status of each lookback return from a saved cell; the engine now computes it from entered
 inputs. ``tests/older_layout_baseline.py`` says how the three plans were recorded.
+
+The engine computes its facts at full precision, so a plan's figures are the record's with
+the counted moves of ``golden/precision_moves`` applied, by hex; with the v1.7.0 arithmetic
+put back (``v170_precision.reapplied``) they are the record's own.
 """
 
 from __future__ import annotations
@@ -17,7 +21,9 @@ from unittest import TestCase
 import ledger_fields
 import older_layout_baseline as older
 import python_baseline as baseline
+import precision_moves
 import saved_ledger
+import v170_precision
 from irmaa_history import HISTORY, older_return_status
 from risk_engine.annual import AnnualModel
 from risk_engine.facts import plan_facts, scenario_inputs
@@ -33,7 +39,9 @@ COMPARED: Counter[str] = Counter()
 def tearDownModule() -> None:
     """Say how much was compared, so a run that compared nothing cannot pass unnoticed."""
     print(f'\nolder_layout_v170: {COMPARED["plans"]} plans, {COMPARED["ledger"]} ledger numbers and '
-          f'{COMPARED["funding"]} funding numbers compared by hex; {COMPARED["differences"]} differ; '
+          f'{COMPARED["funding"]} funding numbers compared by hex with the record and its counted moves; '
+          f'{COMPARED["differences"]} differ; with the v1.7.0 arithmetic put back {COMPARED["oracle"]} plans compared '
+          f'with the record itself, {COMPARED["oracle_differences"]} numbers differ; '
           f'{COMPARED["statuses"]} lookback statuses compared with the saved cell')
 
 
@@ -58,19 +66,29 @@ class OlderLayoutTests(TestCase):
             self.assertEqual(baseline.uncell(inputs['101']), 1)
             self.assertFalse({str(row) for entry in HISTORY for row in (entry.status, entry.year)} & inputs.keys())
 
-    def test_the_ledger_and_every_funding_result_are_bit_identical_to_v170(self) -> None:
-        """Each audited field of each year and each funding number equals the record's hex value."""
+    def held(self, stage: str) -> None:
+        """Require every ledger and funding number of every plan at one stage, by hex."""
         for name in older.PLANS:
-            with self.subTest(plan=name):
-                record = baseline.read(name, older.GOLDEN)
-                scenario = saved_ledger.scenario(record)
+            with self.subTest(plan=name, stage=stage):
+                expected = precision_moves.at_stage('older_plans', name, stage)
+                scenario = saved_ledger.scenario(baseline.read(name, older.GOLDEN))
                 ledger, funding = baseline.computed(NativeAnnualModel(scenario))
-                found = differences(record['ledger'], ledger, 'ledger') + differences(record['funding'], funding, 'funding')
-                COMPARED.update(plans=1, ledger=baseline.count_numbers(record['ledger']),
-                                funding=baseline.count_numbers(record['funding']), differences=len(found))
-                self.assertEqual(found[:12], [], f'{len(found)} figures moved in {name}')
+                found = differences(expected['ledger'], ledger, 'ledger') + differences(expected['funding'], funding, 'funding')
+                COMPARED.update({'plans': 1, 'ledger': baseline.count_numbers(expected['ledger']),
+                                 'funding': baseline.count_numbers(expected['funding']), 'differences': len(found)}
+                                if stage != 'S0' else {'oracle': 1, 'oracle_differences': len(found)})
+                self.assertEqual(found[:12], [], f'{len(found)} figures differ in {name} at {stage}')
                 plain = AnnualModel(scenario)
-                self.assertEqual(differences(record['ledger'], baseline.ledger(plain.run(plain.baseline_returns, audit=True))), [])
+                self.assertEqual(differences(expected['ledger'], baseline.ledger(plain.run(plain.baseline_returns, audit=True))), [])
+
+    def test_the_ledger_and_every_funding_result_are_the_v170_record_with_the_counted_moves(self) -> None:
+        """Each audited field of each year and each funding number is the record's, moved as the stage files say."""
+        self.held(precision_moves.STAGES[-1])
+
+    def test_with_the_v170_arithmetic_put_back_every_number_is_bit_identical_to_v170(self) -> None:
+        """The oracle: the engine with the saved rounding reapplied equals the record's hex value everywhere."""
+        with v170_precision.reapplied():
+            self.held('S0')
 
     def test_the_computed_status_is_the_saved_cell_of_every_year(self) -> None:
         """The rule gives what the v1.7.0 workbook saved: blank without Medicare cover, else the lookback return's status."""
@@ -94,14 +112,14 @@ class OlderLayoutTests(TestCase):
         """Reversing one year's status moves that plan's ledger, so the record tests the rule and not a constant."""
         moved = 0
         for name in older.PLANS:
-            record = baseline.read(name, older.GOLDEN)
-            scenario = saved_ledger.scenario(record)
+            scenario = saved_ledger.scenario(baseline.read(name, older.GOLDEN))
+            expected = precision_moves.at_stage('older_plans', name, precision_moves.STAGES[-1])['ledger']
             facts = plan_facts(scenario_inputs(scenario))
             for position, year in enumerate(facts.years):
                 years = (*facts.years[:position], replace(year, irmaa_single=not year.irmaa_single),
                          *facts.years[position + 1:])
                 model = AnnualModel(scenario, facts=replace(facts, years=years))
-                moved += bool(differences(record['ledger'], baseline.ledger(model.run(model.baseline_returns, audit=True))))
+                moved += bool(differences(expected, baseline.ledger(model.run(model.baseline_returns, audit=True))))
         self.assertEqual(moved, 26)
 
     def test_a_year_without_medicare_cover_has_no_status(self) -> None:

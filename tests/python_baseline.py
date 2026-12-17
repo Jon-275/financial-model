@@ -1,12 +1,17 @@
-"""Record what the v1.7.0 Python engine computes for 46 households, once, and read it back.
+"""Record what the v1.7.0 Python engine computes for 52 households, once, and read it back.
 
 The record is ``tests/golden/python_v170/``: one file a household and ``MANIFEST.json``.
 The households are the twelve state cases, the shipped Texas Example, the 23 audit cases and
-ten constructed cases. The state cases all withdraw in order 1 with no conversion and no
+sixteen constructed cases. The state cases all withdraw in order 1 with no conversion and no
 Marketplace credit; the constructed cases add order 2, capped conversions, the credit, the
 retry without a conversion, survivor years, detailed healthcare with Medicare, a later
 opening year, a mortgage, a one-time expense, tax-exempt income, a 72(t) election, a
-spouse who owns the accounts, a workplace Roth and a last age of 105. All data is fictional.
+spouse who owns the accounts, a workplace Roth and a last age of 105. Six of them are there
+for the brokerage account and healthcare shapes the others lack: a sale with no cost basis, a
+basis above the account's value with carried federal and California losses, saving years
+followed by sale years, tax-exempt interest beside a sale, sales in survivor years, an
+opening year of 2030, COBRA cover, a health savings account whose owner works past the
+Medicare age, and Marketplace cover for the spouse alone. All data is fictional.
 The engine that wrote it is the one at ``engine_commit`` in the manifest, before any v1.8.0
 engine change. A later engine must reproduce the record bit for bit; a figure that is meant
 to move is a reviewed change to an expected-moves file, never a new record.
@@ -73,7 +78,11 @@ from native_capture_acceptance import prepare_trial_copy
 from risk_engine import annual, scenario as scenario_module
 from risk_engine.annual import PathResult
 from risk_engine.funding import FundingResult
-from risk_engine.native_annual import NativeAnnualModel, price_path
+from risk_engine.native_annual import NativeAnnualModel
+try:  # The v1.7.0 engine this records with has its own ``price_path``; the engine after stage S1c has none.
+    from risk_engine.native_annual import price_path
+except ImportError:
+    from v170_price_path import price_path
 from risk_engine.native_paths import NativeReturnModel
 from risk_engine.paths import Guardrail, RiskInputs
 from risk_engine.scenario import (
@@ -171,6 +180,55 @@ CONSTRUCTED: dict[str, dict[str, int | str]] = {
                                      'D112': 1500, 'D113': 1500, 'D114': 600, 'D115': 600, 'D116': 1, 'D117': 0,
                                      'D118': 0, 'D119': 9000, 'D120': 0, 'D121': 2, 'D122': 150000,
                                      'D123': 150000, 'D138': 'MFJ', 'D139': 'MFJ', 'D140': 2025, 'D141': 2026},
+    # Texas single whose brokerage account opens with no cost basis: the first sale is all gain, and
+    # tax-exempt interest, half of it cash, is received in every sale year.
+    'x-tx-single-zero-basis-exempt': {
+        'D11': 1, 'D12': 0, 'D13': 0, 'D31': 0, 'D32': 0, 'D33': 0, 'D34': 0, 'D35': 0, 'D52': 0, 'D53': 95,
+        'D136': 'TX', 'D137': 'Single', 'D8': 61, 'D9': 0, 'D10': 61, 'D25': 900000, 'D51': 0, 'D26': 400000,
+        'D27': 50000, 'D30': 30000, 'D37': 60000, 'D42': 10000, 'D43': 7000, 'D44': 30000, 'D45': 67,
+        'D46': 9000, 'D89': 0.5, 'D47': 0, 'D48': 1, 'D50': 74},
+    # Oregon single who opens in 2030 with a brokerage basis above its value and a carried federal
+    # capital loss: sales realize losses, and the carried loss is used over the plan.
+    'x-or-single-loss-late-open': {
+        'D11': 1, 'D12': 0, 'D13': 0, 'D31': 0, 'D32': 0, 'D33': 0, 'D34': 0, 'D35': 0, 'D52': 0, 'D53': 95,
+        'D136': 'OR', 'D137': 'Single', 'B130': 2030, 'D8': 63, 'D9': 0, 'D10': 63, 'D25': 300000,
+        'D51': 420000, 'D26': 700000, 'D27': 40000, 'D30': 20000, 'D37': 58000, 'D42': 9000, 'D43': 6000,
+        'D44': 32000, 'D45': 67, 'D47': 0, 'D48': 1, 'D50': 74, 'D127': 25000},
+    # California single with a brokerage basis above its value and carried federal and California
+    # capital losses.
+    'x-ca-single-loss-carry': {
+        'D11': 1, 'D12': 0, 'D13': 0, 'D31': 0, 'D32': 0, 'D33': 0, 'D34': 0, 'D35': 0, 'D52': 0, 'D53': 95,
+        'D136': 'CA', 'D137': 'Single', 'D8': 62, 'D9': 0, 'D10': 62, 'D25': 500000, 'D51': 650000,
+        'D26': 900000, 'D27': 80000, 'D30': 50000, 'D37': 70000, 'D42': 11000, 'D43': 7000, 'D44': 34000,
+        'D45': 67, 'D47': 0, 'D48': 1, 'D50': 74, 'D127': 40000, 'D128': 30000},
+    # Kansas couple who save into the brokerage account for five working years and sell from it once
+    # retired, a sale year following a deposit year; both have COBRA cover until Medicare.
+    'x-ks-joint-save-cobra-sell': {
+        'D136': 'KS', 'D137': 'Joint', 'D8': 52, 'D9': 50, 'D10': 58, 'D11': 2, 'D12': 210000, 'D126': 0.55,
+        'D25': 350000, 'D51': 260000, 'D26': 900000, 'D27': 60000, 'D30': 30000, 'D31': 0, 'D32': 20000,
+        'D33': 6000, 'D34': 0, 'D35': 0, 'D36': 95000, 'D37': 80000, 'D44': 54000, 'D45': 67, 'D47': 0,
+        'D48': 1, 'D50': 74, 'D52': 0, 'D53': 95, 'D101': 1, 'D102': 3, 'D103': 3, 'D104': 65, 'D105': 65,
+        'D106': 9000, 'D107': 8500, 'D108': 2400, 'D109': 2400, 'D110': 2800, 'D111': 2800, 'D112': 1500,
+        'D113': 1500, 'D114': 600, 'D115': 600, 'D116': 0, 'D117': 0, 'D118': 0, 'D119': 0, 'D120': 0,
+        'D121': 1, 'D122': 200000, 'D123': 205000, 'D138': 'MFJ', 'D139': 'MFJ', 'D140': 2025, 'D141': 2026},
+    # Missouri couple with a large brokerage account: sales in ten years while both live, then in
+    # 21 survivor years after the primary dies at 74.
+    'x-mo-joint-survivor-sales': {
+        'D11': 1, 'D12': 0, 'D13': 0, 'D31': 0, 'D32': 0, 'D33': 0, 'D34': 0, 'D35': 0, 'D52': 0, 'D53': 95,
+        'D136': 'MO', 'D137': 'Joint', 'D8': 64, 'D9': 62, 'D10': 64, 'D25': 2600000, 'D51': 1300000,
+        'D26': 600000, 'D27': 100000, 'D30': 60000, 'D37': 100000, 'D42': 13000, 'D43': 9000, 'D44': 56000,
+        'D45': 67, 'D47': 0, 'D48': 1, 'D50': 74, 'D54': 74, 'D55': 0.6, 'D56': 0.7, 'D57': 0.6},
+    # Florida couple on detailed healthcare: the primary owns the health savings account and works
+    # past the Medicare age, so contributions stop at 65; the spouse then buys Marketplace cover with the
+    # credit on the spouse-only benchmark until 65.
+    'x-fl-joint-hsa-limit-aca': {
+        'D136': 'FL', 'D137': 'Joint', 'D8': 62, 'D9': 57, 'D10': 66, 'D11': 1, 'D12': 150000, 'D25': 700000,
+        'D51': 500000, 'D26': 900000, 'D27': 80000, 'D30': 40000, 'D31': 30000, 'D32': 15000, 'D33': 5000,
+        'D34': 7000, 'D35': 0, 'D36': 90000, 'D37': 80000, 'D44': 50000, 'D45': 67, 'D47': 0, 'D48': 1,
+        'D50': 74, 'D52': 0, 'D53': 95, 'D101': 1, 'D102': 3, 'D103': 1, 'D104': 65, 'D105': 65, 'D106': 9000,
+        'D107': 9500, 'D108': 2400, 'D109': 2400, 'D110': 2800, 'D111': 2800, 'D112': 1500, 'D113': 1500,
+        'D114': 600, 'D115': 600, 'D116': 0, 'D117': 1, 'D118': 0, 'D119': 0, 'D120': 9800, 'D121': 1,
+        'D122': 160000, 'D123': 160000, 'D138': 'MFJ', 'D139': 'MFJ', 'D140': 2025, 'D141': 2026},
 }
 
 Encoded = Any
@@ -187,7 +245,7 @@ class Household:
 
 
 def households() -> tuple[Household, ...]:
-    """Return the 46 households in recording order."""
+    """Return the 52 households in recording order."""
     states = tuple(Household(case.name, 'state', case.name) for case in baseline.CASES)
     audits = tuple(Household('audit-' + case['id'].replace('/', '-'), 'audit', case['id'])
                    for case in audit_cases.load()['cases'])

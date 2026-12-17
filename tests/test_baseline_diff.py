@@ -271,6 +271,22 @@ class TexasExampleTests(TestCase):
         self.assertIn('2 problems in all.', problems[-1])
         self.assertIn('fixed: 996 -> 995 of 1000; newly failing [1000]', problems[-1])
 
+    def test_a_listed_texas_value_one_double_off_is_reported(self) -> None:
+        """The Python route records exact doubles, so a listed Texas old or new value must match by hex."""
+        stored = json.loads(diff.TEXAS_FILE.read_text())
+        old = float.fromhex(stored['real_end'])
+        new = math.nextafter(old, math.inf) + 1000.0
+        fresh = stored | {'real_end': new.hex()}
+        for listed_old, listed_new, problem in ((old, new, None),
+                                                (old, math.nextafter(new, math.inf), 'new value'),
+                                                (math.nextafter(old, 0.0), new, 'old value')):
+            entry = {'case': diff.TEXAS, 'path': 'base', 'years': [None], 'field': 'real_end',
+                     'old': [listed_old.hex()], 'new': [listed_new.hex()]}
+            files = listed(moves=[entry], counts={diff.TEXAS: 1})
+            problems = diff.texas_problems(fresh, files)
+            self.assertEqual(bool(problems), problem is not None, problems)
+            self.assertTrue(problem is None or problem in problems[0], problems)
+
 
 class StateComparisonTests(TestCase):
     """The Calc comparison of the twelve state cases goes through the listed moves."""

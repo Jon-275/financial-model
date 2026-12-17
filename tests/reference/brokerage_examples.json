@@ -1,0 +1,320 @@
+{
+ "schema": 1,
+ "notice": "Frozen examples for one pooled taxable account. Every expected figure was typed from the hand arithmetic in its `working` text, from the H2 design's equations and plan section D.6. None was copied from an engine or from brokerage.py. All data is fictional. Numbers are text so that they stay exact; a/b is a fraction. `design_row` is the row of the design's H2-0 table (1 to 9). `outside` names the part of a design row this reference does not compute. In a chain, each year opens with the value, basis and loss carry the year before closed with. Where the design gives no return or basis, the one used is said in `working`.",
+ "fields": {
+  "inputs": ["value", "basis", "sale", "interest_yield", "dividend_yield", "total_return", "deposit", "loss_carry", "loss_limit"],
+  "expected": ["retained", "basis_sold", "realized_gain", "interest", "dividends", "closing_value", "closing_basis", "basis_dropped", "taxed_gain", "loss_used", "loss_carried"]
+ },
+ "examples": [
+  {
+   "id": "at_cost_no_sale",
+   "design_row": 1,
+   "title": "1,000,000 at cost, nothing sold",
+   "chain": false,
+   "years": [{
+    "inputs": {"value": "1000000", "basis": "1000000", "sale": "0", "interest_yield": "0.01925", "dividend_yield": "0.01085", "total_return": "0.06", "deposit": "0", "loss_carry": "0", "loss_limit": "3000"},
+    "working": "Return 6% is this file's choice; the design row gives none and its figures do not depend on it. retained 1,000,000 - 0 = 1,000,000. basis sold 0 x (1,000,000 / 1,000,000) = 0. gain 0 - 0 = 0. interest 1,000,000 x 0.01925 = 19,250. dividends 1,000,000 x 0.01085 = 10,850. closing value 1,000,000 x 1.06 = 1,060,000. closing basis 1,000,000 - 0 + 0 + 19,250 + 10,850 = 1,030,100. net 0 - 0 = 0: nothing taxed, used or carried.",
+    "expected": {"retained": "1000000", "basis_sold": "0", "realized_gain": "0", "interest": "19250", "dividends": "10850", "closing_value": "1060000", "closing_basis": "1030100", "basis_dropped": "0", "taxed_gain": "0", "loss_used": "0", "loss_carried": "0"}
+   }]
+  },
+  {
+   "id": "at_cost_sale_400000",
+   "design_row": 2,
+   "title": "1,000,000 at cost, 400,000 sold",
+   "chain": false,
+   "years": [{
+    "inputs": {"value": "1000000", "basis": "1000000", "sale": "400000", "interest_yield": "0.01925", "dividend_yield": "0.01085", "total_return": "0.06", "deposit": "0", "loss_carry": "0", "loss_limit": "3000"},
+    "working": "Return 6% is this file's choice. retained 1,000,000 - 400,000 = 600,000. basis sold 400,000 x (1,000,000 / 1,000,000) = 400,000. gain 400,000 - 400,000 = 0. interest 600,000 x 0.01925 = 11,550. dividends 600,000 x 0.01085 = 6,510. closing value 600,000 x 1.06 = 636,000. closing basis 1,000,000 - 400,000 + 11,550 + 6,510 = 618,060.",
+    "expected": {"retained": "600000", "basis_sold": "400000", "realized_gain": "0", "interest": "11550", "dividends": "6510", "closing_value": "636000", "closing_basis": "618060", "basis_dropped": "0", "taxed_gain": "0", "loss_used": "0", "loss_carried": "0"}
+   }]
+  },
+  {
+   "id": "at_cost_full_sale",
+   "design_row": 3,
+   "title": "1,000,000 at cost, all sold (a sale equal to the value exactly)",
+   "outside": "The design row also expects tax 0 and status Funded for the Texas audit household (it was 265 short). Tax and status belong to the quote and the funding search, which this reference does not compute.",
+   "chain": false,
+   "years": [{
+    "inputs": {"value": "1000000", "basis": "1000000", "sale": "1000000", "interest_yield": "0.01925", "dividend_yield": "0.01085", "total_return": "0.06", "deposit": "0", "loss_carry": "0", "loss_limit": "3000"},
+    "working": "retained 1,000,000 - 1,000,000 = 0. Full sale, so basis sold is all of it, 1,000,000. gain 1,000,000 - 1,000,000 = 0. interest 0 x 0.01925 = 0. dividends 0 x 0.01085 = 0. closing value (0 + 0) x 1.06 = 0. closing basis 1,000,000 - 1,000,000 + 0 + 0 + 0 = 0, so nothing is left to drop.",
+    "expected": {"retained": "0", "basis_sold": "1000000", "realized_gain": "0", "interest": "0", "dividends": "0", "closing_value": "0", "closing_basis": "0", "basis_dropped": "0", "taxed_gain": "0", "loss_used": "0", "loss_carried": "0"}
+   }]
+  },
+  {
+   "id": "loss_sale_basis_above_value",
+   "design_row": 4,
+   "title": "Value 100,000, basis 150,000, 40,000 sold at a loss",
+   "chain": false,
+   "years": [{
+    "inputs": {"value": "100000", "basis": "150000", "sale": "40000", "interest_yield": "0.01925", "dividend_yield": "0.01085", "total_return": "0.06", "deposit": "0", "loss_carry": "0", "loss_limit": "3000"},
+    "working": "Return 6% is this file's choice. retained 100,000 - 40,000 = 60,000. ratio 150,000 / 100,000 = 1.5; basis sold 40,000 x 1.5 = 60,000. gain 40,000 - 60,000 = -20,000. interest 60,000 x 0.01925 = 1,155. dividends 60,000 x 0.01085 = 651. closing value 60,000 x 1.06 = 63,600. closing basis 150,000 - 60,000 + 1,155 + 651 = 91,806. net -20,000 - 0 = -20,000: used min(3,000, 20,000) = 3,000; carried 20,000 - 3,000 = 17,000.",
+    "expected": {"retained": "60000", "basis_sold": "60000", "realized_gain": "-20000", "interest": "1155", "dividends": "651", "closing_value": "63600", "closing_basis": "91806", "basis_dropped": "0", "taxed_gain": "0", "loss_used": "3000", "loss_carried": "17000"}
+   }]
+  },
+  {
+   "id": "gain_sale",
+   "design_row": 5,
+   "title": "Value 200,000, basis 50,000, 80,000 sold at a gain",
+   "chain": false,
+   "years": [{
+    "inputs": {"value": "200000", "basis": "50000", "sale": "80000", "interest_yield": "0.01925", "dividend_yield": "0.01085", "total_return": "0.06", "deposit": "0", "loss_carry": "0", "loss_limit": "3000"},
+    "working": "Return 6% is this file's choice. retained 200,000 - 80,000 = 120,000. ratio 50,000 / 200,000 = 0.25; basis sold 80,000 x 0.25 = 20,000. gain 80,000 - 20,000 = 60,000. interest 120,000 x 0.01925 = 2,310. dividends 120,000 x 0.01085 = 1,302. closing value 120,000 x 1.06 = 127,200. closing basis 50,000 - 20,000 + 2,310 + 1,302 = 33,612. net 60,000 - 0 = 60,000 taxed.",
+    "expected": {"retained": "120000", "basis_sold": "20000", "realized_gain": "60000", "interest": "2310", "dividends": "1302", "closing_value": "127200", "closing_basis": "33612", "basis_dropped": "0", "taxed_gain": "60000", "loss_used": "0", "loss_carried": "0"}
+   }]
+  },
+  {
+   "id": "full_sale_then_deposit",
+   "design_row": 6,
+   "title": "Full sale with a 5,000 deposit at 6%, then a year with no sale",
+   "chain": true,
+   "years": [
+    {
+     "inputs": {"value": "1000000", "basis": "1000000", "sale": "1000000", "interest_yield": "0.01925", "dividend_yield": "0.01085", "total_return": "0.06", "deposit": "5000", "loss_carry": "0", "loss_limit": "3000"},
+     "working": "Opening 1,000,000 at cost is this file's choice; the design row says only 'full sale'. retained 0. basis sold 1,000,000 (full sale). gain 0. interest 0, dividends 0. closing value (0 + 5,000) x 1.06 = 5,300. closing basis 1,000,000 - 1,000,000 + 5,000 + 0 + 0 = 5,000.",
+     "expected": {"retained": "0", "basis_sold": "1000000", "realized_gain": "0", "interest": "0", "dividends": "0", "closing_value": "5300", "closing_basis": "5000", "basis_dropped": "0", "taxed_gain": "0", "loss_used": "0", "loss_carried": "0"}
+    },
+    {
+     "inputs": {"value": "5300", "basis": "5000", "sale": "0", "interest_yield": "0.01925", "dividend_yield": "0.01085", "total_return": "0.06", "deposit": "0", "loss_carry": "0", "loss_limit": "3000"},
+     "working": "retained 5,300. basis sold 0, gain 0. interest 5,300 x 0.01925: 5,000 x 0.01925 = 96.25 and 300 x 0.01925 = 5.775, together 102.025 (the design says 102.025; plan D.6 prints it rounded, 102.03). dividends 5,300 x 0.01085: 54.25 + 3.255 = 57.505. closing value 5,300 x 1.06 = 5,618. closing basis 5,000 + 102.025 + 57.505 = 5,159.53.",
+     "expected": {"retained": "5300", "basis_sold": "0", "realized_gain": "0", "interest": "102.025", "dividends": "57.505", "closing_value": "5618", "closing_basis": "5159.53", "basis_dropped": "0", "taxed_gain": "0", "loss_used": "0", "loss_carried": "0"}
+    }
+   ]
+  },
+  {
+   "id": "empty_account_deposit_only",
+   "design_row": 7,
+   "title": "No value, no basis, a deposit only",
+   "chain": false,
+   "years": [{
+    "inputs": {"value": "0", "basis": "0", "sale": "0", "interest_yield": "0.01925", "dividend_yield": "0.01085", "total_return": "0.06", "deposit": "5000", "loss_carry": "0", "loss_limit": "3000"},
+    "working": "Deposit 5,000 and return 6% are this file's choice. retained 0 - 0 = 0. Sale 0 equals value 0, so basis sold is the basis, 0, with no division. gain 0. interest 0 x 0.01925 = 0, dividends 0. closing value (0 + 5,000) x 1.06 = 5,300. closing basis 0 - 0 + 5,000 = 5,000.",
+    "expected": {"retained": "0", "basis_sold": "0", "realized_gain": "0", "interest": "0", "dividends": "0", "closing_value": "5300", "closing_basis": "5000", "basis_dropped": "0", "taxed_gain": "0", "loss_used": "0", "loss_carried": "0"}
+   }]
+  },
+  {
+   "id": "order_2_sale_100000_of_500000",
+   "design_row": 8,
+   "title": "500,000 with 100,000 sold: taxed interest 7,700",
+   "outside": "The design row also says the conversion cap stays as at a sale of zero (bracket room is a planning proxy at sale-zero income). The cap belongs to the allocation, which this reference does not compute.",
+   "chain": false,
+   "years": [{
+    "inputs": {"value": "500000", "basis": "500000", "sale": "100000", "interest_yield": "0.01925", "dividend_yield": "0.01085", "total_return": "0.06", "deposit": "0", "loss_carry": "0", "loss_limit": "3000"},
+    "working": "Basis at cost and return 6% are this file's choice. retained 500,000 - 100,000 = 400,000. basis sold 100,000 x (500,000 / 500,000) = 100,000. gain 0. interest 400,000 x 0.01925 = 7,700. dividends 400,000 x 0.01085 = 4,340. closing value 400,000 x 1.06 = 424,000. closing basis 500,000 - 100,000 + 7,700 + 4,340 = 412,040.",
+    "expected": {"retained": "400000", "basis_sold": "100000", "realized_gain": "0", "interest": "7700", "dividends": "4340", "closing_value": "424000", "closing_basis": "412040", "basis_dropped": "0", "taxed_gain": "0", "loss_used": "0", "loss_carried": "0"}
+   }]
+  },
+  {
+   "id": "order_2_no_sale_of_500000",
+   "design_row": 8,
+   "title": "500,000 with nothing sold: the 9,625 the design row says the sale must not be taxed on",
+   "chain": false,
+   "years": [{
+    "inputs": {"value": "500000", "basis": "500000", "sale": "0", "interest_yield": "0.01925", "dividend_yield": "0.01085", "total_return": "0.06", "deposit": "0", "loss_carry": "0", "loss_limit": "3000"},
+    "working": "retained 500,000. basis sold 0, gain 0. interest 500,000 x 0.01925 = 9,625. dividends 500,000 x 0.01085 = 5,425. closing value 500,000 x 1.06 = 530,000. closing basis 500,000 + 9,625 + 5,425 = 515,050.",
+    "expected": {"retained": "500000", "basis_sold": "0", "realized_gain": "0", "interest": "9625", "dividends": "5425", "closing_value": "530000", "closing_basis": "515050", "basis_dropped": "0", "taxed_gain": "0", "loss_used": "0", "loss_carried": "0"}
+   }]
+  },
+  {
+   "id": "audit_liquidate_full_sale",
+   "design_row": 9,
+   "title": "Audit case edge/liquidate after the fix: 15,000 all sold, income 0",
+   "outside": "The cells AC6 and AF6 are workbook cells; this reference gives the amounts they must show, not the cells.",
+   "chain": false,
+   "years": [{
+    "inputs": {"value": "15000", "basis": "15000", "sale": "15000", "interest_yield": "0.01925", "dividend_yield": "0.01085", "total_return": "0.06", "deposit": "0", "loss_carry": "0", "loss_limit": "3000"},
+    "working": "Value 15,000 is read off the design row: 288.75 / 0.01925 = 15,000 and 162.75 / 0.01085 = 15,000. Basis at cost and return 6% are this file's choice; income does not depend on them. retained 15,000 - 15,000 = 0. basis sold 15,000 (full sale). gain 0. interest 0 x 0.01925 = 0. dividends 0. closing value 0. closing basis 15,000 - 15,000 = 0.",
+    "expected": {"retained": "0", "basis_sold": "15000", "realized_gain": "0", "interest": "0", "dividends": "0", "closing_value": "0", "closing_basis": "0", "basis_dropped": "0", "taxed_gain": "0", "loss_used": "0", "loss_carried": "0"}
+   }]
+  },
+  {
+   "id": "audit_liquidate_before_the_fix",
+   "design_row": 9,
+   "title": "The same 15,000 with nothing sold: the 288.75 and 162.75 that v1.7.0 showed even when all was sold",
+   "chain": false,
+   "years": [{
+    "inputs": {"value": "15000", "basis": "15000", "sale": "0", "interest_yield": "0.01925", "dividend_yield": "0.01085", "total_return": "0.06", "deposit": "0", "loss_carry": "0", "loss_limit": "3000"},
+    "working": "retained 15,000. interest 15,000 x 0.01925 = 288.75. dividends 15,000 x 0.01085 = 162.75. closing value 15,000 x 1.06 = 15,900. closing basis 15,000 + 288.75 + 162.75 = 15,451.50.",
+    "expected": {"retained": "15000", "basis_sold": "0", "realized_gain": "0", "interest": "288.75", "dividends": "162.75", "closing_value": "15900", "closing_basis": "15451.50", "basis_dropped": "0", "taxed_gain": "0", "loss_used": "0", "loss_carried": "0"}
+   }]
+  },
+  {
+   "id": "three_years_deposit_partial_full",
+   "title": "Three years: a deposit, then a partial sale, then a full sale",
+   "chain": true,
+   "years": [
+    {
+     "inputs": {"value": "200000", "basis": "120000", "sale": "0", "interest_yield": "0.02", "dividend_yield": "0.01", "total_return": "0.05", "deposit": "40000", "loss_carry": "0", "loss_limit": "3000"},
+     "working": "retained 200,000. basis sold 0, gain 0. interest 200,000 x 0.02 = 4,000. dividends 200,000 x 0.01 = 2,000 (the deposit earns neither this year). closing value (200,000 + 40,000) x 1.05 = 252,000. closing basis 120,000 + 40,000 + 4,000 + 2,000 = 166,000.",
+     "expected": {"retained": "200000", "basis_sold": "0", "realized_gain": "0", "interest": "4000", "dividends": "2000", "closing_value": "252000", "closing_basis": "166000", "basis_dropped": "0", "taxed_gain": "0", "loss_used": "0", "loss_carried": "0"}
+    },
+    {
+     "inputs": {"value": "252000", "basis": "166000", "sale": "63000", "interest_yield": "0.02", "dividend_yield": "0.01", "total_return": "0.05", "deposit": "0", "loss_carry": "0", "loss_limit": "3000"},
+     "working": "retained 252,000 - 63,000 = 189,000. ratio 166,000 / 252,000 = 83/126; basis sold 63,000 x 83/126 = 500 x 83 = 41,500. gain 63,000 - 41,500 = 21,500. interest 189,000 x 0.02 = 3,780. dividends 189,000 x 0.01 = 1,890. closing value 189,000 x 1.05 = 198,450. closing basis 166,000 - 41,500 + 3,780 + 1,890 = 130,170. net 21,500 taxed.",
+     "expected": {"retained": "189000", "basis_sold": "41500", "realized_gain": "21500", "interest": "3780", "dividends": "1890", "closing_value": "198450", "closing_basis": "130170", "basis_dropped": "0", "taxed_gain": "21500", "loss_used": "0", "loss_carried": "0"}
+    },
+    {
+     "inputs": {"value": "198450", "basis": "130170", "sale": "198450", "interest_yield": "0.02", "dividend_yield": "0.01", "total_return": "0.05", "deposit": "0", "loss_carry": "0", "loss_limit": "3000"},
+     "working": "retained 0. basis sold 130,170 (full sale). gain 198,450 - 130,170 = 68,280. interest 0, dividends 0. closing value 0. closing basis 130,170 - 130,170 = 0. net 68,280 taxed.",
+     "expected": {"retained": "0", "basis_sold": "130170", "realized_gain": "68280", "interest": "0", "dividends": "0", "closing_value": "0", "closing_basis": "0", "basis_dropped": "0", "taxed_gain": "68280", "loss_used": "0", "loss_carried": "0"}
+    }
+   ]
+  },
+  {
+   "id": "carried_loss_used_over_four_years",
+   "title": "A 10,000 loss used 3,000, 3,000, 3,000 and 1,000; yields and return of zero",
+   "chain": true,
+   "years": [
+    {
+     "inputs": {"value": "80000", "basis": "100000", "sale": "40000", "interest_yield": "0", "dividend_yield": "0", "total_return": "0", "deposit": "0", "loss_carry": "0", "loss_limit": "3000"},
+     "working": "retained 80,000 - 40,000 = 40,000. ratio 100,000 / 80,000 = 1.25; basis sold 40,000 x 1.25 = 50,000. gain 40,000 - 50,000 = -10,000. interest 40,000 x 0 = 0, dividends 0. closing value 40,000 x 1 = 40,000. closing basis 100,000 - 50,000 = 50,000. net -10,000: used 3,000, carried 7,000.",
+     "expected": {"retained": "40000", "basis_sold": "50000", "realized_gain": "-10000", "interest": "0", "dividends": "0", "closing_value": "40000", "closing_basis": "50000", "basis_dropped": "0", "taxed_gain": "0", "loss_used": "3000", "loss_carried": "7000"}
+    },
+    {
+     "inputs": {"value": "40000", "basis": "50000", "sale": "0", "interest_yield": "0", "dividend_yield": "0", "total_return": "0", "deposit": "0", "loss_carry": "7000", "loss_limit": "3000"},
+     "working": "Nothing sold: retained 40,000, basis sold 0, gain 0, income 0, closing value 40,000, closing basis 50,000. net 0 - 7,000 = -7,000: used 3,000, carried 4,000.",
+     "expected": {"retained": "40000", "basis_sold": "0", "realized_gain": "0", "interest": "0", "dividends": "0", "closing_value": "40000", "closing_basis": "50000", "basis_dropped": "0", "taxed_gain": "0", "loss_used": "3000", "loss_carried": "4000"}
+    },
+    {
+     "inputs": {"value": "40000", "basis": "50000", "sale": "0", "interest_yield": "0", "dividend_yield": "0", "total_return": "0", "deposit": "0", "loss_carry": "4000", "loss_limit": "3000"},
+     "working": "Nothing sold, as the year before. net 0 - 4,000 = -4,000: used 3,000, carried 1,000.",
+     "expected": {"retained": "40000", "basis_sold": "0", "realized_gain": "0", "interest": "0", "dividends": "0", "closing_value": "40000", "closing_basis": "50000", "basis_dropped": "0", "taxed_gain": "0", "loss_used": "3000", "loss_carried": "1000"}
+    },
+    {
+     "inputs": {"value": "40000", "basis": "50000", "sale": "0", "interest_yield": "0", "dividend_yield": "0", "total_return": "0", "deposit": "0", "loss_carry": "1000", "loss_limit": "3000"},
+     "working": "Nothing sold. net 0 - 1,000 = -1,000: used min(3,000, 1,000) = 1,000, carried 0.",
+     "expected": {"retained": "40000", "basis_sold": "0", "realized_gain": "0", "interest": "0", "dividends": "0", "closing_value": "40000", "closing_basis": "50000", "basis_dropped": "0", "taxed_gain": "0", "loss_used": "1000", "loss_carried": "0"}
+    }
+   ]
+  },
+  {
+   "id": "carry_smaller_than_gain",
+   "title": "A 17,000 opening carry against a 60,000 gain",
+   "chain": false,
+   "years": [{
+    "inputs": {"value": "200000", "basis": "50000", "sale": "80000", "interest_yield": "0.01925", "dividend_yield": "0.01085", "total_return": "0.06", "deposit": "0", "loss_carry": "17000", "loss_limit": "3000"},
+    "working": "The account figures are those of gain_sale: retained 120,000, basis sold 20,000, gain 60,000, interest 2,310, dividends 1,302, closing value 127,200, closing basis 33,612. net 60,000 - 17,000 = 43,000 taxed; nothing used against ordinary income, nothing carried.",
+    "expected": {"retained": "120000", "basis_sold": "20000", "realized_gain": "60000", "interest": "2310", "dividends": "1302", "closing_value": "127200", "closing_basis": "33612", "basis_dropped": "0", "taxed_gain": "43000", "loss_used": "0", "loss_carried": "0"}
+   }]
+  },
+  {
+   "id": "carry_larger_than_gain",
+   "title": "A 17,000 opening carry against a 2,000 gain",
+   "chain": false,
+   "years": [{
+    "inputs": {"value": "100000", "basis": "90000", "sale": "20000", "interest_yield": "0", "dividend_yield": "0", "total_return": "0", "deposit": "0", "loss_carry": "17000", "loss_limit": "3000"},
+    "working": "retained 80,000. ratio 90,000 / 100,000 = 0.9; basis sold 20,000 x 0.9 = 18,000. gain 20,000 - 18,000 = 2,000. income 0. closing value 80,000. closing basis 90,000 - 18,000 = 72,000. net 2,000 - 17,000 = -15,000: used 3,000, carried 12,000.",
+    "expected": {"retained": "80000", "basis_sold": "18000", "realized_gain": "2000", "interest": "0", "dividends": "0", "closing_value": "80000", "closing_basis": "72000", "basis_dropped": "0", "taxed_gain": "0", "loss_used": "3000", "loss_carried": "12000"}
+   }]
+  },
+  {
+   "id": "carry_equal_to_gain_with_deposit",
+   "title": "A carry that cancels the gain exactly, with a deposit in the sale year",
+   "chain": false,
+   "years": [{
+    "inputs": {"value": "200000", "basis": "50000", "sale": "80000", "interest_yield": "0.01925", "dividend_yield": "0.01085", "total_return": "0.06", "deposit": "10000", "loss_carry": "60000", "loss_limit": "3000"},
+    "working": "retained 120,000. basis sold 80,000 x 0.25 = 20,000. gain 60,000. interest 120,000 x 0.01925 = 2,310. dividends 1,302. closing value (120,000 + 10,000) x 1.06 = 137,800. closing basis 50,000 - 20,000 + 10,000 + 2,310 + 1,302 = 43,612. net 60,000 - 60,000 = 0: nothing taxed, used or carried.",
+    "expected": {"retained": "120000", "basis_sold": "20000", "realized_gain": "60000", "interest": "2310", "dividends": "1302", "closing_value": "137800", "closing_basis": "43612", "basis_dropped": "0", "taxed_gain": "0", "loss_used": "0", "loss_carried": "0"}
+   }]
+  },
+  {
+   "id": "zero_basis",
+   "title": "Zero basis: the whole sale is gain",
+   "chain": false,
+   "years": [{
+    "inputs": {"value": "50000", "basis": "0", "sale": "10000", "interest_yield": "0.02", "dividend_yield": "0.01", "total_return": "0.05", "deposit": "0", "loss_carry": "0", "loss_limit": "3000"},
+    "working": "retained 40,000. ratio 0 / 50,000 = 0; basis sold 10,000 x 0 = 0. gain 10,000. interest 40,000 x 0.02 = 800. dividends 40,000 x 0.01 = 400. closing value 40,000 x 1.05 = 42,000. closing basis 0 - 0 + 800 + 400 = 1,200. net 10,000 taxed.",
+    "expected": {"retained": "40000", "basis_sold": "0", "realized_gain": "10000", "interest": "800", "dividends": "400", "closing_value": "42000", "closing_basis": "1200", "basis_dropped": "0", "taxed_gain": "10000", "loss_used": "0", "loss_carried": "0"}
+   }]
+  },
+  {
+   "id": "basis_above_value_full_sale",
+   "title": "Basis above value, all sold: the whole held loss is realized",
+   "chain": false,
+   "years": [{
+    "inputs": {"value": "60000", "basis": "90000", "sale": "60000", "interest_yield": "0.01925", "dividend_yield": "0.01085", "total_return": "0.06", "deposit": "0", "loss_carry": "0", "loss_limit": "3000"},
+    "working": "retained 0. basis sold 90,000 (full sale). gain 60,000 - 90,000 = -30,000. income 0. closing value 0. closing basis 90,000 - 90,000 = 0. net -30,000: used 3,000, carried 27,000.",
+    "expected": {"retained": "0", "basis_sold": "90000", "realized_gain": "-30000", "interest": "0", "dividends": "0", "closing_value": "0", "closing_basis": "0", "basis_dropped": "0", "taxed_gain": "0", "loss_used": "3000", "loss_carried": "27000"}
+   }]
+  },
+  {
+   "id": "sale_of_one_cent",
+   "title": "A sale of one cent",
+   "chain": false,
+   "years": [{
+    "inputs": {"value": "1000", "basis": "500", "sale": "0.01", "interest_yield": "0.02", "dividend_yield": "0.01", "total_return": "0", "deposit": "0", "loss_carry": "0", "loss_limit": "3000"},
+    "working": "retained 1,000 - 0.01 = 999.99. ratio 500 / 1,000 = 0.5; basis sold 0.01 x 0.5 = 0.005. gain 0.01 - 0.005 = 0.005. interest 999.99 x 0.02 = 19.9998. dividends 999.99 x 0.01 = 9.9999. closing value 999.99 x 1 = 999.99. closing basis 500 - 0.005 + 19.9998 + 9.9999 = 499.995 + 29.9997 = 529.9947. net 0.005 taxed.",
+    "expected": {"retained": "999.99", "basis_sold": "0.005", "realized_gain": "0.005", "interest": "19.9998", "dividends": "9.9999", "closing_value": "999.99", "closing_basis": "529.9947", "basis_dropped": "0", "taxed_gain": "0.005", "loss_used": "0", "loss_carried": "0"}
+   }]
+  },
+  {
+   "id": "basis_sold_not_a_decimal",
+   "title": "A third of the account sold: the basis sold does not terminate as a decimal",
+   "chain": false,
+   "years": [{
+    "inputs": {"value": "300000", "basis": "100000", "sale": "100000", "interest_yield": "0", "dividend_yield": "0", "total_return": "0", "deposit": "0", "loss_carry": "0", "loss_limit": "3000"},
+    "working": "retained 200,000. ratio 100,000 / 300,000 = 1/3; basis sold 100,000 x 1/3 = 100,000/3 (33,333.33...). gain 100,000 - 100,000/3 = 200,000/3. income 0. closing value 200,000. closing basis 100,000 - 100,000/3 = 200,000/3. net 200,000/3 taxed.",
+    "expected": {"retained": "200000", "basis_sold": "100000/3", "realized_gain": "200000/3", "interest": "0", "dividends": "0", "closing_value": "200000", "closing_basis": "200000/3", "basis_dropped": "0", "taxed_gain": "200000/3", "loss_used": "0", "loss_carried": "0"}
+   }]
+  },
+  {
+   "id": "total_loss_drops_basis",
+   "title": "A return of -100%: the value is zero, the basis is dropped, and no loss is realized",
+   "chain": false,
+   "years": [{
+    "inputs": {"value": "10000", "basis": "8000", "sale": "0", "interest_yield": "0.02", "dividend_yield": "0.01", "total_return": "-1", "deposit": "0", "loss_carry": "0", "loss_limit": "3000"},
+    "working": "retained 10,000. basis sold 0, gain 0. interest 10,000 x 0.02 = 200. dividends 10,000 x 0.01 = 100. closing value 10,000 x (1 - 1) = 0. basis before the zero-value rule 8,000 + 200 + 100 = 8,300; the closing value is 0, so closing basis 0 and basis dropped 8,300. No loss: a loss is realized only by sale.",
+    "expected": {"retained": "10000", "basis_sold": "0", "realized_gain": "0", "interest": "200", "dividends": "100", "closing_value": "0", "closing_basis": "0", "basis_dropped": "8300", "taxed_gain": "0", "loss_used": "0", "loss_carried": "0"}
+   }]
+  },
+  {
+   "id": "negative_return",
+   "title": "A return of -20% after a sale at cost: the closing basis ends above the closing value",
+   "chain": false,
+   "years": [{
+    "inputs": {"value": "100000", "basis": "100000", "sale": "25000", "interest_yield": "0.01925", "dividend_yield": "0.01085", "total_return": "-0.20", "deposit": "0", "loss_carry": "0", "loss_limit": "3000"},
+    "working": "retained 75,000. basis sold 25,000 x 1 = 25,000. gain 0. interest 75,000 x 0.01925 = 1,443.75. dividends 75,000 x 0.01085 = 813.75. closing value 75,000 x 0.80 = 60,000. closing basis 100,000 - 25,000 + 1,443.75 + 813.75 = 77,257.50.",
+    "expected": {"retained": "75000", "basis_sold": "25000", "realized_gain": "0", "interest": "1443.75", "dividends": "813.75", "closing_value": "60000", "closing_basis": "77257.50", "basis_dropped": "0", "taxed_gain": "0", "loss_used": "0", "loss_carried": "0"}
+   }]
+  },
+  {
+   "id": "loss_limit_1500",
+   "title": "A 5,000 loss under a limit of 1,500",
+   "chain": false,
+   "years": [{
+    "inputs": {"value": "20000", "basis": "30000", "sale": "10000", "interest_yield": "0", "dividend_yield": "0", "total_return": "0", "deposit": "0", "loss_carry": "0", "loss_limit": "1500"},
+    "working": "retained 10,000. ratio 30,000 / 20,000 = 1.5; basis sold 10,000 x 1.5 = 15,000. gain 10,000 - 15,000 = -5,000. income 0. closing value 10,000. closing basis 30,000 - 15,000 = 15,000. net -5,000: used min(1,500, 5,000) = 1,500, carried 3,500.",
+    "expected": {"retained": "10000", "basis_sold": "15000", "realized_gain": "-5000", "interest": "0", "dividends": "0", "closing_value": "10000", "closing_basis": "15000", "basis_dropped": "0", "taxed_gain": "0", "loss_used": "1500", "loss_carried": "3500"}
+   }]
+  },
+  {
+   "id": "loss_limit_zero",
+   "title": "The same 5,000 loss under a limit of zero: all of it is carried",
+   "chain": false,
+   "years": [{
+    "inputs": {"value": "20000", "basis": "30000", "sale": "10000", "interest_yield": "0", "dividend_yield": "0", "total_return": "0", "deposit": "0", "loss_carry": "0", "loss_limit": "0"},
+    "working": "Account figures as in loss_limit_1500: gain -5,000, closing value 10,000, closing basis 15,000. net -5,000: used min(0, 5,000) = 0, carried 5,000.",
+    "expected": {"retained": "10000", "basis_sold": "15000", "realized_gain": "-5000", "interest": "0", "dividends": "0", "closing_value": "10000", "closing_basis": "15000", "basis_dropped": "0", "taxed_gain": "0", "loss_used": "0", "loss_carried": "5000"}
+   }]
+  },
+  {
+   "id": "loss_under_the_limit",
+   "title": "A 1,000 loss: all used in the year, nothing carried",
+   "chain": false,
+   "years": [{
+    "inputs": {"value": "20000", "basis": "22000", "sale": "10000", "interest_yield": "0", "dividend_yield": "0", "total_return": "0", "deposit": "0", "loss_carry": "0", "loss_limit": "3000"},
+    "working": "retained 10,000. ratio 22,000 / 20,000 = 1.1; basis sold 10,000 x 1.1 = 11,000. gain -1,000. income 0. closing value 10,000. closing basis 22,000 - 11,000 = 11,000. net -1,000: used 1,000, carried 0.",
+    "expected": {"retained": "10000", "basis_sold": "11000", "realized_gain": "-1000", "interest": "0", "dividends": "0", "closing_value": "10000", "closing_basis": "11000", "basis_dropped": "0", "taxed_gain": "0", "loss_used": "1000", "loss_carried": "0"}
+   }]
+  },
+  {
+   "id": "empty_account_nothing_happens",
+   "title": "No value, no basis, no deposit: every figure is zero",
+   "chain": false,
+   "years": [{
+    "inputs": {"value": "0", "basis": "0", "sale": "0", "interest_yield": "0.01925", "dividend_yield": "0.01085", "total_return": "0.06", "deposit": "0", "loss_carry": "0", "loss_limit": "3000"},
+    "working": "Everything is zero: retained 0, basis sold 0 without a division, gain 0, income 0 x yield = 0, closing value (0 + 0) x 1.06 = 0, closing basis 0.",
+    "expected": {"retained": "0", "basis_sold": "0", "realized_gain": "0", "interest": "0", "dividends": "0", "closing_value": "0", "closing_basis": "0", "basis_dropped": "0", "taxed_gain": "0", "loss_used": "0", "loss_carried": "0"}
+   }]
+  }
+ ]
+}

@@ -179,7 +179,7 @@ class ScheduleValueTests(TestCase):
                         self.fail(f'{household} {tax.tax_year} draw {draw!r} convert {convert}: gap {gap!r}')
                     compared[household] += 1
         print(f'state schedules: {sum(compared.values())} values in {len(compared)} households, largest gap {worst:.3g}')
-        self.assertEqual((len(compared), sum(compared.values())), (17, 532 * 800))
+        self.assertEqual((len(compared), sum(compared.values())), (21, 671 * 800))
         self.assertEqual(len(kinds), 8, 'California, Kansas, Oregon and Missouri, each Single and joint')
 
     def test_constructed_quotes_the_record_does_not_hold(self) -> None:
@@ -410,7 +410,7 @@ class LocalValueTests(TestCase):
                     self.assertAlmostEqual(value[0], expected, delta=tolerance(cash))
                     self.assertEqual(value[1:], (0.0, 0.0))
                     compared += 1
-        self.assertEqual(compared, 532 * 16)
+        self.assertEqual(compared, 671 * 16)
 
     def test_a_jump_ahead_is_noted_with_its_distance_and_owner(self) -> None:
         """Ten dollars of AGI short of a knot, each jump rule on AGI is ten dollars ahead, on its side."""

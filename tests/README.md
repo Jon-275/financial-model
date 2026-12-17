@@ -169,7 +169,18 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   `tests/test_audit_record_figures.py` prices each Oregon figure the record quotes and finds it in
   the record's text. The replay reads the v1.7.0 workbook,
   where every check must show its v1.7.0 value, or a later workbook named with `--current`,
-  where a fixed check must show its correct value. It prints which one it read.
+  where a fixed check must show its correct value. It prints which one it read. The engine
+  leg reconciles each case only up to its first brokerage sale with a yield (see
+  reconcile-to-first-sale below): `audit_cases.H2_PREFIX` pins each case's sale year and the
+  years compared and not compared, and `test_audit_cases` derives the pins from the v1.7.0
+  records. 15 cases sell with a yield: 10 compare 179 years before the sale and 5 (age/all, age/excess, edge/pay, edge/liquidate and other/large)
+  compare none, as they sell in their first plan year, leaving 695 years uncompared; 8 compare
+  all 101 of theirs (printed by `EngineLegTests`). Each case also runs with H2 undone
+  (`tests/h2_undone.py`) and must reconcile in every year with 0 values beyond a cent, so its
+  later years differ by H2 alone. VBA parity does not hold those years: it compares VBA with
+  Python. The six H2 checks with a correct value stay
+  open in the workbook and must show that value in the engine. Each case's output names the
+  years its engine leg compared.
   `PYTHONPATH=tools python tests/audit_cases.py [--current workbook.xlsm]` replays the cases in LibreOffice
   Calc (about 15 minutes) and prints `reproduced / fixed / failed / skipped`. Each Calc process
   needs about 5 GB of memory, so CI runs two at a time.
@@ -178,21 +189,115 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   Example plan's market result. `tests/baseline_diff.py` lists every figure that moved by case,
   path, year and field. A move must be listed in `tests/golden/expected_moves/<unit>.json`, and a
   listed move must happen.
-- `tests/golden/python_v170/` holds what the v1.7.0 Python engine computes for 46 fictional
-  households: the twelve state cases, the Example plan, the 23 audit cases and ten
+- `tests/golden/python_v170/` holds what the v1.7.0 Python engine computes for 52 fictional
+  households: the twelve state cases, the Example plan, the 23 audit cases and sixteen
   constructed cases. Seven add the second withdrawal order, capped conversions and the
   Marketplace credit. Three add survivor years with detailed healthcare and Medicare
   surcharge tiers; an opening year after 2026 with a mortgage payoff, a one-time expense and
   tax-exempt income; and a 72(t) plan to age 105 whose spouse owns the health savings
-  account. Each file keeps the calculated cells the engine read, the audited
+  account. Six add brokerage and healthcare shapes: a sale with no cost basis beside
+  tax-exempt interest; a basis above the account's value with a carried federal loss and an
+  opening year of 2030; the same in California with a carried California loss; saving years
+  followed by sale years, with COBRA cover; sales in survivor years; and a health savings
+  account whose owner works past the Medicare age, with Marketplace cover for the spouse
+  alone. The v1.7.0 generator writes one wage-growth label, one benefit-index header and
+  one basis header, so no v1.7.0 workbook holds another value of the three `Conventions`
+  flags; no household has one. Each file keeps the calculated cells the engine read, the audited
   ledger and every number of every year's funding result, as hex floats. `MANIFEST.json`
   names the engine commit, the engine's `tools` tree, each file's hash and the counts.
-  `tests/test_python_baseline.py` is the gate: it runs the current engine on facts computed
-  from the entered inputs and requires every number to be bit-identical. It needs no
-  LibreOffice. The Example plan's 2,000 market endings are recorded on the release route
-  (every path priced by `price_path`, the entered rate included) and compared only on the
-  kind of machine that recorded them; the test says so when it skips them.
-  Only the v1.7.0 engine may write this record. The recorder refuses `--write` unless the
+  `tests/test_python_baseline.py` is the gate. The engine computes its facts at full
+  precision, and a v1.7.0 workbook saved 15 digits, so the gate has two halves, both by hex
+  and neither with a tolerance. With the v1.7.0 arithmetic put back by the test-side oracle
+  `tests/v170_precision.py`, every number is bit-identical to the record. As the engine is,
+  every number is the record's with the counted moves of `tests/golden/precision_moves/`
+  applied. It needs no LibreOffice. The Example plan's 2,000 market endings are recorded on
+  the v1.7.0 release route (every path priced by `price_path`, the entered rate included) and
+  compared only on the kind of machine that recorded them; the test says so when it skips them.
+  `tests/golden/precision_moves/` holds one section per stage of the precision work, each
+  measured against the stage before: `S1a` is the removal of the saved rounding, and `S1b`
+  is one rule for each operation of the facts (`facts.compound(base, n)` multiplies n times
+  from 1.0 in place of the exact power, and a total is added left to right in place of
+  Python's compensated `sum`). From `S1b` the facts interface is frozen for the VBA engine;
+  `test_risk_cp2_interfaces` holds its names, fields and signatures. `S1c` deletes
+  `price_path`: each market path is priced from facts computed at its own prices
+  (`market.priced_model`), and a run's inflation tape holds the price factor its ledger
+  ran on, so both come from `compound`. The v1.7.0 route survives only in the test-side
+  copy `tests/v170_price_path.py`, which the oracle puts back for the earlier stages and
+  which nothing under `tools/` imports. A stage
+  file names every moved amount of the 52 households and the three older-layout plans and
+  how many doubles it moved by. Every stage also names every moved number of the market:
+  the Example's 2,000 release-route endings and 33 stress codes, and the 52 households on
+  the six price paths of `tests/price_routes.py` (312 paths, every audited amount). `S1c`
+  files these in its stage file; `S1a` and `S1b`, whose stage files were frozen first, in
+  `S1a.market.json.gz` and `S1b.market.json.gz`. From `S1a` a price path's returns start
+  from account returns computed at full precision, so a path's return digest may move in its
+  last digits: each moved digest is named in `path_returns_moved`, as an input, not an
+  outcome. A market population's earlier stage is the engine with the later changes put back, so it is
+  measured only on the machine that recorded the market; `MOVES.json` holds the counts: amounts moved, the largest
+  move, every displayed cent and dollar that flips, every amount that crosses zero or
+  changes sign, and each move's share of the bound 5e-15 x (plan year + 1) x the plan's
+  largest amount to date. A moved status, first shortfall age, failing trial or outcome
+  digest is a defect in a precision stage and the writer refuses it. `tests/test_risk_precision_moves.py`
+  recounts every figure from the files and runs the engine at each stage; on any machine it
+  recounts each market section's moved numbers and plans from its file.
+  `python tests/precision_moves.py` prints the counts, `--write STAGE` writes a stage once
+  and never over an existing one, and `--write-market STAGE` writes the market file of
+  `S1a` or `S1b` once in the same way.
+  `tests/golden/python_s1b/` is the frozen record of the engine after stage `S1b`: the
+  ledger and funding numbers of the 52 households and the three older-layout plans, as hex.
+  Its market part is not recorded there, and its manifest says so: market paths were still
+  priced by `price_path`. The record is
+  committed after the code it records, so it names that code commit and the commit's `tools`
+  tree, and `tests/precision_record.py --write` compares trees: it refuses unless the
+  `tools` folder of `HEAD` and of the named commit are that tree, the working tree is
+  clean and the record's folder is empty. `tests/test_risk_precision_record.py` pins the
+  manifest's hash, requires the v1.7.0 records with the movement sections applied to equal
+  the record by hex, and holds the engine to the record.
+  `tests/golden/python_s1c/` extends that record with the market part, after stage `S1c`
+  priced every path from facts at its own prices: the Example's 2,000 release-run endings and
+  33 stress codes by hex, the 52 households on the six price paths of `tests/price_routes.py`
+  (312 paths, each with its first shortfall age, ending, and the count and digest of its
+  audited amounts) and the release run's return and inflation tape fingerprints. Its base
+  plans are those of `python_s1b`, because stage `S1c` moves none. `tests/market_record.py
+  --write` follows the same rule and also refuses on a machine other than the one the market
+  was recorded on. `tests/test_risk_market_record.py` pins the manifest, requires the engine
+  at stage `S1b` with the `S1c` movement applied to equal the record by hex, and holds the
+  engine to it (by hex on the recording machine, endings to the cent elsewhere).
+  `S2` is the first rule stage: H2, brokerage interest and dividends taxed on what a sale
+  leaves invested (docs/decisions/engine-architecture.md). It is measured against `S1c` with
+  the same counting code, and the test-side oracle `tests/h2_undone.py` puts the earlier rule
+  back for the stages before it. A rule stage has no bound. Statuses, first shortfall ages,
+  failing trials and digests may move, but every one that moves is named. Every amount H2 adds
+  (the funding fields `brokerage_basis_sold`, `dividends` and `interest`) is counted as an
+  addition, not a move. Two things are refused: any move in a year before a path's first
+  brokerage sale with a yield, and any first shortfall that comes earlier. The section also
+  records each household's plan tax as lower, same or higher, and names the cause of each
+  higher one. A named list over 100 entries keeps its count only;
+  `python tests/precision_moves.py --name S2` prints it in full.
+  `tests/golden/python_s2/` is the record of the engine after stage `S2`: the base plans and
+  the market, as hex, under the recorder rule above (`tests/s2_record.py --write`).
+  `tests/test_risk_s2_record.py` requires the `S1c` record with the `S2` movement applied to
+  equal it, and holds the engine to it.
+  Reconcile-to-first-sale (owner ruling of 2026-12-16): the workbook's formulas still tax
+  brokerage income on the whole opening value, so `annual.reconcile` proves the engine equals
+  the saved rows in every year before the first brokerage sale with a yield, read from the
+  workbook's own sale column (`Projection!V` with `AC` or `AF`). It reports the later years as
+  known H2 differences, with their years, values and how many differ by more than a cent, and
+  it never refuses them or skips them silently. A plan with no yielding sale reconciles every year.
+  The engine's first yielding sale is read from its own rows by the same test
+  (`first_yielding_sale`); when it falls in another year the years are compared up to the
+  earlier one and both are reported only when the two taxable withdrawals agree within a cent
+  there (`annual.compared_prefix`); any other disagreement is refused, naming both years. With H2 undone the shipped example
+  reconciles all 60 years, 0 of 5,760 values beyond a cent (printed by the same test), which
+  backs the label "known H2 differences". The run's progress line
+  and the filing receipt carry the counts. On the shipped example, 24 of 60 years (2,304 values)
+  reconcile and 36 years (3,456 values) from 2051 are reported, 551 of them beyond a cent
+  (printed by `test_risk_reconcile_first_sale`).
+  18 of 52 recorded base plans and 5 of the 23 audit cases sell with a yield in their first
+  plan year, so they reconcile no year; their line says that no year was compared, not that the
+  reconciliation passed (printed by `test_risk_reconcile_first_sale`). The risk report states
+  the same line (`statement` in its reconciliation, printed by `tools/render_risk.mjs`).
+  Only the v1.7.0 engine may write the v1.7.0 record. The recorder refuses `--write` unless the
   `tools` folder of the checkout is the tree the manifest names, so record in a scratch
   checkout of the manifest's `engine_commit`: `git worktree add --detach <folder> <engine_commit>`,
   copy `tests/python_baseline.py` and `tests/golden/python_v170/` into it, delete the file
@@ -203,7 +308,7 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   The gate does not execute `quote_local`, `schedule`, `schedule_rules`, `state_schedules`
   or `market`: no production code calls the first four yet, and their own tests
   (`test_risk_quote_pure`, `test_risk_schedule_*`, `test_risk_state_schedules`,
-  `test_risk_market`) are all that holds them. Shapes the 46 households still do not cover:
+  `test_risk_market`) are all that holds them. Shapes the 52 households still do not cover:
   Marketplace coverage at age 65 or later (0 years), coverage of the "Other" kind (0 years),
   more than one one-time expense in a plan (0 plans), and a funding year that selects
   through the cent search (0 years; `test_risk_funding_quote_count` counts them).
@@ -219,19 +324,22 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   `tests/python_baseline.py` into a scratch checkout of the v1.7.0 engine and run it with
   `--write` there. `tests/single_profile_acceptance.py` and
   `tests/single_native_profile_acceptance.py` run the engine on such workbooks in Calc.
-- `tests/golden/price_routes_v170.json` holds what the v1.7.0 price route gives the same 46
+- `tests/golden/price_routes_v170.json` holds what the v1.7.0 price route gives the same 52
   households on six price paths each (the entered rate, 4%, 5%, two medical reserves and one
-  drawn inflation path): 276 paths, each with its first shortfall age, its real ending
+  drawn inflation path): 312 paths, each with its first shortfall age, its real ending
   balance and a digest of every audited yearly amount. `tests/test_risk_price_routes.py`
-  requires the engine to reproduce each one with no difference, by hex on the recording
-  machine and to half a cent on the ending balance elsewhere. The record's hash is pinned
+  requires the engine, with the v1.7.0 arithmetic and route put back
+  (`v170_precision.reapplied`), to reproduce each one with no difference, by hex on the
+  recording machine and to half a cent on the ending balance elsewhere. The engine as it is
+  moves these paths in their last digits; each stage section of
+  `tests/golden/precision_moves/` counts and names those moves. The record's hash is pinned
   in the test, and `tests/price_routes.py --write` follows the same rule as the recorder above.
 - `tests/golden/market_draws_v170.json` holds the market draws of v1.7.0: integer words for
   seven seeds, a digest of the Example plan's whole stream, and normal shocks.
   `tests/test_risk_market_draws.py` requires the integer words exactly and reports how many
   normal shocks match on the machine it runs on.
 - `tests/golden/facts_reconciliation.json` pins the comparison of every fact computed from
-  entered inputs with the cell a recalculated v1.7.0 workbook saved, by field, for the 46
+  entered inputs with the cell a recalculated v1.7.0 workbook saved, by field, for the 52
   households. `tests/test_risk_facts.py` requires no mismatch and the pinned counts, and
   names the validation results it does not compute.
 
@@ -669,12 +777,14 @@ PY
 
 Review the results, then record the release checksum and reviewed runner mode in `tools/release_workbook.py`. Stage the files and run `python3 -S -B tools/check_workbook_commit.py --tracked` to verify the staged workbook and template. [Workbook privacy check](../tools/check_workbook_commit.py) · [VBA verification](../tools/package_macro.py)
 
-Print the sample PDF from a run of the same workbook. The check compares the plan content with the release and the market content with the independent run of the release, which must use the release's assumption record, pair count and seed. Run times and the preparation date are not compared. Include the license with shared workbooks. [Apache License 2.0](../LICENSE)
+Print the sample PDF from a run of the same workbook. The check compares the plan content with the release and the market content with the independent run of the release with H2 undone (`--h2-undone`), which is what the workbook computes until its VBA engine carries H2 (owner ruling A). It names every market figure where the run with H2 differs. Both runs must use the release's assumption record, pair count and seed. Run times and the preparation date are not compared. Include the license with shared workbooks. [Apache License 2.0](../LICENSE)
 
 ```sh
 python3 -m pip install --require-hashes -r tools/requirements-test.txt
 python3 tests/release_example_run.py "$workbook" "$scratch/release-run.xlsx"
-python3 tests/example_pdf_acceptance.py "$workbook" docs/examples/retirement-plan-example.pdf --run "$scratch/release-run.xlsx"
+python3 tests/release_example_run.py "$workbook" "$scratch/release-run-h2-undone.xlsx" --h2-undone
+python3 tests/example_pdf_acceptance.py "$workbook" docs/examples/retirement-plan-example.pdf --run "$scratch/release-run.xlsx" \
+  --run-h2-undone "$scratch/release-run-h2-undone.xlsx"
 ```
 
 ### Prepare a tagged fictional example PDF

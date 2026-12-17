@@ -126,7 +126,7 @@ paragraph(overview, "A17:E17", "A path has a shortfall when it leaves at least o
 paragraph(overview, "A18:E18", "The two spending policies use the same market paths. The flexible policy can cut part of the recurring retirement budget. Mortgage payments, healthcare, taxes and one-time expenses stay outside the cut.", 38);
 paragraph(overview, "A19:E19", "The simulation interval reflects sampling variation under the chosen return assumptions. Different market assumptions can change the result.", 36);
 band(overview, "A21:E21", "Reconciliation");
-paragraph(overview, "A22:E22", `With no market shocks, all ${check.values_compared.toLocaleString("en-US")} cash, tax and account values matched the workbook to within one cent across ${check.years} years.`);
+paragraph(overview, "A22:E22", check.statement, 64);
 paragraph(overview, "A23:E23", "This report is a snapshot. Rerun the risk analysis after changing workbook inputs.");
 
 title(paths, "I", "Market paths by age",

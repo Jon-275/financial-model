@@ -107,16 +107,39 @@ def _regions(
         yield from ((lo, end - 1) for lo, end in zip(ordered, ordered[1:]))
 
 
+def _no_better(upper: Money, best_margin: Money, best_tick: int, low: int) -> bool:
+    """Say whether an interval from ``low`` whose margin is at most ``upper`` can hold no better cent."""
+    return upper < min(best_margin, 0) or upper == best_margin < 0 and best_tick <= low
+
+
 def select_funding_cent(
     quote_draw: Callable[[Money], CashQuote], capacity: Money, structural: Iterable[Money],
     cutoffs: Iterable[FundingCutoff], *, exhaustion_endpoints: Iterable[Money] = (),
+    tax_floor: Callable[[Money, Money], Money] | None = None,
 ) -> tuple[Money, Money, bool]:
     """Return the earliest funded cent or the earliest draw at the best cash margin.
 
-    On each supplied structural interval drawn cash is nondecreasing while
-    the tax is monotone in either direction. The credit is monotone after the
-    cutoff split. Combining separate endpoint bounds keeps the search valid
-    even where the net cash margin has a turning point inside an interval.
+    The search splits the cents into regions at the structural draws and at the first cent
+    on the other side of each cutoff, then halves each region from the left, discarding an
+    interval of cents only when an upper bound on its margin shows that no cent in it pays
+    (or beats the best margin so far). The result is the first paying cent exactly when that
+    bound is at least the margin of every cent of the interval. On a region:
+
+    - drawn cash before tax never falls as the draw rises, so the last cent's bounds it;
+    - the premium credit is monotone: Marketplace MAGI is affine in the draw between
+      structural draws (the share of a sale kept is linear in the sale, so H2 keeps this),
+      and between cutoffs the credit never rises with MAGI; the larger end credit bounds it;
+    - the tax is at least the smaller end tax when it is monotone on the interval. Before
+      brokerage income followed the sale (H2) one amount moved at a time, so it was. Since
+      H2 the interest and dividends fall while the gain rises, and the tax can fall and then
+      rise; the smaller end tax then bounds it only while the tax rises by no more than the
+      cash drawn, which the certified charts do not promise. ``tax_floor(low, high)`` gives
+      a bound that needs only per-amount monotone total tax (``quote.tax_floor`` states the
+      condition, including a state term that depends on the premium credit, as Oregon's and
+      Missouri's do, moving by less than one dollar per dollar of credit). It is asked only when the
+      end bound alone would discard the interval, and the smaller of the two is used, so
+      with the floor the search discards no interval it kept before. A caller whose amounts
+      move one at a time passes ``None``.
     """
     def amount(cent: int) -> Money:
         """Keep cent and fractional liquidation requests distinct when using exact cash."""
@@ -153,8 +176,12 @@ def select_funding_cent(
                     best_tick, best_margin = tick, margin
             if low == high:
                 continue
-            upper = _after_tax(last.pre_tax_margin, min(first.tax, last.tax), max(first.premium_credit, last.premium_credit))
-            if upper < min(best_margin, 0) or upper == best_margin < 0 and best_tick <= low:
+            credit = max(first.premium_credit, last.premium_credit)
+            upper = _after_tax(last.pre_tax_margin, min(first.tax, last.tax), credit)
+            if tax_floor is not None and _no_better(upper, best_margin, best_tick, low):
+                upper = _after_tax(last.pre_tax_margin, min(first.tax, last.tax, tax_floor(amount(low), amount(high))),
+                                   credit)
+            if _no_better(upper, best_margin, best_tick, low):
                 continue
             mid = (high + low) // 2
             pending.extend(((mid + 1, high), (low, mid)))

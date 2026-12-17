@@ -54,7 +54,7 @@
  "raised": {
   "tools/risk_engine/facts.py": {
    "count": 6,
-   "reason": "New in v1.8.0. The facts unit names, in docstrings and refusal messages, the saved v1.7.0 cell each computed fact replaces; these go when saved_precision goes."
+   "reason": "New in v1.8.0. The facts unit names, in docstrings and refusal messages, the saved v1.7.0 cell each computed fact replaces; they name where a formula lives, and no saved cell is read or rounded to."
   },
   "tools/risk_engine/plan_inputs.py": {
    "count": 1,
@@ -75,6 +75,26 @@
   "tests/engine_fixture_workbook.py": {
    "count": 1,
    "reason": "New in v1.8.0. The engine test fixture sums one block of its own small Projection sheet in a formula, to show that a formula over written results recalculates; the block is the fixture's, not a ledger field."
+  },
+  "tools/risk_engine/annual.py": {
+   "count": 1,
+   "reason": "New in v1.8.0 (stage S2, owner ruling of 2026-12-16). One docstring names the workbook's sale column, Projection!V, from which reconcile reads the first brokerage sale with a yield; it names where the rule reads, and no new cell is read."
+  },
+  "tests/README.md": {
+   "count": 1,
+   "reason": "New in v1.8.0 (stage S2, owner ruling of 2026-12-16). The guide names the workbook's sale column, Projection!V, that reconcile-to-first-sale reads."
+  },
+  "tests/precision_moves.py": {
+   "count": 3,
+   "reason": "New in v1.8.0 (stage S2, owner ruling of 2026-12-16). One docstring names the three audited columns, Projection!V, AC and AF, that find a path's first brokerage sale with a yield."
+  },
+  "tests/test_audit_cases.py": {
+   "count": 11,
+   "reason": "New in v1.8.0 (stage S2, owner ruling of 2026-12-16). The engine leg's tests add 11 that name the six H2 checks (other/large Z6, AC6, AF6, AV6 and edge/liquidate AC6, AF6) that the audit record holds by cell."
+  },
+  "tests/test_risk_reconcile_first_sale.py": {
+   "count": 1,
+   "reason": "New in v1.8.0 (stage S2, owner ruling of 2026-12-16). The module text names the workbook's sale column, Projection!V, that the tests hold reconcile to."
   }
  }
 }

@@ -16,6 +16,7 @@ from unittest import TestCase
 
 import python_baseline as baseline
 import saved_ledger
+import v170_precision
 from risk_engine import facts
 from risk_engine.plan_inputs import PlanInputs
 
@@ -70,7 +71,7 @@ class ReferenceFactTests(TestCase):
         """Unrounded engine facts are within one part in a billion of the exact fractions."""
         compared = 0
         for name, household in self.hand.HOUSEHOLDS.items():
-            plan = facts.plan_facts(self.inputs[name], as_saved=False)
+            plan = facts.plan_facts(self.inputs[name])
             for step in YEARS:
                 by_hand, found = self.hand.year(household, step), plan.years[step - 1]
                 self.assertEqual((found.year, found.age, found.spouse_age, found.working),
@@ -83,9 +84,10 @@ class ReferenceFactTests(TestCase):
         self.assertEqual(compared, 2 * 3 * 11)
 
     def test_saved_precision_facts_stay_within_the_same_bound(self) -> None:
-        """The facts the engine uses for v1.7.0 workbooks differ from the hand figures only in the last digits."""
+        """The facts a v1.7.0 workbook saved differ from the hand figures only in the last digits."""
         for name, household in self.hand.HOUSEHOLDS.items():
-            plan = facts.plan_facts(self.inputs[name])
+            with v170_precision.reapplied():
+                plan = facts.plan_facts(self.inputs[name])
             for step in YEARS:
                 by_hand, found = self.hand.year(household, step), plan.years[step - 1]
                 for mine, theirs in FACTS.items():
@@ -95,6 +97,6 @@ class ReferenceFactTests(TestCase):
     def test_a_wrong_engine_fact_is_caught(self) -> None:
         """A hand figure one dollar away from the engine's is outside the bound."""
         household = self.hand.HOUSEHOLDS['working couple']
-        found = facts.plan_facts(self.inputs['working couple'], as_saved=False).years[0]
+        found = facts.plan_facts(self.inputs['working couple']).years[0]
         expected = float(self.hand.year(household, 1).wages) + 1
         self.assertGreater(abs(found.wages - expected), TOLERANCE * expected)

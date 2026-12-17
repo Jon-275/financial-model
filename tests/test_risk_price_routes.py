@@ -1,14 +1,24 @@
-"""Prove that no figure moves on the v1.7.0 price route: a zero-difference comparison by hex.
+"""Prove the v1.7.0 price route on every recorded household: a zero-difference comparison by hex.
 
 ``golden/price_routes_v170.json`` was recorded with the v1.7.0 engine on the cells each
 household's v1.7.0 workbook saved: ``price_routes.py`` says what it holds and how it is
-recorded. The engine now prices each path with the same ``price_path``, over facts computed
-from the entered inputs. Invariants:
+recorded. The record does not change. The engine no longer has ``price_path``: since stage
+S1c of the precision change it prices each path from facts computed at the path's own
+prices. The comparison by hex runs with the v1.7.0 arithmetic and route put back
+(``v170_precision.reapplied``, which uses the test-side copy ``v170_price_path``). Without
+it the last digits differ, and what is held here is whole: each path's first shortfall age
+and its count of audited amounts. The last digits are counted, path by path, in the
+``price_paths`` section of each stage of ``golden/precision_moves``: S1a and S1b in their market
+files, S1c in its stage file (``test_risk_precision_moves``), and the engine's
+own figures for these paths are frozen in ``golden/python_s1c``. Invariants:
 
 1. The record is the reviewed one: its hash is pinned, and it names the v1.7.0 engine tree.
-2. It holds the 46 recorded households on six price paths each: 276 paths.
-3. On each path the engine gives the recorded first shortfall age, real ending balance and
-   every audited yearly amount, by hex, on the same path by hex.
+2. It holds the 52 recorded households on six price paths each: 312 paths.
+3. On each path the engine with the v1.7.0 arithmetic put back gives the recorded first
+   shortfall age, real ending balance and every audited yearly amount, by hex, on the same
+   path by hex.
+4. On each path the engine as it is gives the recorded first shortfall age and count of
+   audited amounts.
 
 Host arithmetic: the price indexes use the host's power function and the drawn path its
 exponential, so invariant 3 is by hex on the recording machine only. On any other machine
@@ -24,7 +34,6 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Iterator
 from functools import cache
 from hashlib import sha256
 from typing import Any
@@ -32,15 +41,11 @@ from unittest import TestCase
 
 import price_routes
 import python_baseline as baseline
-import saved_ledger
-from risk_engine.facts import assumptions
-from risk_engine.market import PathSpec, base_returns, path_model, plan_ages
-from risk_engine.native_paths import NativeReturnModel
-from risk_engine.paths import RiskInputs
-from risk_engine.plan_inputs import PlanInputs
+import v170_precision
+import precision_moves
 
 # Pinned so that any change to the record shows in review.
-RECORD_SHA256 = '2401417231661458a2f9e1ef6c03ae797f8f3cd66439dc92cc038eabf1dab579'
+RECORD_SHA256 = '2a48f44f28cba9d9a708cd76375271171ee661410c5563e6aa34247bf0e02757'
 SEEN: Counter[str] = Counter()
 
 
@@ -59,23 +64,10 @@ def record() -> dict[str, Any]:
     return loaded
 
 
-def price_cases(inputs: PlanInputs) -> Iterator[price_routes.Case]:
-    """Yield a household's six price paths from its entered inputs, as the recorder built them from saved cells."""
-    ages = plan_ages(inputs)
-    mix = inputs.allocation
-    generator = NativeReturnModel(RiskInputs(mix.means, mix.volatilities, mix.correlation, mix.working, mix.retirement))
-    return price_routes.cases(ages, int(inputs.values[10]), base_returns(inputs, assumptions(inputs), ages),
-                              float(inputs.values[14]), generator, inputs.risk.return_basis)
-
-
 def measured(name: str) -> dict[str, price_routes.Entry]:
     """Run a household's six price paths through ``market.path_model``, the route every market path takes."""
-    inputs = saved_ledger.plan_inputs(baseline.read(name))
-    entries = {}
-    for label, returns, inflation, floor in price_cases(inputs):
-        spec = PathSpec(0, tuple(returns), inflation, plan_ages(inputs)[-1], floor, False)
-        entries[label] = price_routes.entry(path_model(inputs, spec).run(spec.returns, audit=True), returns, inflation)
-    return entries
+    return {label: price_routes.entry(path, returns, inflation)
+            for label, path, returns, inflation in precision_moves.household_paths(name)}
 
 
 class RecordTests(TestCase):
@@ -90,14 +82,14 @@ class RecordTests(TestCase):
         self.assertEqual(price_routes.RECORD.read_text(), price_routes.text(record()))
 
     def test_the_record_holds_every_household_on_six_paths(self) -> None:
-        """46 households and 276 paths, each with an outcome and a count of audited amounts."""
+        """52 households and 312 paths, each with an outcome and a count of audited amounts."""
         households = record()['households']
         self.assertEqual(list(households), [household.name for household in baseline.households()])
         for name, paths in households.items():
             self.assertEqual(tuple(paths), price_routes.LABELS, name)
             for entry in paths.values():
                 self.assertGreater(entry['amounts'], 0)
-        self.assertEqual(sum(len(paths) for paths in households.values()), 276)
+        self.assertEqual(sum(len(paths) for paths in households.values()), 312)
         # A reserve, another rate and a drawn path each change the result somewhere: the paths are not copies.
         example = households[baseline.EXAMPLE]
         self.assertEqual(len({entry['amounts_sha256'] for entry in example.values()}), 6)
@@ -110,8 +102,29 @@ class RecordTests(TestCase):
 class NoMovementTests(TestCase):
     """The engine reproduces the v1.7.0 route on every recorded household path."""
 
+    def test_no_path_changes_its_first_shortfall_age_but_where_stage_s2_names_it(self) -> None:
+        """312 paths on the engine as it is: the recorded first shortfall age, or the one the S2 section names, and the count of audited amounts.
+
+        The precision stages move no first shortfall age. Stage S2 (H2) moves six, each set in
+        its file and named in its section; every other path keeps its recorded age.
+        """
+        paths, named = 0, 0
+        values = precision_moves.stage_values('S2')['price_paths']
+        for name, expected in record()['households'].items():
+            with self.subTest(household=name):
+                found = measured(name)
+                for label, entry in expected.items():
+                    paths += 1
+                    age = values.get(name, {}).get(f'{label}.first_shortfall_age', entry['first_shortfall_age'])
+                    named += age != entry['first_shortfall_age']
+                    # The path's own returns start from the plan's account returns, a fact, so its digest moves too.
+                    self.assertEqual((found[label]['first_shortfall_age'], found[label]['amounts']),
+                                     (age, entry['amounts']), label)
+        self.assertEqual((paths, named), (312, 6))
+
+    @v170_precision.reapplied()
     def test_every_household_path_is_the_v170_routes_by_hex(self) -> None:
-        """276 paths: the recorded first shortfall age, ending balance, audited amounts and path, with no difference."""
+        """312 paths: the recorded first shortfall age, ending balance, audited amounts and path, with no difference."""
         exact = baseline.machine() == record()['machine']
         for name, expected in record()['households'].items():
             with self.subTest(household=name):
@@ -133,5 +146,5 @@ class NoMovementTests(TestCase):
                         SEEN['cent_endings'] += 1
                         SEEN['amounts_not_compared'] += entry['amounts']
                         SEEN['paths_not_compared'] += 1
-        self.assertEqual(SEEN['paths'], 276)
-        self.assertEqual(SEEN['hex_paths'] + SEEN['cent_endings'], 276)
+        self.assertEqual(SEEN['paths'], 312)
+        self.assertEqual(SEEN['hex_paths'] + SEEN['cent_endings'], 312)

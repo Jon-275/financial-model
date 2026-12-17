@@ -26,6 +26,13 @@ DATACLASSES: dict[type, str] = {
     facts.OpeningFacts: 'year taxable basis traditional hsa roth regular conversions seasoned first_ira_year '
                         'federal_loss state_loss irmaa_lookback tax_payable',
     facts.PlanFacts: 'assumptions opening years',
+    # Frozen for the VBA port, in this order, with the functions below.
+    facts.YearFacts: 'year step household age spouse_age owner_age working filing_status survivor has_spouse cpi '
+                     'tax_index medical_index baseline wages primary_wages spouse_wages deferral hsa_contribution '
+                     'match social_security other_income exempt cash_income core_spending fixed_spending '
+                     'flexible_base one_off medical qualified_medical long_term_care medicare_count '
+                     'surcharge_qualifies legacy_irmaa_count irmaa_single aca roth_target savings_capacity '
+                     'roth_phaseout savings_share rmd_divisor sepp_window dating_rate',
     market.PathSpec: 'code returns inflation end_age medical_floor flexible',
     ledger_fields.Field: 'name sheet column v170_column index header unit type written_by',
     schedule.Schedule: 'rule measure knots pieces inclusive period',
@@ -37,14 +44,17 @@ DATACLASSES: dict[type, str] = {
     allocation.Exhaustion: 'draw account kind',
     quote.QuoteFacts: 'tax income cash allocation marketplace conversion ownership missouri_quote',
     quote.Quote: 'draw convert taxable_draw traditional_draw roth_draw conversion realized_gain sales tax '
-                 'premium_credit cash state_income exact_tax_due',
+                 'premium_credit cash state_income exact_tax_due interest dividends basis_sold',
     quote_local.LocalQuote: 'value piece distance changes quadratic',
 }
 
 SIGNATURES: dict[Callable[..., object], str] = {
     plan_inputs.load_plan_inputs: '(path, *, overrides=None)',
-    facts.assumptions: '(inputs, *, as_saved=True)',
-    facts.plan_facts: '(inputs, inflation=None, *, end_age=None, as_saved=True)',
+    facts.compound: '(base, n)',
+    facts.assumptions: '(inputs)',
+    facts.plan_facts: '(inputs, inflation=None, *, end_age=None)',
+    facts.input_rows: '(inputs)',
+    facts.law_cells: '(inputs)',
     annual.AnnualModel.from_facts: '(inputs, facts, *, confirmed_payroll=None)',
     market.path_specs: '(inputs, base, *, pairs)',
     market.run_path: '(inputs, spec, planned_openings)',
@@ -123,8 +133,10 @@ class InterfaceTests(TestCase):
     def test_the_shared_names_and_constants_are_fixed(self) -> None:
         """Step and measure names, kinds and registry vocabularies are the agreed ones."""
         self.assertEqual(len(quote_local.STEPS), 12)
-        self.assertEqual(len(quote_local.MEASURES), 20)
-        self.assertEqual(len(set(quote_local.MEASURES)), 20)
+        # H2 adds ``retained_share``: brokerage income is that of what a sale leaves invested.
+        self.assertEqual(len(quote_local.MEASURES), 21)
+        self.assertEqual(len(set(quote_local.MEASURES)), 21)
+        self.assertEqual(quote_local.MEASURES[-1], 'retained_share')
         self.assertEqual((schedule.BIG, schedule.T0, schedule.JUMP), (2.0 ** 900, 1e-6, 1e-6))
         self.assertEqual(allocation.EXHAUSTION_KINDS, ('brokerage', 'traditional', 'roth', 'roth_layer', 'capacity'))
         self.assertEqual(ledger_fields.SHEETS, ('Projection', 'Cash_Flow', 'Healthcare', 'Roth_Access', 'Checks'))

@@ -10,7 +10,8 @@ from unittest import TestCase
 from example_inputs import BASE_SCENARIO
 from filing_profile import PROFILE_ROW
 from risk_engine.funding import FundingInputs, solve_funding
-from risk_engine.native_annual import NativeAnnualModel, price_path
+from risk_engine.native_annual import NativeAnnualModel
+from v170_price_path import price_path
 from risk_engine.native_paths import NativeReturnModel
 from risk_engine.owned_brokerage import BrokerageAmounts, BrokerageOwnership, BrokerageSale
 from risk_engine.paths import RiskInputs

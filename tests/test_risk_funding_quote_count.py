@@ -7,8 +7,10 @@ is a pure function of its draw, so the memory changed no result and is gone. Inv
    bound and the funded flag.
 2. The number of quotes a selection asks for is pinned, beside the number it asked for with
    the memory (the distinct draws), so a change in search cost is seen.
-3. No recorded year of the 46 households selects through this function: each uses the
-   workbook's grid search. That count is pinned at zero and named.
+3. No recorded year of the 52 households selects through this function: each uses the
+   workbook's grid search. That count is pinned at zero and named. A plan is solved once a
+   year. With the v1.7.0 arithmetic put back the count is higher, because that arithmetic
+   runs a simple-budget plan again to find each year's Medicare surcharge tier.
 """
 
 from __future__ import annotations
@@ -21,6 +23,7 @@ from unittest.mock import patch
 
 import python_baseline as baseline
 import python_baseline_model
+import v170_precision
 from risk_engine import funding
 from risk_engine.funding_domain import CashQuote, FundingCutoff, Money, select_funding_cent
 
@@ -80,7 +83,7 @@ class QuoteCountTests(TestCase):
               f'with the memory they asked for {total[1]}')
 
     def test_no_recorded_year_selects_through_the_cent_search(self) -> None:
-        """All 4,064 recorded funding solves use the workbook's grid search: 0 selections, 0 quotes, before and after."""
+        """All 2,169 funding solves, one a recorded year, use the workbook's grid search: 0 selections, 0 quotes."""
         calls: list[int] = []
         solves = [0]
         original, solve = funding.select_funding_cent, funding._FundingSearch.solve
@@ -95,10 +98,19 @@ class QuoteCountTests(TestCase):
             solves[0] += 1
             return solve(search, exact)
 
-        with patch.object(funding, 'select_funding_cent', selecting), patch.object(funding._FundingSearch, 'solve', solving):
+        def run_all() -> int:
+            """Build and run every household's plan and return the funding solves so far."""
             for household in baseline.households():
                 model = python_baseline_model.model(baseline.read(household.name))
                 model.run(model.baseline_returns)
-        self.assertEqual((solves[0], len(calls)), (4064, 0))
-        print(f'\nfunding quotes: {solves[0]} recorded funding solves in 46 households, {len(calls)} through the cent '
-              f'selection (each uses the grid search), so 0 quotes there before and after')
+            return solves[0]
+
+        years = sum(len(baseline.read(household.name)['ledger']['years']) for household in baseline.households())
+        with patch.object(funding, 'select_funding_cent', selecting), patch.object(funding._FundingSearch, 'solve', solving):
+            plain = run_all()
+            with v170_precision.reapplied():
+                as_v170 = run_all() - plain
+        self.assertEqual((plain, years, as_v170, len(calls)), (2169, 2169, 4431, 0))
+        print(f'\nfunding quotes: {plain} funding solves in 52 households, one a recorded year ({as_v170} with the '
+              f'v1.7.0 arithmetic, which runs simple-budget plans again), {len(calls)} through the cent selection '
+              f'(each uses the grid search), so 0 quotes there before and after')

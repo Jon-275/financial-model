@@ -372,6 +372,54 @@
    "reserve 18,000": {"first_shortfall_age": null, "end": "0x1.cac23567f45aap+20", "amounts": 5280, "amounts_sha256": "2e2751afe951b3d91a1312f046b1eedb01966a8c642abf21f3f8045fbbff9096", "path_sha256": "f6e4f71f0b0937e015182f050343b2e2742f04d90918ce3ac112b556896dfcfe"},
    "reserve 25,000": {"first_shortfall_age": null, "end": "0x1.17c51f40c1c26p+20", "amounts": 5280, "amounts_sha256": "2c1c9a18e0f9f95699fce2899c27b48371a6384b9a6b107f90d38f53cbf112ca", "path_sha256": "f6e4f71f0b0937e015182f050343b2e2742f04d90918ce3ac112b556896dfcfe"},
    "drawn": {"first_shortfall_age": null, "end": "0x1.c2de3e5fad619p+21", "amounts": 5280, "amounts_sha256": "da71bd8d170a8abdb6fbbaf01435e55698cf0e8850c9c49c6f15df6790d77d89", "path_sha256": "39cfb38762a79a3af00cdfcec28152abbf705eab3c971c5c6a7b1868eaf4cc25"}
+  },
+  "x-tx-single-zero-basis-exempt": {
+   "entered": {"first_shortfall_age": null, "end": "0x1.1ffc59b990387p+20", "amounts": 3264, "amounts_sha256": "d6f99b4ffc3731fe1ac0d68127cc0cc8b024c9f7da61507a9958809f9db0c849", "path_sha256": "e3ceb37e57cc8b9faa7f1e92053315c51ca5042893efd425c75fb159b1040ae9"},
+   "4%": {"first_shortfall_age": null, "end": "0x1.9ffb580bc430fp+18", "amounts": 3264, "amounts_sha256": "7b05af3bb0739d7734f666680ec3a4b88e80584805dd97820722ef4836d1c72b", "path_sha256": "583c3e8e56d3968d49d1fe47980b06a375502c4adc07a002d945ee7904176b6d"},
+   "5%": {"first_shortfall_age": null, "end": "0x1.81c265a7bb517p+16", "amounts": 3264, "amounts_sha256": "9d3b164f1c27dfa76bba92e17450624990b32e4aaacea4cff078a50981cad361", "path_sha256": "4c568e2cc8b245ba1ff458ca856ceb956656f88d870b7a15983a3cdad7cd053e"},
+   "reserve 18,000": {"first_shortfall_age": null, "end": "0x1.f0da1f12d5699p+18", "amounts": 3264, "amounts_sha256": "66a5869ea40747646ea5adfb602f3a3501f16a9c0456fb7cb93d9c00e85f0ea2", "path_sha256": "e3ceb37e57cc8b9faa7f1e92053315c51ca5042893efd425c75fb159b1040ae9"},
+   "reserve 25,000": {"first_shortfall_age": null, "end": "0x1.90fea53a04c37p+12", "amounts": 3264, "amounts_sha256": "ac98e379581727c472bfbb9192ff49500a4cef3b2ccbeab401146058b2839e9a", "path_sha256": "e3ceb37e57cc8b9faa7f1e92053315c51ca5042893efd425c75fb159b1040ae9"},
+   "drawn": {"first_shortfall_age": null, "end": "0x1.ea68d273f335bp+20", "amounts": 3264, "amounts_sha256": "7321c32599f2b927bdf7290bfd116fbace1451a434db368bc80065ac7158d505", "path_sha256": "dcd2240a6ead571c23c8ffae49a8c8d9d976664ace2744428e0041122a55bb1d"}
+  },
+  "x-or-single-loss-late-open": {
+   "entered": {"first_shortfall_age": null, "end": "0x1.e2fa6475b7251p+18", "amounts": 3200, "amounts_sha256": "413e8da997948495ee8d6eedd0944cbb34066a94158f70654e0057812ac1ab98", "path_sha256": "351448ed4c0113bef2648bc007991999f20ffb57d3acea6a619e024043511b36"},
+   "4%": {"first_shortfall_age": 95, "end": "0x0.0p+0", "amounts": 3200, "amounts_sha256": "76001067b325a0fefc67872192d0f9b212b24dd8382cf644e67d221b987514b6", "path_sha256": "a81dcc705eba90ea5d9b1aae604dee1f7dc6d0eba1bd149b63f55d995264ef0e"},
+   "5%": {"first_shortfall_age": 90, "end": "0x0.0p+0", "amounts": 3200, "amounts_sha256": "5d4894f3e44d2e6c1b6d75d6187e05eba8bd88aef4e6e77087c9455ef6445bf4", "path_sha256": "ed7fbb4068625b5f783482ef7b21b7eaf04561c1cc7273c62496fc3fe604a7c3"},
+   "reserve 18,000": {"first_shortfall_age": 90, "end": "0x0.0p+0", "amounts": 3200, "amounts_sha256": "e0265653ee54aab3f45288a7030a3c22a1787064f2ec324edaea93eb5cbfc10d", "path_sha256": "351448ed4c0113bef2648bc007991999f20ffb57d3acea6a619e024043511b36"},
+   "reserve 25,000": {"first_shortfall_age": 84, "end": "0x0.0p+0", "amounts": 3200, "amounts_sha256": "5608a2cf93e5c542b6a3445dd3078015065f0c8a532fd6562055221b1a60fde2", "path_sha256": "351448ed4c0113bef2648bc007991999f20ffb57d3acea6a619e024043511b36"},
+   "drawn": {"first_shortfall_age": null, "end": "0x1.833e1493e93dfp+19", "amounts": 3200, "amounts_sha256": "69b14ce01216f722791e2fdb9f33a01b8273f9a5d981aad7b72a292abd7c0312", "path_sha256": "95e86e09e41627d88a9aa094a468b6f36fbb6065300a2e7c23d1ebc819b8aedb"}
+  },
+  "x-ca-single-loss-carry": {
+   "entered": {"first_shortfall_age": null, "end": "0x1.ab7fb285866b2p+19", "amounts": 3168, "amounts_sha256": "4d98bac4b6d137b470ef56ae01f38b4616eda09d163bb4caefa05c889ffb9476", "path_sha256": "054712027734d59d21510cc9444eb756794e816cd96e04c6561f874238464e7c"},
+   "4%": {"first_shortfall_age": null, "end": "0x1.6f967b6a67cbap+16", "amounts": 3168, "amounts_sha256": "fc8d53851b9ba1c6f902732cf193573807a66ddefced92715d1a461505d49eeb", "path_sha256": "dcd7ced8146b97a8d41bfd06e79515fab911b339cc652ace90ff0bbb9fb5e761"},
+   "5%": {"first_shortfall_age": 92, "end": "0x0.0p+0", "amounts": 3168, "amounts_sha256": "2d82c7a6772da8d8f4337a24d1c3d50f6455a18a86e91470473259913d45a80d", "path_sha256": "57da88746baa815f918441cc4aac8adce86baebf81386704c4f01aaab051216c"},
+   "reserve 18,000": {"first_shortfall_age": null, "end": "0x1.7b51b974510e7p+16", "amounts": 3168, "amounts_sha256": "b02d186bd52031e1788d45f096ac807af5088cdb9e28b2cd4d20d1c47672b189", "path_sha256": "054712027734d59d21510cc9444eb756794e816cd96e04c6561f874238464e7c"},
+   "reserve 25,000": {"first_shortfall_age": 90, "end": "0x0.0p+0", "amounts": 3168, "amounts_sha256": "0c2fcee1840c0181ce2cf389b2a1b5d649404f0be1ab9587f4d4c46bc4407e11", "path_sha256": "054712027734d59d21510cc9444eb756794e816cd96e04c6561f874238464e7c"},
+   "drawn": {"first_shortfall_age": null, "end": "0x1.548a61cba4649p+20", "amounts": 3168, "amounts_sha256": "94e56cf3b19d0fae40ff1b1602a276c7eb49db255a7beded6f5d5c58d0c15b43", "path_sha256": "99f3b94a99b59018b0dc163a04f3a89baf19fb159fe39489468e5e75328f5eff"}
+  },
+  "x-ks-joint-save-cobra-sell": {
+   "entered": {"first_shortfall_age": null, "end": "0x1.47e121d47842dp+20", "amounts": 4300, "amounts_sha256": "252892dc988e7e1e78af86f3ea40f5b6b1aaef18ef439919b579e86764245dac", "path_sha256": "21982ab66a102fb0237938e31468bd00e2e425f9832eaecccae85c1a1aa2ff63"},
+   "4%": {"first_shortfall_age": 93, "end": "0x0.0p+0", "amounts": 4300, "amounts_sha256": "60a6f1f4356a4b9872536a2dec0d9aa22581da18efdc5a33b65267083876df1d", "path_sha256": "ca832fcadeecf9ab893cdf569306403b4b6ce7282e3d27952fc8a3dc3e3f245c"},
+   "5%": {"first_shortfall_age": 84, "end": "0x0.0p+0", "amounts": 4300, "amounts_sha256": "0d8a664cc8bb5b88faf6c00474f037eadfc39d768d5963f7e797e6b24cf2ba97", "path_sha256": "6bbf44ffeb93db0b3e21db7014311181e232a64a3c27aa9f9761a32ca387cacb"},
+   "reserve 18,000": {"first_shortfall_age": null, "end": "0x1.1e711c7ff2f41p+20", "amounts": 4300, "amounts_sha256": "623d5ea98c9ca4f6055ef6ca61bf03502699ebb8db724769db440f0208268b7c", "path_sha256": "21982ab66a102fb0237938e31468bd00e2e425f9832eaecccae85c1a1aa2ff63"},
+   "reserve 25,000": {"first_shortfall_age": null, "end": "0x1.54068a427ad24p+19", "amounts": 4300, "amounts_sha256": "bb699e598f9e8cc5323f9977a35eb743c632c16f6c5247b85ddafcd815dc0cc6", "path_sha256": "21982ab66a102fb0237938e31468bd00e2e425f9832eaecccae85c1a1aa2ff63"},
+   "drawn": {"first_shortfall_age": null, "end": "0x1.347fa2a36e46ep+21", "amounts": 4300, "amounts_sha256": "2fdbbcd9cc74a8db6ce58d57b38e901e80fde4309d9341fca2dbeaf9adf62b1b", "path_sha256": "197bc276b7be52f4bab2e3fc53cfa30471bcf65e5a1b280d9ee6a646fb046db5"}
+  },
+  "x-mo-joint-survivor-sales": {
+   "entered": {"first_shortfall_age": null, "end": "0x1.1cee0923844afp+22", "amounts": 3100, "amounts_sha256": "ee6cdc2feb130f3cbbc16a22eaf366675d7bacde3c12c36d46ba1d6150e1b5cb", "path_sha256": "24949547144ad4ba6b4579fafd43e5b74e04fafa88468c0b3891dc3749e4061d"},
+   "4%": {"first_shortfall_age": null, "end": "0x1.49878c7414b43p+21", "amounts": 3100, "amounts_sha256": "3c5a9aadd4ae4afce7cc80c9fea5dc44b7025b7bf3210296f5e323a0819befa9", "path_sha256": "06c8e24db140245e45c1be10ed2015c9fddf9af6b34303827f45a29d4e4defb0"},
+   "5%": {"first_shortfall_age": null, "end": "0x1.b9a8e3ee8a3bfp+20", "amounts": 3100, "amounts_sha256": "ddc341c5d55142b03bf6714eaaea9c5304176c241bb3e1f105bb2fdd7187f7fe", "path_sha256": "42470596327fd4a4e9c872d6c6e2713f57938caecb916bc231ecafcbd243ad25"},
+   "reserve 18,000": {"first_shortfall_age": null, "end": "0x1.0ed3fea3da8a2p+22", "amounts": 3100, "amounts_sha256": "43f2402a0090c2dd1c0ac4982f5fd2602825b7d23b1f0847187897ad4303c5b0", "path_sha256": "24949547144ad4ba6b4579fafd43e5b74e04fafa88468c0b3891dc3749e4061d"},
+   "reserve 25,000": {"first_shortfall_age": null, "end": "0x1.fc2a881f66439p+21", "amounts": 3100, "amounts_sha256": "df7c48c3d9b1c4e83869279b58b7efa4d30f898516bc845d7c9d25639925afc6", "path_sha256": "24949547144ad4ba6b4579fafd43e5b74e04fafa88468c0b3891dc3749e4061d"},
+   "drawn": {"first_shortfall_age": null, "end": "0x1.dded9fa5b3610p+22", "amounts": 3100, "amounts_sha256": "a16c0a31443c9cefcfefb82e307e4596d258ee08b74c97ad1ef7680b30434ba5", "path_sha256": "10447390cfafd758f08a8b69e10dcbef8e5a105965900599d779a83b44909214"}
+  },
+  "x-fl-joint-hsa-limit-aca": {
+   "entered": {"first_shortfall_age": null, "end": "0x1.2fbe81bab2949p+21", "amounts": 3168, "amounts_sha256": "470968f23cd5d1733f91b1503ab4299980b16d6cf327419b4f056d879e00a0e3", "path_sha256": "6dba7e214154206fda760e67cde17cfd280f61aba787fb6ac1edfd31a9b8e4bf"},
+   "4%": {"first_shortfall_age": null, "end": "0x1.19f04b10aa354p+20", "amounts": 3168, "amounts_sha256": "064b11e909415310a25eaa23dd5f873a71205cf8bb5617a9d177d9fc37a2b92f", "path_sha256": "632cce634d598c03159ddbd9be324c20f8276a0e0262d0cfa37bbec3c8d028d1"},
+   "5%": {"first_shortfall_age": null, "end": "0x1.206f5df8ad48ap+19", "amounts": 3168, "amounts_sha256": "f295abca8a5f5ed37fc9bdd113911dec1b8c29f82043e8b236f5c23d9ddb6f02", "path_sha256": "ba21f8fa3370f70f98010cbee2021bda7f2ea043a7e18122aac115e830e9cea5"},
+   "reserve 18,000": {"first_shortfall_age": null, "end": "0x1.1f608829e35a6p+21", "amounts": 3168, "amounts_sha256": "d815d03d2d49edffa44a5d145df1d182b588cf7c3f173c24398adfdf70f6670e", "path_sha256": "6dba7e214154206fda760e67cde17cfd280f61aba787fb6ac1edfd31a9b8e4bf"},
+   "reserve 25,000": {"first_shortfall_age": null, "end": "0x1.ed38f9191f283p+20", "amounts": 3168, "amounts_sha256": "5c2c5a7d38b35e3c6078cb3536c6465a37520a50a598ae9bba7240d074869a1f", "path_sha256": "6dba7e214154206fda760e67cde17cfd280f61aba787fb6ac1edfd31a9b8e4bf"},
+   "drawn": {"first_shortfall_age": null, "end": "0x1.e54a3ee314a60p+21", "amounts": 3168, "amounts_sha256": "5354e536a343a244b1de3769ebc4f86c232cd1780fed503fb8f079c3ed492a90", "path_sha256": "0a1885a7de92e99a8d7963555996f0afb8b493a4d69cfdc6fe195ed57c2bcf3f"}
   }
  }
 }

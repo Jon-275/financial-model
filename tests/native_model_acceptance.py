@@ -1,12 +1,13 @@
 """Compare a selected Excel trial with the independent annual calculation."""
 import argparse
-from collections.abc import Sequence
+from collections.abc import Mapping,Sequence
+from dataclasses import dataclass
 from pathlib import Path
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
 from fresh_risk_fixture import fresh_risk_workbook
 from native_risk import MODEL_SHEETS
-from risk_engine.annual import AnnualModel
+from risk_engine.annual import AnnualModel,compared_prefix
 from risk_engine.market import PathSpec,path_model
 from risk_engine.native_annual import NativeAnnualModel
 from risk_engine.paths import Guardrail,RiskInputs
@@ -25,8 +26,53 @@ class TrialScope:
     def __getitem__(self,name):return self.book[MODEL_SHEETS.get(name,name)]
 
 
+@dataclass(frozen=True)
+class TrialYears:
+    """What ``compare_years`` held and what it counted as known H2 differences."""
+
+    prefix: int
+    workbook_first: int | None
+    engine_first: int | None
+    compared: int
+    largest: float
+    later: int
+    later_differing: int
+    later_largest: float
+
+
+def compare_years(saved: Sequence[Mapping[str, Mapping[str, float]]], engine: Sequence[Mapping[str, Mapping[str, float]]],
+                  trial: int) -> TrialYears:
+    """Hold each value to a cent before the first yielding sale, and count the later years (ruling 2026-12-16).
+
+    ``saved`` and ``engine`` hold, per year, the audited sheets' values by column. The first
+    brokerage sale with a yield is read from both sides by ``annual.compared_prefix``, as
+    ``annual.reconcile`` does: the earlier is used when the two taxable withdrawals agree
+    there, and any other disagreement is refused. A plan with no yielding sale is held in
+    every year.
+    """
+    prefix, workbook_first, engine_first = compared_prefix([year['Projection'] for year in saved],
+                                                           [year['Projection'] for year in engine])
+    compared = later = later_differing = 0
+    largest = later_largest = 0.0
+    for position, (saved_year, engine_year) in enumerate(zip(saved, engine, strict=True)):
+        for sheet, values in engine_year.items():
+            for column, value in values.items():
+                actual = saved_year[sheet][column]
+                assert isinstance(actual, (int, float)), (trial, sheet, column, position, actual)
+                difference = abs(actual - value)
+                if position >= prefix:
+                    later += 1
+                    later_differing += difference > .01
+                    later_largest = max(later_largest, difference)
+                    continue
+                assert difference <= .01, (trial, sheet, column, position, actual, value, difference)
+                largest = max(largest, difference)
+                compared += 1
+    return TrialYears(prefix, workbook_first, engine_first, compared, largest, later, later_differing, later_largest)
+
+
 def validate_trial(path, reference, *, allow_state_pilot: bool = False, allow_state_filing_preview: bool = False) -> None:
-    """Compare a live trial's annual ledger against the independent model."""
+    """Compare a live trial's annual ledger against the independent model, up to its first yielding sale."""
     scenario=load_scenario(reference, allow_state_pilot=allow_state_pilot,
                            allow_state_filing_preview=allow_state_filing_preview)
     calendar=NativeAnnualModel(scenario)
@@ -74,18 +120,18 @@ def validate_trial(path, reference, *, allow_state_pilot: bool = False, allow_st
         else:
             market=annual.baseline_returns
         expected=annual.run(market,audit=True,**kwargs)
-        maximum=0;count=0
+        saved=[]
         for offset,(result,period) in enumerate(zip(expected.years,annual.periods,strict=True),6):
             for column,value in (('G',period.cpi),('H',period.tax_index)):
                 assert abs(scope['Projection'][f'{column}{offset}'].value-value)<1e-10,(trial,column,offset)
-            for sheet,values in result.audit.items():
-                for column,value in values.items():
-                    actual=scope[sheet][f'{column}{offset}'].value
-                    assert isinstance(actual,(int,float)),(trial,sheet,column,offset,actual)
-                    difference=abs(actual-value)
-                    assert difference<=.01,(trial,sheet,column,offset,actual,value,difference)
-                    maximum=max(maximum,difference);count+=1
-        print(f'PASS trial {trial}: {count} independent annual values; largest difference ${maximum:.8f}; '+
+            saved.append({sheet:{column:scope[sheet][f'{column}{offset}'].value for column in values}
+                          for sheet,values in result.audit.items()})
+        held=compare_years(saved,[result.audit for result in expected.years],trial)
+        later=(f'; from the first brokerage sale with a yield in plan year {held.prefix+1}, {held.later} values in '
+               f'{len(saved)-held.prefix} years are known H2 differences, not held ({held.later_differing} differ '
+               f'by more than 0.01, the largest by {held.later_largest:.2f})' if held.later else '')
+        print(f'PASS trial {trial}: {held.compared} independent annual values in {held.prefix} of {len(saved)} years; '
+              f'largest difference ${held.largest:.8f}{later}; '+
               f'{sum(row.real_cut>0 for row in expected.years)} years with cuts',flush=True)
         if trial>=2201:
             if trial in (2201,2202,2205):

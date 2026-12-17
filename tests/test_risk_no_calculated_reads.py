@@ -40,9 +40,11 @@ from typing import Any
 from unittest import TestCase
 from unittest.mock import patch
 
+import precision_moves
 import python_baseline as baseline
 import saved_ledger
 import test_python_baseline as gate
+import v170_precision
 import native_bootstrap
 from native_bootstrap import RunSettings, build_captures
 from risk_engine.facts import assumptions, plan_facts, scenario_inputs
@@ -66,8 +68,9 @@ WATCHED = (*OPENING_ROWS, *SAVED_SHEETS, *SHARED_SHEETS, 'years', 'sheet', *LOAD
 # File under ``tools`` and function: the reads it may hold. Nothing else may hold one, and no
 # allowed function may hold more than its count.
 ALLOWED: dict[tuple[str, str], int] = {
-    # Compares results with the saved rows; computes nothing from them.
-    ('risk_engine/annual', 'reconcile'): 5,
+    # Compares results with the saved rows; computes nothing from them. The sixth read finds the
+    # first brokerage sale with a yield in the saved sale column (owner ruling of 2026-12-16).
+    ('risk_engine/annual', 'reconcile'): 6,
     # The loader: checks a recalculated file's saved rows against its inputs and keeps them for ``reconcile``.
     ('risk_engine/scenario', '_validate_year'): 5,
     ('risk_engine/scenario', '_validate_irmaa_year'): 5,
@@ -75,9 +78,6 @@ ALLOWED: dict[tuple[str, str], int] = {
     ('risk_engine/scenario', '_read'): 3,
     # Not saved cells: the engine's own audited results of a year, kept under the workbook's column letters.
     ('risk_engine/report', '_first_shortfall'): 16,
-    # Not saved cells: the v1.7.0 price route reads three computed facts of a year (both wages and
-    # long-term care) from where v1.7.0 kept them. It goes in pull request 2.
-    ('risk_engine/native_annual', 'price_path'): 3,
     # Not saved cells: a funding row is laid out from the engine's audited results of a path, by column letter.
     ('native_bootstrap', '_funding_year'): 40,
     ('native_bootstrap', '_funding_row'): 6,
@@ -276,7 +276,7 @@ class RunTests(TestCase):
     """A model built from a loaded scenario uses none of the scenario's calculated cells."""
 
     def test_a_scenario_with_every_calculated_cell_poisoned_reproduces_the_record(self) -> None:
-        """Five households: poisoned rows, calculated inputs and tax formula cells; the ledger is the record's by hex."""
+        """Five households: poisoned rows, calculated inputs and tax formula cells; the ledger is the record's with its counted moves, by hex."""
         compared = 0
         for name in (baseline.EXAMPLE, 'ca-joint', 'mo-single', 'audit-age-67', 'x-ca-single-high-conv'):
             with self.subTest(household=name):
@@ -288,10 +288,16 @@ class RunTests(TestCase):
                 self.assertEqual(changed, len(record['scenario']['calculated_input_rows'])
                                  + len(record['scenario']['tax_formula_cells']))
                 ledger, funding = baseline.computed(NativeAnnualModel(spoiled))
+                expected = precision_moves.at_stage('households', name, precision_moves.STAGES[-1])
+                found = gate.differences(expected['ledger'], ledger, 'ledger') + gate.differences(expected['funding'], funding, 'funding')
+                self.assertEqual(found, [], name)
+                with v170_precision.reapplied():
+                    ledger, funding = baseline.computed(NativeAnnualModel(spoiled))
                 found = gate.differences(record['ledger'], ledger, 'ledger') + gate.differences(record['funding'], funding, 'funding')
                 self.assertEqual(found, [], name)
                 compared += baseline.count_numbers(record['ledger']) + baseline.count_numbers(record['funding'])
-        print(f'\npoisoned scenarios: {compared} ledger and funding numbers of 5 households equal the record by hex')
+        print(f'\npoisoned scenarios: {compared} ledger and funding numbers of 5 households equal the record with its '
+              f'counted moves by hex, and the record itself with the v1.7.0 arithmetic put back')
 
     def test_a_market_path_and_a_whole_capture_use_no_calculated_cell(self) -> None:
         """One priced path with drawn inflation, and ``build_captures`` for two pairs, are the same with the poison."""
