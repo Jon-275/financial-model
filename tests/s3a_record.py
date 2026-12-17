@@ -3,7 +3,8 @@
 For every year of the 52 recorded households' base plans, the engine (stage S2) answered a
 funding question with the released grid search: no recorded year is on the certified cent
 search (``LegacyGrid`` for every state quote). The cent oracle (``jump_inventory.oracle_answer``)
-answers the same question with every jump of the year's inventory. A year moves when the
+answers the same question with every jump of the year's inventory, over whole cents plus the
+year's exhaustion points, each Roth access layer included. A year moves when the
 request, the status or the conversion differs. Each moved year is listed by name with
 both requests as hex floats, the move, and whether the displayed cent or whole dollar of the
 request flips. Years are compared at their own opening state, so a move does not carry into
@@ -80,7 +81,8 @@ def measured() -> Record:
     everything = sha256()
     for year in schedule_cases.all_years():
         result = year.result
-        answer = inventory.oracle_answer(year.tax, year.income, year.cash, exact=year.exact)
+        answer = inventory.oracle_answer(year.tax, year.income, year.cash, exact=year.exact,
+                                         access=inventory.year_access(year))
         kind = inventory.state_quote(year.tax)
         before, after = float(result.requested_draw), float(answer.draw)
         status = 'Funded' if answer.funded else 'Unfunded'

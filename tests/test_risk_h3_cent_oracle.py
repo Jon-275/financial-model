@@ -5,6 +5,9 @@ Invariants checked here:
 K1. The oracle's search (``reference/cent_oracle.first_paying_cent``) equals the engine's
     ``funding_domain.select_funding_cent`` by hex, given the same quotes and cutoffs, on the
     certified constructed years of ``test_risk_quote_pure`` and ``test_risk_cent_selector_sweep``.
+    The oracle runs with the engine's search module replaced in the module cache by a stub that
+    refuses every read, and its globals hold nothing of the engine, so it cannot answer through
+    the engine (a planted oracle that does is caught).
 K2. On the years the engine already searches by cents (all constructed: no recorded year is
     certified), the oracle fed the inventory's jumps gives the engine's answer: the same
     request by hex and the same status for every funded year, and the same status for every unfunded one.
@@ -15,21 +18,30 @@ K4. On every recorded year whose discretionary capacity is at most $5,000, the o
     is the first paying cent of a sweep of every cent (or both say no cent pays). Without the
     inventory's jumps the oracle misses some of them (a planted defect).
 K5. On every funded recorded year the oracle's request pays, and none of the 2,000 whole cents
-    before it pays, in its pass.
+    before it, nor an exhaustion point among them, pays, in its pass.
+K6. The oracle searches whole cents plus the year's exhaustion points (design I3), each Roth
+    access layer included: on a constructed year whose margin first reaches zero at a
+    fractional brokerage exhaustion point, the answer is that point, not the next cent.
 """
 
 from __future__ import annotations
 
+import sys
+import types
 from collections import Counter
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 from unittest import TestCase
 from unittest.mock import patch
 
 import jump_inventory as inventory
 import schedule_cases
+from reference import cent_oracle
 from reference.cent_oracle import Answer, first_paying_cent
-from reference.legal_requests import first_paying
+from reference.legal_requests import Point, first_paying
 from risk_engine import funding, state_quote
 from risk_engine.funding import FundingInputs, _FundingSearch, solve_funding
 from risk_engine.funding_domain import select_funding_cent
@@ -49,6 +61,35 @@ def tearDownModule() -> None:
     print('\ncent oracle: ' + '; '.join(REPORT))
 
 
+class _Refused(types.ModuleType):
+    """A stand-in for the engine's search module: every read stops the run."""
+
+    def __getattr__(self, name: str) -> Any:
+        """Refuse the read."""
+        raise AssertionError(f'the cent oracle read {name} from the engine\'s module cache')
+
+
+@contextmanager
+def engine_out_of_reach() -> Iterator[None]:
+    """Replace the engine's search module in the module cache by a stub that refuses every read."""
+    saved = sys.modules.get('risk_engine.funding_domain')
+    sys.modules['risk_engine.funding_domain'] = _Refused('risk_engine.funding_domain')
+    try:
+        yield
+    finally:
+        if saved is None:
+            del sys.modules['risk_engine.funding_domain']
+        else:
+            sys.modules['risk_engine.funding_domain'] = saved
+
+
+def engine_names(module: types.ModuleType) -> list[str]:
+    """Name each global of a module that is, or comes from, a ``risk_engine`` module."""
+    return [name for name, value in vars(module).items()
+            if (getattr(value, '__name__', '') if isinstance(value, types.ModuleType)
+                else getattr(value, '__module__', '') or '').startswith('risk_engine')]
+
+
 def certified_years() -> list[tuple[str, YearTax, TaxInputs, FundingInputs]]:
     """Return the constructed years the engine searches by cents."""
     return [*((f'certified case {number}', *case) for number, case in enumerate(certified_cases())),
@@ -56,10 +97,11 @@ def certified_years() -> list[tuple[str, YearTax, TaxInputs, FundingInputs]]:
 
 
 def both_searches(year_tax: YearTax, income: TaxInputs, cash: FundingInputs,
-                  floor_in_oracle: bool = True) -> list[tuple[Any, Any]]:
+                  floor_in_oracle: bool = True, search_with: Any = first_paying_cent) -> list[tuple[Any, Any]]:
     """Run the engine's cent search and the oracle's on the engine's own quotes and cutoffs, each pass.
 
-    ``floor_in_oracle`` False plants a defect: the oracle is not given the tax floor.
+    ``floor_in_oracle`` False plants a defect: the oracle is not given the tax floor. The oracle
+    (``search_with``) runs with the engine's search module out of reach in the module cache.
     """
     search = _FundingSearch(year_tax, income, cash)
     facts = search.facts
@@ -77,10 +119,32 @@ def both_searches(year_tax: YearTax, income: TaxInputs, cash: FundingInputs,
             """The engine's cash quote for this pass."""
             return quote_cash(facts, draw, convert)
         given = floor if moving else None
-        found.append((select_funding_cent(priced, search.capacity, structural, cutoffs, tax_floor=given),
-                      first_paying_cent(priced, search.capacity, structural, cutoffs,
-                                        tax_floor=given if floor_in_oracle else None)))
+        engine = select_funding_cent(priced, search.capacity, structural, cutoffs, tax_floor=given)
+        with engine_out_of_reach():
+            ours = search_with(priced, search.capacity, structural, cutoffs, tax_floor=given if floor_in_oracle else None)
+        found.append((engine, ours))
     return found
+
+
+def planted_delegating_oracle() -> types.ModuleType:
+    """Return a copy of the oracle module that answers through the engine found in the module cache."""
+    source = Path(cent_oracle.__file__).read_text(encoding='utf-8')
+    guard = """        raise TypeError('Owned brokerage prices exact decimals and is outside the cent oracle.')
+"""
+    assert source.count(guard) == 1
+    source = source.replace(guard, guard + """    import sys
+    engine = sys.modules.get('risk_engine.funding_domain')
+    if engine is not None:
+        return engine.select_funding_cent(quote_draw, capacity, structural, cutoffs,
+                                          exhaustion_endpoints=exhaustion_endpoints, tax_floor=tax_floor)
+""")
+    planted = types.ModuleType('planted_cent_oracle')
+    sys.modules[planted.__name__] = planted  # dataclasses look their module up while the source runs
+    try:
+        exec(compile(source, planted.__name__, 'exec'), planted.__dict__)  # noqa: S102 - the planted defect
+    finally:
+        del sys.modules[planted.__name__]
+    return planted
 
 
 def hexed(answer: tuple[Any, ...]) -> tuple[Any, ...]:
@@ -102,6 +166,13 @@ class OracleTests(TestCase):
                 differ += any(hexed(ours) != hexed(engine)
                               for engine, ours in both_searches(year_tax, income, cash, floor_in_oracle=False))
         self.assertGreater(differ, 0)
+        self.assertEqual(engine_names(cent_oracle), [])
+        holder = types.ModuleType('holder')
+        vars(holder).update(planted=select_funding_cent, engine=funding)
+        self.assertEqual(engine_names(holder), ['planted', 'engine'])
+        where, year_tax, income, cash = certified_years()[0]
+        with self.assertRaisesRegex(AssertionError, 'module cache'):
+            both_searches(year_tax, income, cash, search_with=planted_delegating_oracle().first_paying_cent)
         REPORT.append(f'{compared} passes of the constructed certified years: the oracle search equals the engine '
                       f'cent search by hex; without the tax floor it differs in {differ} peaked years')
 
@@ -132,7 +203,8 @@ class OracleTests(TestCase):
                 patch.object(funding._FundingSearch, '_legacy_selection', refuse), \
                 patch.object(YearTax, 'funding_requirements', refuse):
             for year in chosen:
-                answer = inventory.oracle_answer(year.tax, year.income, year.cash, exact=year.exact)
+                answer = inventory.oracle_answer(year.tax, year.income, year.cash, exact=year.exact,
+                                                 access=inventory.year_access(year))
                 answered[f'{inventory.state_quote(year.tax)} {"funded" if answer.funded else "unfunded"}'] += 1
         self.assertEqual(sum(answered.values()), 2169 + len(variants()))
         with self.assertRaises(AssertionError), patch.object(state_quote.LegacyGrid, '__init__', refuse):
@@ -148,7 +220,8 @@ class OracleTests(TestCase):
             facts = year.facts
             if not 0 < facts.allocation.capacity - facts.allocation.mandatory <= SMALL:
                 continue
-            answer = inventory.oracle_answer(year.tax, year.income, year.cash, exact=year.exact)
+            answer = inventory.oracle_answer(year.tax, year.income, year.cash, exact=year.exact,
+                                             access=inventory.year_access(year))
             self.assertIsNone(sweep_problem(year, answer), (year.household, year.year))
             compared[inventory.state_quote(year.tax)] += 1
             if answer.funded:
@@ -162,7 +235,8 @@ class OracleTests(TestCase):
         """K5, and a planted answer one cent later is caught."""
         counted: Counter[str] = Counter()
         for year in schedule_cases.all_years():
-            answer = inventory.oracle_answer(year.tax, year.income, year.cash, exact=year.exact)
+            answer = inventory.oracle_answer(year.tax, year.income, year.cash, exact=year.exact,
+                                             access=inventory.year_access(year))
             if not answer.funded:
                 counted['unfunded years (not compared)'] += 1
                 continue
@@ -174,14 +248,41 @@ class OracleTests(TestCase):
                          counted['funded years whose 2,000 cents before the answer fail'])
         REPORT.append(', '.join(f'{count} {name}' for name, count in counted.items()))
 
+    def test_the_oracle_prices_the_exhaustion_points(self) -> None:
+        """K6: the first paying point is a fractional exhaustion point; without the points the next cent is given."""
+        source = schedule_cases.years('texas-example')[-1]
+        cash = replace(source.cash, taxable_available=1234.565, traditional_available=500.0,
+                       opening_traditional=500.0, roth_available=0.0, mandatory=0.0, conversion_allowed=False,
+                       requested_conversion=0.0)
+        at = inventory.endpoints(cash)[0]
+        self.assertEqual(at, 1234.565)
+        short = float(quote_cash(replace(source, cash=cash).facts, at, False).margin)
+        year = replace(source, household='k6 constructed',
+                       cash=replace(cash, required_spending=float(cash.required_spending) + short))
+        answer = inventory.oracle_answer(year.tax, year.income, year.cash)
+        self.assertEqual((answer.draw, answer.lower, answer.funded), (1234.565, 1234.56, True))
+        self.assertIsNone(sweep_problem(year, answer))
+        self.assertIsNone(window_problem(year, answer))
+        with patch.object(inventory, 'endpoints', lambda cash, access=(): ()):
+            self.assertEqual(inventory.oracle_answer(year.tax, year.income, year.cash).draw, 1234.57)
+        self.assertIsNotNone(sweep_problem(year, replace(answer, draw=1234.57)))
+        REPORT.append('a constructed year whose first paying point is the fractional brokerage exhaustion point '
+                      '1,234.565 is answered there; without the points the oracle gives the cent 1,234.57')
+
+
+def exhaustion(year: schedule_cases.Year) -> tuple[Point, ...]:
+    """Return the year's exhaustion points, each Roth access layer included, as the sweep prices them."""
+    return tuple(Point(draw, 'exhaustion') for draw in inventory.endpoints(year.cash, inventory.year_access(year)))
+
 
 def sweep_problem(year: schedule_cases.Year, answer: Answer) -> str | None:
-    """Say how the oracle's answer differs from a sweep of every cent of the year, in the engine's pass order."""
+    """Say how the oracle's answer differs from a sweep of every cent and exhaustion point, in the engine's pass order."""
     facts = year.facts
+    points = exhaustion(year)
     passes = (True, False) if facts.conversion else (False,)
     for convert in passes:
         draw, _, pays = first_paying(lambda amount: float(quote_cash(facts, amount, convert).margin),
-                                     0.0, facts.allocation.capacity)
+                                     0.0, facts.allocation.capacity, points)
         if pays or convert == passes[-1] or year.exact:
             break
     if answer.funded != pays or pays and (answer.draw, answer.convert) != (draw, convert):
@@ -190,14 +291,15 @@ def sweep_problem(year: schedule_cases.Year, answer: Answer) -> str | None:
 
 
 def window_problem(year: schedule_cases.Year, answer: Answer) -> str | None:
-    """Say why a funded answer is not the first paying cent of the 2,000 cents up to it, in its pass."""
+    """Say why a funded answer is not the first paying point of the 2,000 cents up to it, in its pass."""
     facts = year.facts
+    points = exhaustion(year)
 
     def margin(draw: float) -> float:
         """The plain margin in the answer's pass."""
         return float(quote_cash(facts, draw, answer.convert).margin)
     cent = round(answer.draw * 100)
-    if cent / 100 != answer.draw:
-        return f'{answer.draw!r} is not a whole cent'
-    draw, _, pays = first_paying(margin, max(0, cent - BEFORE) / 100, answer.draw)
+    if cent / 100 != answer.draw and all(point.draw != answer.draw for point in points):
+        return f'{answer.draw!r} is neither a whole cent nor an exhaustion point'
+    draw, _, pays = first_paying(margin, max(0, cent - BEFORE) / 100, answer.draw, points)
     return None if (draw, pays) == (answer.draw, True) else f'{draw!r} pays first (pays={pays})'

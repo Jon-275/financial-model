@@ -17,7 +17,9 @@ rule's measure at the position, so a jump can be placed on the total draw.
 
 ``oracle_answer`` asks the cent oracle (``tests/reference/cent_oracle.py``) one year's
 question with every jump of the inventory as a cutoff, so no year reaches the released grid
-search. All data in the tests is fictional.
+search. It searches whole cents plus the year's exhaustion points (design invariant I3),
+which ``reference/legal_requests.exhaustion_points`` builds from the account facts and the
+Roth access by layer (``year_access``). All data in the tests is fictional.
 """
 
 from __future__ import annotations
@@ -26,6 +28,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import cache
 from math import ceil
 from typing import Any
 from unittest.mock import patch
@@ -34,7 +37,9 @@ from state_policy import CALIFORNIA_POLICY_V1, KANSAS_SHARED_POLICY, MISSOURI_PO
 
 import python_baseline
 import python_baseline_model
+import schedule_cases
 from reference import cent_oracle
+from reference.legal_requests import exhaustion_points
 from risk_engine import annual, quote_local, schedule
 from risk_engine import oregon_shared_quote as oregon
 from risk_engine.funding import FundingInputs, _FundingSearch
@@ -265,8 +270,9 @@ class _Priced:
 
 @dataclass(frozen=True)
 class _Cutoff:
-    """One inventory jump as a cutoff of the cent oracle."""
+    """One inventory jump as a cutoff of the cent oracle, named by its rule."""
 
+    rule: str
     knot: float
     inclusive: bool
     magi_hint: float | None
@@ -309,17 +315,27 @@ def oracle_cutoffs(facts: QuoteFacts, convert: bool) -> tuple[_Cutoff, ...]:
         hint = (tax.marketplace_magi_at_agi(jump.knot, income) if jump.measure == 'federal_agi'
                 else jump.knot if jump.measure == 'marketplace_magi'
                 else jump.knot * facts.cash.aca_fpl if jump.measure == 'marketplace_ratio' else None)
-        found.append(_Cutoff(jump.knot, jump.owner == 'right', hint,
+        found.append(_Cutoff(jump.rule, jump.knot, jump.owner == 'right', hint,
                              _reader(facts, convert, jump.rule, jump.measure, measures, memo)))
     return tuple(found)
 
 
+def endpoints(cash: FundingInputs, access: tuple[float, ...] = ()) -> tuple[float, ...]:
+    """Return the year's exhaustion points as draws, from the account facts and the Roth access by layer."""
+    return tuple(point.draw for point in exhaustion_points(
+        taxable=cash.taxable_available, traditional=cash.traditional_available, roth=cash.roth_available,
+        mandatory=cash.mandatory, headroom=cash.headroom, order=cash.order, access=access))
+
+
 def oracle_answer(year_tax: YearTax, income: TaxInputs, cash: FundingInputs, *, exact: bool = False,
+                  access: tuple[float, ...] = (),
                   cutoffs: Callable[[QuoteFacts, bool], tuple[Any, ...]] = oracle_cutoffs) -> cent_oracle.Answer:
     """Answer one year's funding question with the cent oracle and the inventory's cutoffs.
 
     The structural draws, the tax floor of a yielding sale and the pass rule are the engine's
     certified search's own (``funding._FundingSearch.solve``); the cutoffs are the inventory's.
+    The search covers whole cents plus the exhaustion points of ``endpoints(cash, access)``,
+    ``access`` being the year's Roth access by layer (``year_access``).
     """
     search = _FundingSearch(year_tax, income, cash)
     facts = search.facts
@@ -345,7 +361,7 @@ def oracle_answer(year_tax: YearTax, income: TaxInputs, cash: FundingInputs, *, 
         return fences[convert]
 
     return cent_oracle.oracle(quote_for, search.capacity, structural, (), conversion=facts.conversion, exact=exact,
-                              tax_floor_for=floor_for, cutoffs_for=fenced)
+                              exhaustion_endpoints=endpoints(cash, access), tax_floor_for=floor_for, cutoffs_for=fenced)
 
 
 @dataclass(frozen=True)
@@ -392,6 +408,7 @@ def walk(facts: QuoteFacts, convert: bool, measures: Measures, tol: float) -> tu
     return tuple(pieces)
 
 
+@cache
 def roth_access(name: str) -> tuple[tuple[float, ...], ...]:
     """Run one recorded household's base plan and return each year's Roth access by layer, in year order."""
     kept: list[tuple[float, ...]] = []
@@ -409,3 +426,14 @@ def roth_access(name: str) -> tuple[tuple[float, ...], ...]:
     if len(kept) != len(plan.years):
         raise ValueError(f'{name}: expected one Roth access for each plan year, found {len(kept)}.')
     return tuple(kept)
+
+
+def year_access(year: schedule_cases.Year) -> tuple[float, ...]:
+    """Return a year's Roth access by layer: a recorded household's from its base plan, none for a constructed year."""
+    if year.household not in schedule_cases.names():
+        return ()
+    found = [kept for recorded, kept in zip(schedule_cases.years(year.household), roth_access(year.household),
+                                            strict=True) if recorded is year]
+    if len(found) != 1:
+        raise ValueError(f'{year.household} {year.year} is not one of the recorded years')
+    return found[0]

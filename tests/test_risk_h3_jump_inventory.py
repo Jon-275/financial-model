@@ -1,18 +1,25 @@
 """H3-1: the jump inventory against the schedules, the schedule probe and the quote at adjacent cents (I8).
 
-Invariants checked here, on the 2,169 recorded years and the 6 constructed ones, each pass:
+Invariants checked here, on the 2,169 recorded years, the 6 constructed ones and the state-quote
+variants (California dated and Kansas also widened so their draws cross every dated step), each pass:
 
 J1. The inventory lists exactly the rules the schedule inventory calls jumps, each with a law
     citation, and its knots are the schedules' own knots, by hex, year by year.
 J2. Probe to inventory: every piece end at which the walk declares a jump lies on an
     inventory knot of that rule (its measure there is within 1e-5 of the knot).
 J3. Inventory to probe: no inventory knot is crossed inside a piece.
-J4. The declared jumps at which the margin does not step are counted by rule and pinned.
+J4. The declared jumps at which the margin does not step are pinned by rule and household, and
+    the full list (household, year, pass, rule, piece end) by its digest.
 J5. Adjacent cents: at every piece end where the margin steps by more than 100 times the
     detection threshold, the quote at adjacent cents shows a jump between the two edge cents
     the legal set lists for it; and every jump the adjacent cents show, around those ends and
-    in two seeded 300-cent windows per pass, lies at a declared jump of the walk.
+    in two seeded 300-cent windows per pass, lies at a declared jump of the walk. Every piece
+    end (other than capacity) where the probe sees the margin step declares a jump.
 J6. ``is_legal`` (from the quote) accepts both edge cents of each such jump.
+J8. The cent oracle's cutoffs: at every stepped end of J5, the oracle's cutoff for that rule and
+    knot (``jump_inventory.oracle_cutoffs``: its measure reader and its owner-to-inclusive
+    mapping) puts the fence of ``cent_oracle._first_changed_cent`` on the upper edge cent, where
+    the quote jumps. A dropped state cutoff, a flipped owner or a wrong measure reader is caught.
 J7. The exhaustion points of ``legal_requests`` (its own code, from the account facts and the
     Roth access by layer) equal ``allocation.exhaustion`` by hex in every recorded year.
 Each check is shown to fail on a planted defect.
@@ -25,11 +32,14 @@ from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from functools import cache
+from hashlib import sha256
 from math import ceil, floor, ulp
+from typing import Any
 from unittest import TestCase
 
 import jump_inventory as inventory
 import schedule_cases
+from reference import cent_oracle
 from reference.legal_requests import Edge, cent_jumps, edge_cents, exhaustion_points, is_legal, legal_set
 from risk_engine import allocation, schedule_rules
 from risk_engine.funding import solve_funding
@@ -43,8 +53,24 @@ WINDOWS, WIDTH = 2, 300
 # Pinned: declared jumps with no step in the margin, by rule (J4).
 # The probe counts 1,820: these 1,812 and the 8 owner-share ends of UNDEFINED, which it counts as share jumps with no step.
 NO_STEP = {'MissouriFederalDeductionTier': 191, 'MissouriOwnerShare': 1593, 'OregonCapTier': 14, 'MarketplaceBands': 14}
+# Pinned: the same 1,812 named by rule and household; NO_STEP_DIGEST is the SHA-256 of their sorted list, one line
+# (household, year, pass, rule, piece end) each, as ``no_step_named`` builds it.
+NO_STEP_BY_HOUSEHOLD = {
+    'MarketplaceBands': {'c-small-premium': 2, 'x-mo-joint-o2-conv-aca': 12},
+    'MissouriFederalDeductionTier': {'mo-joint': 58, 'mo-single': 35, 'x-mo-joint-o2-conv-aca': 64,
+                                     'x-mo-joint-survivor-sales': 34},
+    'MissouriOwnerShare': {'mo-joint': 560, 'x-mo-joint-o2-conv-aca': 725, 'x-mo-joint-survivor-sales': 308},
+    'OregonCapTier': {'x-or-joint-o2-conv': 3, 'x-or-single-loss-late-open': 11},
+}
+NO_STEP_DIGEST = '1aebcc4e0a350c7709d9840eb3284d3cf8ab9985542455400f6117148787790b'
 # Pinned: owner-share jumps declared where the return's AGI is within a dollar of zero, so the share is undefined.
 UNDEFINED = 8
+# The variants whose draw range is widened by a $600,000 traditional account (no brokerage, no Roth), so that
+# their federal AGI runs about $600,000 and the walk crosses the dated California steps (Kansas has none).
+WIDENED = ('California dated credit', 'Kansas candidate, joint, one aged 65')
+WIDE_TRADITIONAL = 600_000.0
+# Pinned: dated California step knots the widened year reaches, each declared, stepped and seen at adjacent cents.
+DATED_KNOTS = 82
 REPORT: list[str] = []
 
 
@@ -65,12 +91,17 @@ def variants() -> tuple[schedule_cases.Year, ...]:
     """Return fictional years of the state quotes no recorded year holds: California dated and continuous, and Kansas.
 
     Each is ``test_risk_state_schedules.california_variants`` on the cash of the first
-    recorded California year, solved by the engine as it stands.
+    recorded California year, solved by the engine as it stands. On that cash the federal AGI
+    moves only a few hundred dollars, so California dated and Kansas are also given a widened
+    year (``WIDENED``) whose draws reach the dated steps.
     """
     source = schedule_cases.years('ca-single')[0]
-    return tuple(schedule_cases.Year(name, source.year, tax, income, source.cash, False,
-                                     solve_funding(tax, income, source.cash))
-                 for name, (tax, income) in california_variants().items())
+    wide = replace(source.cash, traditional_available=WIDE_TRADITIONAL, opening_traditional=WIDE_TRADITIONAL,
+                   taxable_available=0.0, roth_available=0.0)
+    chosen = [(name, tax, income, source.cash) for name, (tax, income) in california_variants().items()]
+    chosen += [(f'{name} widened', tax, income, wide) for name, tax, income, _ in chosen if name in WIDENED]
+    return tuple(schedule_cases.Year(name, source.year, tax, income, cash, False, solve_funding(tax, income, cash))
+                 for name, tax, income, cash in chosen)
 
 
 def years() -> list[schedule_cases.Year]:
@@ -88,9 +119,11 @@ class TwoWay:
     unexplained: list[str] = field(default_factory=list)
     undefined: list[str] = field(default_factory=list)
     flat: Counter[str] = field(default_factory=Counter)
+    flat_at: list[tuple[str, str, str]] = field(default_factory=list)
     counted: Counter[str] = field(default_factory=Counter)
     reached: Counter[str] = field(default_factory=Counter)
     legal_edges: list[tuple[QuoteFacts, bool, float, float]] = field(default_factory=list)
+    fenced: list[tuple[QuoteFacts, bool, int, int, inventory.InventoryJump]] = field(default_factory=list)
 
 
 def _close(value: float, knot: float) -> bool:
@@ -123,8 +156,12 @@ def check_pass(found: TwoWay, where: str, facts: QuoteFacts, convert: bool, piec
                     _edges(found, where, facts, convert, piece, match)
             else:
                 found.flat[rule] += 1
+                found.flat_at.append((where, rule, piece.end.hex()))
         if piece.declared:
             declared_at.append(piece.end)
+        elif piece.stepped and piece.end < facts.allocation.capacity:
+            found.unexplained.append(f'{where}: the margin steps by {piece.step!r} at the piece end {piece.end!r}, '
+                                     f'where the walk declares no jump')
         for rule, listed in knots.items():
             first, last = piece.first.get(rule), piece.last.get(rule)
             if first is None or last is None or len(first) != len(last):
@@ -163,6 +200,7 @@ def _edges(found: TwoWay, where: str, facts: QuoteFacts, convert: bool, piece: i
         return
     found.counted['stepped ends seen at adjacent cents'] += 1
     found.legal_edges.append((facts, convert, low / 100, high / 100))
+    found.fenced.append((facts, convert, low, high, jump))
 
 
 def _windows(found: TwoWay, where: str, facts: QuoteFacts, convert: bool, declared: list[float],
@@ -197,6 +235,15 @@ def two_way(chosen: Iterable[schedule_cases.Year],
     return found
 
 
+def no_step_named(found: TwoWay) -> tuple[dict[str, dict[str, int]], str]:
+    """J4: name the declared jumps with no step by rule and household, and digest the full list."""
+    named: dict[str, Counter[str]] = defaultdict(Counter)
+    for where, rule, _ in found.flat_at:
+        named[rule][where.rsplit(' ', 2)[0]] += 1
+    listed = ''.join(f'{where} {rule} {end}\n' for where, rule, end in sorted(found.flat_at))
+    return {rule: dict(sorted(named[rule].items())) for rule in sorted(named)}, sha256(listed.encode()).hexdigest()
+
+
 def knot_differences(tax: YearTax, listed: tuple[inventory.InventoryJump, ...], compared: Counter[str]) -> list[str]:
     """List each state jump rule whose inventory knots or step flags differ from its schedule's.
 
@@ -219,6 +266,79 @@ def knot_differences(tax: YearTax, listed: tuple[inventory.InventoryJump, ...], 
             found.append(sch.rule)
         compared[sch.rule] += len(sch.knots)
     return found
+
+
+def widened_reach() -> dict[str, int]:
+    """Count, for each widened variant, the dated knots its walk declares, steps at and sees at adjacent cents.
+
+    Each count must equal the knots of the year's inventory that lie inside its federal AGI range,
+    so every dated knot is crossed by the walk and compared with the quote.
+    """
+    reached: dict[str, int] = {}
+    for year in variants():
+        if not year.household.endswith(' widened'):
+            continue
+        facts = year.facts
+        found = two_way([year])
+        low, high = sorted(quote_cash(facts, draw, False).federal_agi
+                           for draw in (facts.allocation.mandatory, facts.allocation.capacity))
+        inside = [jump for jump in inventory.jump_inventory(facts)
+                  if jump.rule == 'CaliforniaExemptionSteps' and low < jump.knot < high]
+        seen = found.counted['stepped ends seen at adjacent cents']
+        assert found.reached['CaliforniaExemptionSteps'] == seen == len(inside), (year.household, found.counted)
+        assert not (found.unlisted or found.crossed or found.unseen or found.unexplained), year.household
+        reached[year.household] = seen
+    return reached
+
+
+def fence_problems(fenced: Iterable[tuple[QuoteFacts, bool, int, int, inventory.InventoryJump]],
+                   cutoffs_of: Callable[[QuoteFacts, bool], tuple[object, ...]] = inventory.oracle_cutoffs,
+                   checked: Counter[str] | None = None) -> list[str]:
+    """J8: list each stepped end whose oracle cutoff is missing or fences a cent other than the upper edge cent."""
+    problems: list[str] = []
+    built: dict[tuple[int, bool], tuple[object, ...]] = {}
+    for facts, convert, low, high, jump in fenced:
+        key = (id(facts), convert)
+        if key not in built:
+            built[key] = cutoffs_of(facts, convert)
+        cutoff = next((item for item in built[key]
+                       if getattr(item, 'rule', None) == jump.rule and getattr(item, 'knot', None) == jump.knot), None)
+        if cutoff is None:
+            problems.append(f'{jump.rule} at {jump.knot!r}: the oracle has no cutoff')
+            continue
+
+        def priced(cent: int, facts: QuoteFacts = facts, convert: bool = convert) -> inventory._Priced:
+            """Price one whole cent as the oracle does."""
+            return inventory._Priced(cent / 100, quote_cash(facts, cent / 100, convert))
+        fence = cent_oracle._first_changed_cent(priced, low - 2, high + 2, cutoff)
+        if fence != high:
+            problems.append(f'{jump.rule} at {jump.knot!r}: the quote jumps between cents {low} and {high}, '
+                            f'the oracle fences {fence}')
+        elif checked is not None:
+            checked[jump.rule] += 1
+    return problems
+
+
+def _state(cutoff: Any) -> bool:
+    """Say whether an oracle cutoff is a state rule's."""
+    return not cutoff.rule.startswith('Marketplace')
+
+
+# Planted defects of the oracle's cutoffs (J8): each maps one cutoff to its planted form, or to None to drop it.
+PLANTED_CUTOFFS: dict[str, Callable[[Any], Any]] = {
+    'state cutoffs dropped': lambda cutoff: None if _state(cutoff) else cutoff,
+    'owner flipped': lambda cutoff: replace(cutoff, inclusive=not cutoff.inclusive),
+    'state measure read as federal AGI': lambda cutoff: replace(cutoff, read=lambda priced: priced.federal_agi)
+    if _state(cutoff) and not cutoff.rule.startswith('California') else cutoff,
+}
+
+
+def planted_cutoffs(change: Callable[[Any], Any]) -> Callable[[QuoteFacts, bool], tuple[object, ...]]:
+    """Return the inventory's oracle cutoffs with one planted change applied to each."""
+    def cutoffs(facts: QuoteFacts, convert: bool) -> tuple[object, ...]:
+        """Build the year's cutoffs and plant the change."""
+        return tuple(changed for changed in map(change, inventory.oracle_cutoffs(facts, convert)) if changed is not None)
+    return cutoffs
 
 
 class InventoryTests(TestCase):
@@ -292,8 +412,17 @@ class TwoWayTests(TestCase):
         self.assertEqual(found.unseen, [], found.unseen[:5])
         self.assertEqual(found.unexplained, [], found.unexplained[:5])
         self.assertEqual(dict(found.flat), NO_STEP)
+        self.assertEqual(no_step_named(found), (NO_STEP_BY_HOUSEHOLD, NO_STEP_DIGEST))
         self.assertEqual(len(found.undefined), UNDEFINED, found.undefined)
         self.assertGreater(found.counted['stepped ends seen at adjacent cents'], 5_000)
+        fences: Counter[str] = Counter()
+        self.assertEqual(fence_problems(found.fenced, checked=fences), [])
+        self.assertEqual(sum(fences.values()), found.counted['stepped ends seen at adjacent cents'])
+        planted = {name: len(fence_problems(found.fenced, planted_cutoffs(change)))
+                   for name, change in PLANTED_CUTOFFS.items()}
+        self.assertTrue(all(planted.values()), planted)
+        self.assertEqual(widened_reach(), {'California dated credit widened': DATED_KNOTS,
+                                           'Kansas candidate, joint, one aged 65 widened': 0})
         for facts, convert, low, high in found.legal_edges:
             measured = exhaustion_points(taxable=facts.cash.taxable_available,
                                          traditional=facts.cash.traditional_available, roth=facts.cash.roth_available,
@@ -311,8 +440,11 @@ class TwoWayTests(TestCase):
         REPORT.extend([
             *(f'{count} {name}' for name, count in sorted(found.counted.items())),
             f'declared jumps reached on an inventory knot, by rule: {dict(sorted(found.reached.items()))}',
-            f'{sum(found.flat.values())} declared jumps with no step in the margin, by rule: {dict(found.flat)}',
+            f'{sum(found.flat.values())} declared jumps with no step in the margin, by rule: {dict(found.flat)}; '
+            f'by rule and household: {no_step_named(found)[0]} (digest {no_step_named(found)[1][:12]})',
             f'{len(found.legal_edges) * 2} edge cents judged legal from the quote',
+            f'oracle cutoffs fencing the upper edge cent of each stepped end, by rule: {dict(sorted(fences.items()))}',
+            f'stepped ends a planted oracle cutoff defect fences wrongly or not at all: {planted}',
             f'{len(found.undefined)} owner-share jumps declared where the AGI is within a dollar of zero (not matched): '
             + '; '.join(found.undefined),
         ])
@@ -347,6 +479,25 @@ class TwoWayTests(TestCase):
             _windows(found, year.household, facts, False, [piece.end for piece in forgotten if piece.declared],
                      _Fixed(stepped[0].end))
         self.assertTrue(found.unexplained)
+
+    def test_a_stepped_end_with_no_declared_jump_is_caught_at_every_end(self) -> None:
+        """A walk whose one stepped end has its declared jumps emptied is reported, with no window to find it."""
+        def walked(year: schedule_cases.Year) -> tuple[inventory.Piece, ...]:
+            """Walk the year's pass without a conversion."""
+            return inventory.walk(year.facts, False, inventory.Measures(), schedule_cases.tolerance(year.facts))
+        year, pieces = next((year, pieces) for year in schedule_cases.all_years()
+                            if inventory.state_quote(year.tax) == 'Oregon' for pieces in [walked(year)]
+                            if any(piece.stepped and piece.declared for piece in pieces))
+        facts = year.facts
+        stepped = [piece for piece in pieces if piece.stepped and piece.declared]
+        found = TwoWay()
+        check_pass(found, 'clean', facts, False, pieces, inventory.jump_inventory(facts), random.Random(SEED), cents=False)
+        self.assertEqual(found.unexplained, [])
+        forgotten = tuple(replace(piece, declared=()) if piece is stepped[0] else piece for piece in pieces)
+        check_pass(found, 'planted', facts, False, forgotten, inventory.jump_inventory(facts), random.Random(SEED),
+                   cents=False)
+        self.assertEqual(found.unexplained, [f'planted: the margin steps by {stepped[0].step!r} at the piece end '
+                                             f'{stepped[0].end!r}, where the walk declares no jump'])
 
 
 class _Fixed(random.Random):

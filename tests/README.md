@@ -290,17 +290,27 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   of every jump rule with its owner, whether it sits on a whole cent, whether the value steps
   there, and the law it comes from. `test_risk_h3_jump_inventory` holds it to the schedules by
   hex, to the schedule probe both ways (a declared jump is on an inventory knot; no knot is
-  crossed inside a piece) and to the quote at adjacent cents both ways; the declared jumps with
-  no step are pinned by rule. `tests/reference/legal_requests.py` builds the legal set of the
-  round-3 rulings (the forced distribution at its exact amount, whole dollars of the total
-  draw, both edge cents at each jump, every exhaustion point including each Roth access layer,
-  capacity) from the account facts with its own code, and `is_legal` judges a request from the
-  quote alone. `tests/reference/cent_oracle.py` is the cent search restated for the tests,
-  held equal to the engine's by `test_risk_h3_cent_oracle`; fed the inventory's jumps it answers
-  every recorded year without the released grid search. `tests/golden/s3a_moves/MOVES.json`
-  names each recorded year whose stage S2 request differs from the oracle's, at the year's
-  own question, under the recorder rule above (`tests/s3a_record.py --write`;
-  `test_risk_h3_s3a_moves` recomputes it and prints the counts).
+  crossed inside a piece) and to the quote at adjacent cents both ways. No recorded year is on
+  the dated California steps, so a widened California dated year (a $600,000 traditional
+  account) crosses all 82 of its dated knots, and a widened Kansas year shows none. The 1,820
+  declared jumps with no step that `test_risk_schedule_probe` prints are the 1,812 that
+  `test_risk_h3_jump_inventory` pins by rule and household (and by a digest of the full list)
+  plus 8 owner-share ends where the return's AGI is within a dollar of zero, each named. The
+  council design's 1,771 is not reproduced: the probe prints 1,820 both at the stage S2 engine
+  (commit 2d4086fc) and at the merge of the H2 engine, so the printed figure replaces it.
+  Each stepped end's oracle cutoff fences the cent where the quote jumps; dropping the state
+  cutoffs, flipping an owner or misreading a measure is caught.
+  `tests/reference/legal_requests.py` builds the legal set of the round-3 rulings (the forced
+  distribution at its exact amount, whole dollars of the total draw, both edge cents at each
+  jump, every exhaustion point including each Roth access layer, capacity) from the account
+  facts with its own code, and `is_legal` judges a request from the quote alone.
+  `tests/reference/cent_oracle.py` is the cent search restated for the tests, held equal to the
+  engine's by `test_risk_h3_cent_oracle` with the engine's module out of reach; fed the
+  inventory's jumps it searches whole cents plus the year's exhaustion points (each Roth access
+  layer included) and answers every recorded year without the released grid search.
+  `tests/golden/s3a_moves/MOVES.json` names each recorded year whose stage S2 request differs
+  from the oracle's, at the year's own question, under the recorder rule above
+  (`tests/s3a_record.py --write`; `test_risk_h3_s3a_moves` recomputes it and prints the counts).
   Only the v1.7.0 engine may write the v1.7.0 record. The recorder refuses `--write` unless the
   `tools` folder of the checkout is the tree the manifest names, so record in a scratch
   checkout of the manifest's `engine_commit`: `git worktree add --detach <folder> <engine_commit>`,
