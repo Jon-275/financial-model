@@ -590,11 +590,12 @@ The VBA facts are compared with Python's on every value of the facts fixture: ea
 facts on the entered inflation rate and on its price path, the 54 federal policy values of each
 year, and the opening, assumption and law values. The comparison is exact to the last bit, so a
 negative zero written as zero fails. The fixture is exported once by `tests/engine_fixture.py` and
-is the same for both sides. Five constructed households take facts branches no recorded household
-takes: rows 130 to 132 absent, Marketplace cover past 65 with Medicare never started, a zero
-benchmark, a guideline year after which some plan years fall, a Medicare owner who dies while the
-budget is detailed, early withdrawals planned from age 62, a constant price path off the entered
-rate, and signed zeros and extreme magnitudes. The branch arms of `facts.py` that still no household
+is the same for both sides. Six of the seven constructed households take facts branches no recorded
+household takes (the seventh runs under other tax figures): rows 130 to 132 absent, Marketplace
+cover past 65 with Medicare never started, a zero benchmark, a guideline year after which some plan
+years fall, a Medicare owner who dies while the budget is detailed, early withdrawals planned from
+age 62, a constant price path off the entered rate, signed zeros and extreme magnitudes, and
+long-term care on the detailed budget with a fixed expense that ends part way through a year. The branch arms of `facts.py` that still no household
 takes are named in `NOT_TAKEN` with their reason: the refusals, `saved_rows`, the `end_age` override,
 an empty price path and a plan year at step 0.
 
