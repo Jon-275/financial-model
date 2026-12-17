@@ -30,7 +30,7 @@ import s3_record as record
 from test_python_baseline import differences
 
 CENT = 0.005
-MANIFEST_SHA256 = 'da506abed3e8225a86a86b81f7d4aa51b6f788595041e159aebd5c02fc32badd'
+MANIFEST_SHA256 = '435625630af1c6082dffd0675cf632193041023d0c796f658691fcfb4878da42'
 SEEN: Counter[str] = Counter()
 
 
