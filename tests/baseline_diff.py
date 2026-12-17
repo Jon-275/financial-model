@@ -15,6 +15,7 @@ from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from hashlib import sha256
+from operator import eq
 from pathlib import Path
 
 import shared_state_baseline as baseline
@@ -209,6 +210,8 @@ def check(found: Iterable[Move], files: Mapping[str, Mapping[str, object]], *, t
 
     ``texas=True`` considers only the Texas example's moves and entries and ``texas=False`` only
     the others, so the two comparisons between them check each listed entry exactly once.
+    A listed Texas value must equal the move's by hex; a state value is compared within the
+    baseline's tolerance, as Calc captures are.
     """
     observed = {move.key: move for move in found if _in_scope(move.case, texas)}
     problems: list[str] = []
@@ -242,9 +245,11 @@ def check(found: Iterable[Move], files: Mapping[str, Mapping[str, object]], *, t
                     problems.append(f'{name}: {key} is listed but did not happen.')
                     continue
                 matched += 1
-                if not _same(old, move.old):
+                # The Texas record is the Python route's exact doubles: its listed values match by hex.
+                same = eq if key[0] == TEXAS else _same
+                if not same(old, move.old):
                     problems.append(f'{name}: {key} old value {old!r} is not the baseline {move.old!r}.')
-                if not _same(new, move.new):
+                if not same(new, move.new):
                     problems.append(f'{name}: {key} new value {new!r} is not the run {move.new!r}.')
         counts = {case: count for case, count in record['counts'].items() if _in_scope(case, texas)}
         if dict(listed) != counts:
