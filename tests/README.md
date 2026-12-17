@@ -284,6 +284,23 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   and the filing receipt carry the counts. On the shipped example, 24 of 60 years (2,304 values)
   reconcile and 36 years (3,456 values) from 2051 are reported, 551 of them beyond a cent
   (printed by `test_risk_reconcile_first_sale`).
+  H3-1 (CP2 part 3, tests only; no engine output changes) prepares the direct funding search.
+  `tests/jump_inventory.py` lists, for each of the six state quotes (no tax, California dated
+  or forecast, Kansas, Kansas shared, Oregon, Missouri) and the Marketplace credit, every knot
+  of every jump rule with its owner, whether it sits on a whole cent, whether the value steps
+  there, and the law it comes from. `test_risk_h3_jump_inventory` holds it to the schedules by
+  hex, to the schedule probe both ways (a declared jump is on an inventory knot; no knot is
+  crossed inside a piece) and to the quote at adjacent cents both ways; the declared jumps with
+  no step are pinned by rule. `tests/reference/legal_requests.py` builds the legal set of the
+  round-3 rulings (the forced distribution at its exact amount, whole dollars of the total
+  draw, both edge cents at each jump, every exhaustion point including each Roth access layer,
+  capacity) from the account facts with its own code, and `is_legal` judges a request from the
+  quote alone. `tests/reference/cent_oracle.py` is the cent search restated for the tests,
+  held equal to the engine's by `test_risk_h3_cent_oracle`; fed the inventory's jumps it answers
+  every recorded year without the released grid search. `tests/golden/s3a_moves/MOVES.json`
+  names each recorded year whose stage S2 request differs from the oracle's, at the year's
+  own question, under the recorder rule above (`tests/s3a_record.py --write`;
+  `test_risk_h3_s3a_moves` recomputes it and prints the counts).
   Only the v1.7.0 engine may write the v1.7.0 record. The recorder refuses `--write` unless the
   `tools` folder of the checkout is the tree the manifest names, so record in a scratch
   checkout of the manifest's `engine_commit`: `git worktree add --detach <folder> <engine_commit>`,

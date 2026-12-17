@@ -309,5 +309,49 @@ class DynamicIsolationTest(unittest.TestCase):
         self.assertEqual(self.planted(body), ['tried to import input_order'])
 
 
+
+class WalkIsolationTest(unittest.TestCase):
+    """H3-1: the legal set and the cent oracle stand apart from the walk they will check.
+
+    The folder reaches none of ``risk_engine.funding_direct``, ``allocation.exhaustion`` or the
+    walk's legal-set code (``next_legal_request``); the general rules above already refuse any
+    tools import, and these planted imports show that each of the three is refused by name, in
+    the source and when it runs under ``python -I``.
+    """
+
+    PLANTED = {
+        'from risk_engine import funding_direct\n': 'imports risk_engine',
+        'import risk_engine.funding_direct\n': 'imports risk_engine.funding_direct',
+        'from risk_engine.allocation import exhaustion\n': 'imports risk_engine.allocation',
+        'from risk_engine.funding_direct import next_legal_request\n': 'imports risk_engine.funding_direct',
+        'import funding_direct\n': 'imports funding_direct',
+    }
+
+    def test_the_legal_set_and_the_oracle_are_in_the_folder_and_clean(self) -> None:
+        """Both modules sit in the folder, the folder is clean, and neither names the walk's code."""
+        for name in ('legal_requests.py', 'cent_oracle.py'):
+            self.assertTrue((FOLDER / name).is_file(), name)
+            text = (FOLDER / name).read_text(encoding='utf-8')
+            for walk in ('funding_direct', 'next_legal_request', 'allocation.exhaustion', 'risk_engine'):
+                self.assertNotIn(walk, text.replace('``funding_domain.select_funding_cent``', ''), (name, walk))
+        self.assertEqual(static_violations(FOLDER, tool_stems(REPO)), [])
+
+    def test_each_planted_import_of_the_walk_is_caught(self) -> None:
+        """Static layer: each import of the walk's code is named."""
+        for body, message in self.PLANTED.items():
+            with self.subTest(body=body), scratch_copy() as copy:
+                (copy / 'planted.py').write_text(body, encoding='utf-8')
+                found = static_violations(copy, frozenset())
+                self.assertTrue(found and all(message in item for item in found), found)
+
+    @unittest.skipIf(os.environ.get(CHILD_FLAG), 'already inside the isolation child run')
+    def test_a_planted_import_of_the_walk_is_caught_when_it_runs(self) -> None:
+        """Dynamic layer: under python -I the attempt is recorded and reported."""
+        body = ('import unittest\n\n\nclass Planted(unittest.TestCase):\n    def test_walk(self) -> None:\n'
+                '        with self.assertRaises(ImportError):\n            from risk_engine import funding_direct\n')
+        with scratch_copy() as copy:
+            (copy / 'test_planted.py').write_text(body, encoding='utf-8')
+            self.assertEqual(dynamic_violations(copy, REPO, 'test_planted.py'), ['tried to import risk_engine'])
+
 if __name__ == '__main__':
     unittest.main()
