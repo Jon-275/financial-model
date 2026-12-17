@@ -45,8 +45,8 @@ STAGE = 'S4'
 # The sections of the stage S4 movement, applied in order; the engine of the last is the record's.
 SECTIONS = ('S4a', 'S4b', 'S4c')
 # The commit that made the funding walk the engine's funding search.
-ENGINE_COMMIT = 'PENDING'
-ENGINE_TREE = 'PENDING'
+ENGINE_COMMIT = 'd69c6c9e96c55d6dd8e0e764390c6b3fe69e0e57'
+ENGINE_TREE = '1573fae40054b45d7461b662237eaced3ba0eb07'
 INPUTS = 'the entered inputs held by golden/python_v170 and golden/older_layout_v170'
 Record = dict[str, Any]
 
