@@ -42,9 +42,10 @@ GOLDEN = Path(__file__).resolve().parent / 'golden' / 's3a_moves'
 RECORD = GOLDEN / 'MOVES.json'
 SCHEMA = 1
 STAGE = 'S3a'
-# The commit of CP2 part 2 this unit is cut from: stage S2 with the H2 brokerage rule.
-ENGINE_COMMIT = '2d4086fc'
-ENGINE_TREE = 'f520ee6f09a46ad170511ba5768bdcd53a377111'
+# Stage S2 with the H2 brokerage rule as merged into integration/1.8.0 (pull request #475).
+# The first record was of commit 2d4086fc; the merge moved no recorded year (``test_risk_h3_s3a_moves``).
+ENGINE_COMMIT = '44f5857d'
+ENGINE_TREE = '9339982d9b862ca1635cf727607a630d1a371c2b'
 Record = dict[str, Any]
 
 

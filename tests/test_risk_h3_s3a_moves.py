@@ -7,13 +7,16 @@ Invariants:
 2. The record is pinned here by hash.
 3. Recomputed on the engine in this checkout, the movement equals the record, every request
    by hex; a planted one-unit change in the last place of one request is caught.
-4. Only years the engine prices with the released grid search (``LegacyGrid``) move; every
+4. Re-made on the merged H2 engine, the record equals the first record in every moved year,
+   count and digest; only the named commit and tree differ.
+5. Only years the engine prices with the released grid search (``LegacyGrid``) move; every
    moved year is named in the record with both requests, the move and its flips.
 """
 
 from __future__ import annotations
 
 import copy
+import json
 from collections.abc import Mapping
 from subprocess import CalledProcessError
 from typing import Any
@@ -24,6 +27,8 @@ import s3a_record as record
 import schedule_cases
 from risk_engine.state_quote import LegacyGrid
 
+# The commit that wrote the first S3a record, on the stage S2 engine of commit 2d4086fc.
+FIRST_RECORD = '4be718b0'
 RECORD_SHA256 = '0de31d6517f4d70e023a4f2206cd4f10edb84ef5a97deb56ee73d95f1bb17722'
 SEEN: dict[str, Any] = {}
 
@@ -91,6 +96,21 @@ class MovementTests(TestCase):
         move['oracle_request'] = (value + value * 2 ** -52 if value else 5e-324).hex()
         self.assertEqual(len(differences(frozen, planted)), 1)
         SEEN.update(counts=frozen['counts'], by_state_quote=frozen['by_state_quote'])
+
+    def test_the_remade_record_is_the_first_one_on_the_merged_engine(self) -> None:
+        """The first record (``FIRST_RECORD``, engine 2d4086fc) plus the engine's movement since equals this one.
+
+        The stage S2 engine moved no recorded year between the two named commits (the final H2
+        changes rename and refuse, they do not reprice a base plan), so the movement is empty:
+        every moved year, count and digest is the same, and only the named commit and tree differ.
+        """
+        try:
+            first = json.loads(precision_record.git('show', f'{FIRST_RECORD}:tests/golden/s3a_moves/MOVES.json'))
+        except CalledProcessError:  # A shallow clone does not hold the first record's commit.
+            self.skipTest('1 check skipped: the first record\'s commit is not in this clone')
+        self.assertEqual(differences(first, record.read()),
+                         [f"engine_commit: '2d4086fc' != {record.ENGINE_COMMIT!r}",
+                          f"engine_tools_tree: 'f520ee6f09a46ad170511ba5768bdcd53a377111' != {record.ENGINE_TREE!r}"])
 
     def test_only_former_grid_search_years_move(self) -> None:
         """Every moved year took the released grid search at stage S2, and every moved year is named once."""
