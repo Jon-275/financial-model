@@ -5,12 +5,14 @@ the worksheet trial formulas keep the rule before H2 until the formula sheets ar
 By owner ruling A (2026-12-16), each checked trial is held three ways: its captured row equals
 the engine's own run of that trial, the worksheet equals the engine run with H2 undone
 (``h2_undone``) in every captured cell, and the cells H2 moves are reported by name and count.
+H2 may move no per-year cell of a year before the first brokerage sale with a yield, so there the
+captured row equals the worksheet; only path-summary cells and later years are reported as moved.
 A trial with no brokerage sale with a yield must match the worksheet directly.
 """
 from __future__ import annotations
 
 import argparse
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from math import isclose, isfinite
@@ -25,6 +27,10 @@ from lxml import etree
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 import native_capture as trial
 import native_funding_paths as paths
+from native_capture_layout import (
+    ANNUAL_CAPACITY, FUNDING_ANNUAL_FIRST, FUNDING_RECORD_COLUMN, FUNDING_YEAR_WIDTH, TRIAL_ANNUAL_FIRST,
+    TRIAL_RECORD_COLUMN,
+)
 from workbook_recalc import clear_formula_results, recalculate
 from xlsx_read import Sheet, Workbook, col_letter
 from xlsx_values import X, sheet_parts, write_values
@@ -61,13 +67,32 @@ def compare_rows(sheet, saved_sheet, live, saved, last, code, *, first=1, refres
     return count
 
 
+def trial_year(column: int) -> int | None:
+    """Return the year position of a ``Risk_Trials`` column (-1 for the opening balance), or None for a path summary."""
+    if not TRIAL_ANNUAL_FIRST <= column < TRIAL_RECORD_COLUMN:
+        return None
+    return (column - TRIAL_ANNUAL_FIRST) % ANNUAL_CAPACITY - 1
+
+
+def funding_year(column: int) -> int | None:
+    """Return the year position of a funding ledger column (-1 for the opening year), or None outside the years."""
+    if not FUNDING_ANNUAL_FIRST <= column < FUNDING_RECORD_COLUMN:
+        return None
+    return (column - FUNDING_ANNUAL_FIRST) // FUNDING_YEAR_WIDTH - 1
+
+
 @dataclass(frozen=True)
 class EngineRows:
-    """One captured row as the engine lays it out from column A: with H2, with H2 undone, and whether the path sells with a yield."""
+    """One captured row as the engine lays it out from column A: with H2, with H2 undone, and where the path first sells with a yield.
+
+    ``first_sale`` is the year position of the first brokerage sale with a yield (None when
+    there is none); ``year_of`` gives a column's year position, or None for a path-summary cell.
+    """
 
     h2: Sequence[object]
     undone: Sequence[object]
-    yielding: bool
+    first_sale: int | None
+    year_of: Callable[[int], int | None]
 
 
 def compare_h2_rows(sheet: Any, saved_sheet: Any, live: int, saved: int, last: int, code: int, engine: EngineRows,
@@ -76,8 +101,10 @@ def compare_h2_rows(sheet: Any, saved_sheet: Any, live: int, saved: int, last: i
 
     For every column: the captured cell equals the engine's own run (``same``); the worksheet
     cell equals the engine run with H2 undone; a cell where the two runs differ is named. A
-    path with no brokerage sale with a yield may have no such cell, and its captured row must
-    also equal the worksheet directly. A refresh date is checked for validity on both sides.
+    cell of a year before the first yielding sale may not differ, so there the captured row
+    equals the worksheet. A path with no brokerage sale with a yield may have no such cell,
+    and its captured row must also equal the worksheet directly. A refresh date is checked
+    for validity on both sides.
     """
     count, moved = 0, []
     for column in range(first, last + 1):
@@ -96,8 +123,12 @@ def compare_h2_rows(sheet: Any, saved_sheet: Any, live: int, saved: int, last: i
             raise AssertionError(f'Trial {code}, {saved_sheet.title}!{label}{saved} differs from the engine run '
                                  'with H2 undone.')
         if not same(h2, undone):
+            year = engine.year_of(column)
+            if year is not None and engine.first_sale is not None and year < engine.first_sale:
+                raise AssertionError(f'Trial {code}, {saved_sheet.title}!{label}{saved} moves under H2 in year {year}, '
+                                     f'before the first brokerage sale with a yield in year {engine.first_sale}.')
             moved.append(f'{label}{saved}')
-    if not engine.yielding:
+    if engine.first_sale is None:
         if moved:
             raise AssertionError(f'Trial {code} has no brokerage sale with a yield, but H2 moves {", ".join(moved)}.')
         compare_rows(sheet, saved_sheet, live, saved, last, code, first=first, refresh_date=refresh_date)
@@ -133,8 +164,8 @@ def engine_rows(workbook: Path, codes: Collection[int], representatives: Collect
     inputs = _run_inputs(calendar, settings)
     specs = {spec.code: spec for spec in path_specs(inputs, assumptions(inputs), pairs=settings.count)}
 
-    def run(code: int) -> tuple[dict[str, tuple[object, ...]], bool]:
-        """Lay out one code's captured rows on the running engine, and say whether it sells with a yield."""
+    def run(code: int) -> tuple[dict[str, tuple[object, ...]], int | None]:
+        """Lay out one code's captured rows on the running engine, with the year of its first yielding sale."""
         spec, (context, timestamp) = specs[code], saved[code]
         annual = path_model(inputs, spec)
         flexible = {'guardrail': Guardrail(*inputs.risk.guardrail),
@@ -143,14 +174,17 @@ def engine_rows(workbook: Path, codes: Collection[int], representatives: Collect
         rows = {trial.SHEET: _trial_row(code, annual, path, context, timestamp)}
         if code in representatives:
             rows[paths.DATA_SHEET] = _funding_row(code, annual, annual.run(spec.returns, audit=True), context)
-        return rows, first_yielding_sale([year.audit['Projection'] for year in path.years]) is not None
+        return rows, first_yielding_sale([year.audit['Projection'] for year in path.years])
 
     result = {}
     for code in codes:
-        h2, h2_sells = run(code)
+        h2, h2_sale = run(code)
         with h2_undone.undone():
-            undone, undone_sells = run(code)
-        result[code] = {sheet: EngineRows(h2[sheet], undone[sheet], h2_sells or undone_sells) for sheet in h2}
+            undone, undone_sale = run(code)
+        sales = [sale for sale in (h2_sale, undone_sale) if sale is not None]
+        sale = min(sales) if sales else None
+        result[code] = {sheet: EngineRows(h2[sheet], undone[sheet], sale,
+                                          funding_year if sheet == paths.DATA_SHEET else trial_year) for sheet in h2}
     return result
 
 

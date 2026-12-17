@@ -8,7 +8,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 import native_capture as trial
 from xlsx_read import Cell, Sheet, address_parts, col_letter
 from native_capture_acceptance import (
-    EngineRows, compare_h2_rows, compare_rows, expected_cut, validate_cut_decisions, validate_uncut_pairs,
+    EngineRows, compare_h2_rows, compare_rows, expected_cut, funding_year, trial_year, validate_cut_decisions,
+    validate_uncut_pairs,
+)
+from native_capture_layout import (
+    ANNUAL_CAPACITY, FUNDING_ANNUAL_FIRST, FUNDING_RECORD_COLUMN, FUNDING_YEAR_WIDTH, TRIAL_ANNUAL_FIRST,
+    TRIAL_RECORD_COLUMN,
 )
 from native_excel_acceptance import check_reuse_note
 
@@ -152,11 +157,12 @@ class H2CaptureTests(unittest.TestCase):
 
     Owner ruling A (2026-12-16): the captured row must equal the engine's own run, the worksheet
     must equal the engine run with H2 undone in every cell, and the cells H2 moves are reported
-    by name and count. A trial with no yielding sale still matches the worksheet directly.
+    by name and count. A cell of a year before the first yielding sale may not move, so there the
+    captured row equals the worksheet. A trial with no yielding sale still matches the worksheet directly.
     """
 
     def setUp(self) -> None:
-        """A five-cell stand-in trial whose third cell H2 moves."""
+        """A five-cell stand-in trial: A and B summarize the path, C to E are years 0 to 2; H2 moves C."""
         self.live, self.saved = Sheet('Risk_Trials'), Sheet('Risk_Trials')
         self.h2 = (1, 10, 20.5, 30, None)
         self.undone = (1, 10, 21.0, 30, None)
@@ -169,9 +175,10 @@ class H2CaptureTests(unittest.TestCase):
         sheet.rows[row] = {column: Cell(f'{col_letter(column)}{row}', value, 'n')
                            for column, value in enumerate(values, 1) if value is not None}
 
-    def compare(self, yielding: bool = True) -> tuple[int, list[str]]:
-        """Compare the stand-in rows as the release check does."""
-        return compare_h2_rows(self.live, self.saved, 7, 8, 5, 1, EngineRows(self.h2, self.undone, yielding))
+    def compare(self, first_sale: int | None = 0) -> tuple[int, list[str]]:
+        """Compare the stand-in rows as the release check does, with the first yielding sale in year ``first_sale``."""
+        rows = EngineRows(self.h2, self.undone, first_sale, lambda column: column - 3 if column >= 3 else None)
+        return compare_h2_rows(self.live, self.saved, 7, 8, 5, 1, rows)
 
     def test_old_direct_comparison_refuses_an_h2_trial(self) -> None:
         """The CI failure: the direct comparison names the cell H2 moved."""
@@ -201,10 +208,39 @@ class H2CaptureTests(unittest.TestCase):
     def test_trial_with_no_yielding_sale_matches_the_worksheet_directly(self) -> None:
         """Without a yielding sale H2 may move nothing, and the captured row is the worksheet's."""
         with self.assertRaisesRegex(AssertionError, 'Trial 1 has no brokerage sale with a yield, but H2 moves C8'):
-            self.compare(yielding=False)
+            self.compare(first_sale=None)
         self.h2 = self.undone
         self.fill(self.saved, 8, self.h2)
-        self.assertEqual(self.compare(yielding=False), (5, []))
+        self.assertEqual(self.compare(first_sale=None), (5, []))
+
+    def test_a_year_before_the_first_yielding_sale_may_not_move(self) -> None:
+        """The review's plant P4: an H2-path fault in a year before the sale, captured by the same engine."""
+        with self.assertRaisesRegex(AssertionError, 'Trial 1, Risk_Trials!C8 moves under H2 in year 0, before the '
+                                    'first brokerage sale with a yield in year 1'):
+            self.compare(first_sale=1)
+        self.assertEqual(self.compare(first_sale=0), (5, ['C8']))
+
+    def test_summary_cells_may_move_before_the_first_yielding_sale(self) -> None:
+        """A path-summary cell has no year: it is reported, not refused."""
+        self.h2, self.undone = (1, 11, 21.0, 30, None), (1, 10, 21.0, 30, None)
+        self.fill(self.saved, 8, self.h2)
+        self.fill(self.live, 7, self.undone)
+        self.assertEqual(self.compare(first_sale=2), (5, ['B8']))
+
+    def test_layout_years(self) -> None:
+        """Each per-year column of the trial and funding layouts names its year; the opening year is -1."""
+        for block in (0, ANNUAL_CAPACITY):
+            self.assertEqual(trial_year(TRIAL_ANNUAL_FIRST + block), -1)
+            self.assertEqual(trial_year(TRIAL_ANNUAL_FIRST + block + 1), 0)
+            self.assertEqual(trial_year(TRIAL_ANNUAL_FIRST + block + ANNUAL_CAPACITY - 1), ANNUAL_CAPACITY - 2)
+        for column in (1, TRIAL_ANNUAL_FIRST - 1, TRIAL_RECORD_COLUMN):
+            self.assertIsNone(trial_year(column))
+        self.assertEqual(funding_year(FUNDING_ANNUAL_FIRST), -1)
+        self.assertEqual(funding_year(FUNDING_ANNUAL_FIRST + FUNDING_YEAR_WIDTH - 1), -1)
+        self.assertEqual(funding_year(FUNDING_ANNUAL_FIRST + FUNDING_YEAR_WIDTH), 0)
+        self.assertEqual(funding_year(FUNDING_RECORD_COLUMN - 1), ANNUAL_CAPACITY - 2)
+        for column in (1, FUNDING_ANNUAL_FIRST - 1, FUNDING_RECORD_COLUMN):
+            self.assertIsNone(funding_year(column))
 
 
 if __name__ == '__main__':
