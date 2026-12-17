@@ -2,9 +2,12 @@
 
 The trial sheets' formulas tax brokerage income on the whole opening value; the engine taxes it
 on what a sale leaves invested (H2). As ``annual.reconcile`` does (owner ruling of 2026-12-16),
-each trial is compared value by value in the years before its first brokerage sale with a
+each trial's audited values are compared in the years before its first brokerage sale with a
 yield, read from the trial's own sale column, and the later years are counted and printed as
-known H2 differences. An engine whose first yielding sale is another year is refused.
+known H2 differences. An engine whose first yielding sale is another year is refused, and the
+number of compared years is pinned per case (``PREFIX``). What H2 cannot move is checked in
+every year: the household identity, the filing status, the spouse age, the pre-cut living
+costs and the medical cash floor.
 """
 
 import argparse
@@ -38,6 +41,11 @@ FIXTURES = {
     'invalid-profile': ('single', 2101),
 }
 RISK_SETTINGS = {'B5': 2, 'B6': 1, 'B7': .5, 'B8': .8, 'B14': -.55}
+# Per case: the years before its first brokerage sale with a yield, whose audited values are compared.
+PREFIX = {'single-fixed': 1, 'single-flexible': 1, 'single-medical': 1, 'single-inflation': 1,
+          'survivor-flexible': 1, 'survivor-medical': 1}
+# Audited values of one trial year.
+VALUES_A_YEAR = 96
 
 
 def build_draft(root: Path) -> Path:
@@ -136,6 +144,17 @@ def compare_trial(path: Path, profile: str, trial: int) -> None:
         for position, (row, (year, period)) in enumerate(enumerate(zip(expected.years, annual.periods, strict=True), 6)):
             cuts += year.real_cut > 0
             reserves += scope['Healthcare'][f'AH{row}'].value > 0
+            # H2 moves no household identity, filing status, spouse age, living cost or medical floor: every year.
+            identity = 'Single' if profile == 'Single' else 'Survivor' if period.survivor else 'Joint'
+            projection = scope['Projection']
+            assert projection[f'CH{row}'].value == identity, (path.stem, row)
+            assert projection[f'F{row}'].value == period.filing_status, (path.stem, row)
+            assert projection[f'D{row}'].value == market[f'C{row + 1}'].value == period.spouse_age, (path.stem, row)
+            close(period.core_spending, projection[f'CK{row}'].value, ('pre-cut living costs', row))
+            if medical_floor and not period.working:
+                scale = scenario.inputs[57] if period.survivor else 1
+                full_cost = scope['Healthcare'][f'P{row}'].value - scope['Healthcare'][f'K{row}'].value
+                close(medical_floor * scale, full_cost, ('medical cash floor', row))
             if position >= prefix:
                 for sheet, values in year.audit.items():
                     for column, value in values.items():
@@ -143,24 +162,17 @@ def compare_trial(path: Path, profile: str, trial: int) -> None:
                         actual = scope[sheet][f'{column}{row}'].value
                         differing += not isinstance(actual, (int, float)) or abs(value - actual) > .01
                 continue
-            identity = 'Single' if profile == 'Single' else 'Survivor' if period.survivor else 'Joint'
-            projection = scope['Projection']
-            assert projection[f'CH{row}'].value == identity
-            assert projection[f'F{row}'].value == period.filing_status
-            assert projection[f'D{row}'].value == market[f'C{row + 1}'].value == period.spouse_age
-            close(period.core_spending, projection[f'CK{row}'].value, ('pre-cut living costs', row))
+            # The cut follows the balances, which H2 moves from the first sale on.
             close(year.real_cut * period.cpi, market[f'AE{row + 1}'].value, ('spending cut', row))
-            if medical_floor and not period.working:
-                scale = scenario.inputs[57] if period.survivor else 1
-                full_cost = scope['Healthcare'][f'P{row}'].value - scope['Healthcare'][f'K{row}'].value
-                close(medical_floor * scale, full_cost, ('medical cash floor', row))
             for sheet, values in year.audit.items():
                 for column, value in values.items():
                     close(value, scope[sheet][f'{column}{row}'].value, (sheet, row, column))
                     count += 1
         assert (cuts > 0) == (trial == 2101), (path.stem, cuts)
         assert (reserves > 0) == bool(medical_floor), (path.stem, reserves)
-        assert count + later >= 384, (path.stem, count, later)
+        assert prefix == PREFIX[path.stem], (path.stem, 'compared years', prefix, PREFIX[path.stem])
+        assert count == VALUES_A_YEAR * prefix, (path.stem, count, prefix)
+        assert later == VALUES_A_YEAR * (len(expected.years) - prefix), (path.stem, later)
         print(f'PASS {path.stem}: {count} annual values in {prefix} years, {cuts} years with cuts, {reserves} with a '
               f'reserve; {later} values in {len(expected.years) - prefix} years from the first brokerage sale with a '
               f'yield are known H2 differences ({differing} differ by more than a cent).', flush=True)
