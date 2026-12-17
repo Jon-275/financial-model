@@ -864,11 +864,17 @@ saved rows in every year before that sale, read from the workbook's own sale col
 years as known H2 differences, with their years, values and how many differ by more than a
 cent, and never refuses or skips them. A plan with no yielding sale reconciles in full. The
 engine's own first yielding sale is found by the same test on its own rows
-(`first_yielding_sale`, which the movement counter also uses, with no tolerance); when it
-falls in another year the years are compared up to the earlier one and both years are
-reported, never refused. With the rule before H2 put back (`tests/h2_undone.py`) the shipped
-example reconciles in all 60 years with 0 of 5,760 values beyond a cent, and each audit case
-must do the same: that is what backs the label "known H2 differences". On the shipped example,
+(`first_yielding_sale`, which the movement counter also uses, with no tolerance). H2 changes
+nothing in a year with no sale, so the two may disagree only where their taxable withdrawals
+(`Projection!V`) agree within a cent at the earlier year (a draw straddling the tolerance,
+or a sale of the whole account that leaves the engine no income); the years are then
+compared up to the earlier one and both years are reported. Any other disagreement, such as
+an engine that sells years before the workbook, is refused, naming both years
+(`annual.compared_prefix`, which the Calc acceptance checks also use). With the rule before
+H2 put back (`tests/h2_undone.py`) the shipped example reconciles in all 60 years with 0 of
+5,760 values beyond a cent, and the audit replay holds every case to the same: the 22 cases
+that change an input in Calc, and age/base, which reads the shipped workbook as saved and
+runs without Calc. That is what backs the label "known H2 differences". On the shipped example,
 24 of 60 years (2,304 values) reconcile and 36 years (3,456 values) from 2051 are reported,
 551 of them beyond a cent (printed by `test_risk_reconcile_first_sale`). 18 of 52 recorded
 base plans and 5 of the 23 audit cases sell with a yield in their first plan year and reconcile

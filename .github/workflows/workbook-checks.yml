@@ -460,11 +460,14 @@ jobs:
       - name: Install LibreOffice Calc
         run: bash .github/scripts/install-calc.sh
       # The release ships with empty market results (R1). The checks that read a completed run use
-      # the release with the independent runner's 1,000-pair run of its own inputs.
+      # the release with the independent runner's 1,000-pair run of its own inputs. The example PDF
+      # is held to the same run with H2 undone, which the workbook computes until its VBA port.
       - name: Run market risk on the release with the independent runner
         run: |
           printf 'RELEASE_RUN=%s\n' "$RUNNER_TEMP/release-run.xlsx" >> "$GITHUB_ENV"
+          printf 'RELEASE_RUN_H2_UNDONE=%s\n' "$RUNNER_TEMP/release-run-h2-undone.xlsx" >> "$GITHUB_ENV"
           python tests/release_example_run.py "$RELEASE_WORKBOOK" "$RUNNER_TEMP/release-run.xlsx"
+          python tests/release_example_run.py "$RELEASE_WORKBOOK" "$RUNNER_TEMP/release-run-h2-undone.xlsx" --h2-undone
       - name: Check the run's saved market paths
         run: python tests/native_capture_acceptance.py "$RELEASE_RUN" --codes pairs
       - name: Recalculate fixed, flexible and stress trials in Calc
@@ -519,7 +522,7 @@ jobs:
       - name: Verify the public PDF matches the release plan and a run of the release
         run: |
           python tests/example_pdf_acceptance.py "$RELEASE_WORKBOOK" docs/examples/retirement-plan-example.pdf \
-            --run "$RELEASE_RUN"
+            --run "$RELEASE_RUN" --run-h2-undone "$RELEASE_RUN_H2_UNDONE"
 
   workbook:
     # Keep these check names stable for the branch rulesets. Integration PRs use their own

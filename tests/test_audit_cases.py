@@ -583,6 +583,60 @@ class EngineLegTests(TestCase):
         self.assertEqual(audit.H2_ENGINE_AGE, {'other/large': 37})
 
 
+class EngineReceiptConcurrency(TestCase):
+    """Cases run on threads (``AUDIT_CASE_WORKERS``); ``h2_undone.undone`` patches shared engine functions."""
+
+    def test_two_receipts_on_threads_never_interleave(self) -> None:
+        """One case's plain run never overlaps another case's run with H2 undone, and the patches end with the call."""
+        from contextlib import contextmanager
+        from threading import Barrier, Thread
+        from time import sleep
+
+        import h2_undone
+
+        events: list[tuple[str, str]] = []
+        start = Barrier(2)
+
+        class Model:
+            """A stand-in model that records each run and yields the thread to the other case."""
+
+            def __init__(self, name: str) -> None:
+                self.name = name
+                self.baseline_returns = ()
+                self.scenario = type('Scenario', (), {'years': ()})()
+
+            def run(self, returns: object, audit: bool) -> object:
+                events.append((self.name, 'run'))
+                sleep(0.05)
+                return type('Plan', (), {'first_failure_age': None, 'years': ()})()
+
+        @contextmanager
+        def undone() -> Any:
+            events.append((events[-1][0], 'undone'))
+            sleep(0.05)
+            yield
+
+        def figures(model: Model, plan: object) -> dict[str, Any]:
+            return {'values_compared': 0, 'known_h2_values': 0, 'known_h2_values_differing': 0,
+                    'max_difference': 0.0, 'known_h2_max_difference': 0.0}
+
+        def receipt(name: str) -> None:
+            start.wait()
+            audit.engine_receipt(Path(name))
+
+        with patch.object(audit, 'load_state_runtime_scenario', lambda file: str(file)), \
+                patch.object(audit, 'NativeAnnualModel', Model), patch.object(audit, 'reconcile', figures), \
+                patch.object(h2_undone, 'undone', undone):
+            threads = [Thread(target=receipt, args=(name,)) for name in ('a', 'b')]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+        names = [name for name, _ in events]
+        self.assertEqual(len(events), 6, events)
+        self.assertEqual(names, sorted(names, key=names.index), f'the two receipts interleaved: {events}')
+
+
 class BaseCase(TestCase):
     """age/base reads the published workbook as shipped, so it runs without Calc."""
 

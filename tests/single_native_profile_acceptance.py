@@ -21,7 +21,7 @@ from single_profile_acceptance import BASE, ROOT
 from native_model_acceptance import TrialScope
 from filing_profile import MARKET_DISABLED_REASON
 from model_acceptance import validate_model
-from risk_engine.annual import first_yielding_sale
+from risk_engine.annual import compared_prefix
 from risk_engine.market import PathSpec, path_model
 from risk_engine.native_annual import NativeAnnualModel
 from risk_engine.native_paths import NativeReturnModel
@@ -135,11 +135,9 @@ def compare_trial(path: Path, profile: str, trial: int) -> None:
         expected = annual.run(returns, audit=True, **options)
         sold = [{column: scope['Projection'][f'{column}{row}'].value or 0 for column in ('V', 'AC', 'AF')}
                 for row in range(6, 6 + len(expected.years))]
-        # One definition for both sides; a disagreement is compared up to the earlier year, as reconcile does.
-        firsts = [found for found in (first_yielding_sale(sold),
-                                      first_yielding_sale([year.audit['Projection'] for year in expected.years]))
-                  if found is not None]
-        prefix = min(firsts) if firsts else len(expected.years)
+        # One rule for both sides, as reconcile has: a disagreement is compared up to the earlier year only
+        # when the two taxable withdrawals agree there, and refused otherwise.
+        prefix = compared_prefix(sold, [year.audit['Projection'] for year in expected.years])[0]
         cuts = reserves = count = later = differing = 0
         for position, (row, (year, period)) in enumerate(enumerate(zip(expected.years, annual.periods, strict=True), 6)):
             cuts += year.real_cut > 0
