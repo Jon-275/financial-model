@@ -301,7 +301,8 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   it never refuses them or skips them silently. A plan with no yielding sale reconciles every year.
   The engine's first yielding sale is read from its own rows by the same test
   (`first_yielding_sale`); when it falls in another year the years are compared up to the
-  earlier one and both are reported, never refused. With H2 undone the shipped example
+  earlier one and both are reported only when the two taxable withdrawals agree within a cent
+  there (`annual.compared_prefix`); any other disagreement is refused, naming both years. With H2 undone the shipped example
   reconciles all 60 years, 0 of 5,760 values beyond a cent (printed by the same test), which
   backs the label "known H2 differences". The run's progress line
   and the filing receipt carry the counts. On the shipped example, 24 of 60 years (2,304 values)
@@ -791,12 +792,14 @@ PY
 
 Review the results, then record the release checksum and reviewed runner mode in `tools/release_workbook.py`. Stage the files and run `python3 -S -B tools/check_workbook_commit.py --tracked` to verify the staged workbook and template. [Workbook privacy check](../tools/check_workbook_commit.py) · [VBA verification](../tools/package_macro.py)
 
-Print the sample PDF from a run of the same workbook. The check compares the plan content with the release and the market content with the independent run of the release, which must use the release's assumption record, pair count and seed. Run times and the preparation date are not compared. Include the license with shared workbooks. [Apache License 2.0](../LICENSE)
+Print the sample PDF from a run of the same workbook. The check compares the plan content with the release and the market content with the independent run of the release with H2 undone (`--h2-undone`), which is what the workbook computes until its VBA engine carries H2 (owner ruling A). It names every market figure where the run with H2 differs. Both runs must use the release's assumption record, pair count and seed. Run times and the preparation date are not compared. Include the license with shared workbooks. [Apache License 2.0](../LICENSE)
 
 ```sh
 python3 -m pip install --require-hashes -r tools/requirements-test.txt
 python3 tests/release_example_run.py "$workbook" "$scratch/release-run.xlsx"
-python3 tests/example_pdf_acceptance.py "$workbook" docs/examples/retirement-plan-example.pdf --run "$scratch/release-run.xlsx"
+python3 tests/release_example_run.py "$workbook" "$scratch/release-run-h2-undone.xlsx" --h2-undone
+python3 tests/example_pdf_acceptance.py "$workbook" docs/examples/retirement-plan-example.pdf --run "$scratch/release-run.xlsx" \
+  --run-h2-undone "$scratch/release-run-h2-undone.xlsx"
 ```
 
 ### Prepare a tagged fictional example PDF

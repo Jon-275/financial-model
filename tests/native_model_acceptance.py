@@ -7,7 +7,7 @@ import sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
 from fresh_risk_fixture import fresh_risk_workbook
 from native_risk import MODEL_SHEETS
-from risk_engine.annual import AnnualModel,first_yielding_sale
+from risk_engine.annual import AnnualModel,compared_prefix
 from risk_engine.market import PathSpec,path_model
 from risk_engine.native_annual import NativeAnnualModel
 from risk_engine.paths import Guardrail,RiskInputs
@@ -45,14 +45,13 @@ def compare_years(saved: Sequence[Mapping[str, Mapping[str, float]]], engine: Se
     """Hold each value to a cent before the first yielding sale, and count the later years (ruling 2026-12-16).
 
     ``saved`` and ``engine`` hold, per year, the audited sheets' values by column. The first
-    brokerage sale with a yield is read from both sides by ``first_yielding_sale`` and the
-    earlier is used, as ``annual.reconcile`` does. A plan with no yielding sale is held in
+    brokerage sale with a yield is read from both sides by ``annual.compared_prefix``, as
+    ``annual.reconcile`` does: the earlier is used when the two taxable withdrawals agree
+    there, and any other disagreement is refused. A plan with no yielding sale is held in
     every year.
     """
-    workbook_first = first_yielding_sale([year['Projection'] for year in saved])
-    engine_first = first_yielding_sale([year['Projection'] for year in engine])
-    found = [position for position in (workbook_first, engine_first) if position is not None]
-    prefix = min(found) if found else len(engine)
+    prefix, workbook_first, engine_first = compared_prefix([year['Projection'] for year in saved],
+                                                           [year['Projection'] for year in engine])
     compared = later = later_differing = 0
     largest = later_largest = 0.0
     for position, (saved_year, engine_year) in enumerate(zip(saved, engine, strict=True)):
