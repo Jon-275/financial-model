@@ -4,7 +4,8 @@ Two comparisons, both described in ``brokerage_reference_check``:
 
 - every plan year of the 52 recorded households: the engine's amounts against the exact
   reference priced at the engine's own binary inputs, each amount within its bound
-  (``BOUNDS``, two to six units in the last place of the year's largest operand);
+  (``BOUNDS``, two to six units in the last place of the year's largest operand), and each
+  year opening at the value, basis and carried loss the year before closed with;
 - the reference's 26 frozen examples (32 years): the engine's own brokerage functions
   against the figures typed there by hand, to the cent, and against the exact reference at
   the same binary inputs within the same bounds.
@@ -19,7 +20,7 @@ import json
 from collections import Counter
 from dataclasses import replace
 from fractions import Fraction
-from math import ulp
+from math import inf, nextafter, ulp
 from unittest import TestCase
 
 import brokerage_reference_check as check
@@ -75,6 +76,20 @@ class RecordedYearTests(TestCase):
                     self.assertEqual(year.inputs['basis'], 0, (household.name, year.year))
                 if year.amounts['closing_value'] == 0:
                     self.assertEqual(year.amounts['closing_basis'], 0, (household.name, year.year))
+
+    def test_each_year_opens_where_the_year_before_closed(self) -> None:
+        """2,117 pairs of years: the opening value, basis and carried loss are the closing ones, by hex."""
+        for household in python_baseline.households():
+            years = check.engine_years(household.name)
+            self.assertEqual(check.chain_breaks(years), [], household.name)
+            COUNTED['recorded year pairs opening at the last close'] += len(years) - 1
+        self.assertEqual(COUNTED['recorded year pairs opening at the last close'], 2117)
+        years = check.engine_years('texas-example')
+        for opening, closing in check.CHAIN:
+            planted = (years[0], replace(years[1], inputs={**years[1].inputs,
+                                                           opening: nextafter(years[1].inputs[opening], inf)}))
+            self.assertEqual(len(check.chain_breaks(planted)), 1, opening)
+            self.assertIn(f'{opening}: ', check.chain_breaks(planted)[0])
 
     def test_a_planted_error_above_the_bound_is_caught(self) -> None:
         """An engine amount moved by two units more than its bound is named as outside it."""

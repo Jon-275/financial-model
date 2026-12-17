@@ -26,6 +26,8 @@ So no amount can be more than six units from the exact one; ``BOUND`` is the lar
 bounds. The largest distance found for each amount is printed when the test runs.
 
 What is compared and what is not:
+- each year opens from the last: its value, basis and carried loss are the year before's
+  closing value, closing basis and carried loss, by hex (``chain_breaks``);
 - compared: basis sold, gain, interest, dividends, closing value, closing basis, taxed gain,
   loss used and, when the federal offset is not limited by taxable income, the loss carried;
 - the engine limits the loss it uses by taxable income, which the reference leaves out by
@@ -187,6 +189,22 @@ def example_year(inputs: Mapping[str, float], year_tax: YearTax) -> EngineYear:
                'dividends': sold.dividends, 'closing_value': closing_value, 'closing_basis': closing_basis,
                'taxed_gain': taxed, 'loss_used': used, 'loss_carried': carried}
     return EngineYear('example', 0, dict(inputs), {key: float(amount) for key, amount in amounts.items()}, unused)
+
+
+# Each year's opening that must be the year before's closing, exactly: input name, closing amount.
+CHAIN = (('value', 'closing_value'), ('basis', 'closing_basis'), ('loss_carry', 'loss_carried'))
+
+
+def chain_breaks(years: tuple[EngineYear, ...]) -> list[str]:
+    """Name each year whose opening value, basis or carried loss is not the year before's closing, by hex.
+
+    The reference prices one year from the engine's own inputs, so it cannot see a year that
+    opens from anything but the last year's close; this check carries the years together.
+    """
+    return [f'{later.household} {later.year} {opening}: {later.inputs[opening].hex()} opens, '
+            f'{earlier.amounts[closing].hex()} closed {earlier.year}'
+            for earlier, later in zip(years, years[1:]) for opening, closing in CHAIN
+            if later.inputs[opening].hex() != earlier.amounts[closing].hex()]
 
 
 def exact_result(year: EngineYear) -> Any:

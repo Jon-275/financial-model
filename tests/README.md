@@ -173,8 +173,12 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   leg reconciles each case only up to its first brokerage sale with a yield (see
   reconcile-to-first-sale below): `audit_cases.H2_PREFIX` pins each case's sale year and the
   years compared and not compared, and `test_audit_cases` derives the pins from the v1.7.0
-  records. 15 cases sell with a yield and compare 179 years, leaving 695 uncompared; 8 compare
-  all 101 of theirs (printed by `EngineLegTests`). The six H2 checks with a correct value stay
+  records. 15 cases sell with a yield: 10 compare 179 years before the sale and 5 (age/all, age/excess, edge/pay, edge/liquidate and other/large)
+  compare none, as they sell in their first plan year, leaving 695 years uncompared; 8 compare
+  all 101 of theirs (printed by `EngineLegTests`). Each case also runs with H2 undone
+  (`tests/h2_undone.py`) and must reconcile in every year with 0 values beyond a cent, so its
+  later years differ by H2 alone. VBA parity does not hold those years: it compares VBA with
+  Python. The six H2 checks with a correct value stay
   open in the workbook and must show that value in the engine. Each case's output names the
   years its engine leg compared.
   `PYTHONPATH=tools python tests/audit_cases.py [--current workbook.xlsm]` replays the cases in LibreOffice
@@ -280,7 +284,11 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   workbook's own sale column (`Projection!V` with `AC` or `AF`). It reports the later years as
   known H2 differences, with their years, values and how many differ by more than a cent, and
   it never refuses them or skips them silently. A plan with no yielding sale reconciles every year.
-  An engine whose first yielding sale falls in another year is refused. The run's progress line
+  The engine's first yielding sale is read from its own rows by the same test
+  (`first_yielding_sale`); when it falls in another year the years are compared up to the
+  earlier one and both are reported, never refused. With H2 undone the shipped example
+  reconciles all 60 years, 0 of 5,760 values beyond a cent (printed by the same test), which
+  backs the label "known H2 differences". The run's progress line
   and the filing receipt carry the counts. On the shipped example, 24 of 60 years (2,304 values)
   reconcile and 36 years (3,456 values) from 2051 are reported, 551 of them beyond a cent
   (printed by `test_risk_reconcile_first_sale`).
