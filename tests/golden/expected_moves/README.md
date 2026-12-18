@@ -7,6 +7,9 @@ At CP0 there were no files. `h2-brokerage-income.json` (unit H2-1) lists the two
 plan figures that H2 moves: its real ending and its outcomes digest.
 `p5-whole-dollar-requests.json` (unit P-5, stage S4) follows it and moves the same two again,
 from the values after H2 to the values after S4.
+`oregon-dor-basis.json` (unit OR-1) lists the 750 figures the Oregon Department of Revenue
+basis moves in the two Oregon baselines, 375 each in `or-joint` and `or-single`; no other
+case moves.
 
 ## Format
 

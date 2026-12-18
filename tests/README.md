@@ -319,7 +319,10 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   figures, indexed by the plan's tax index with a guard of 1e-9 before each rounding
   (`oregon_shared_quote.amounts`); `tests/or1_undone.py` puts the v1.7.0 Legislative Revenue
   Office amounts back for every earlier stage's engine. Only the nine Oregon households may
-  move, and a move anywhere else refuses the stage (`moved_outside_oregon`).
+  move, and a move anywhere else refuses the stage (`moved_outside_oregon`). The tracked
+  v1.7.0 workbook keeps the old amounts until the release rebuild, so the audit replay runs the
+  engine on them for a workbook whose tax table has no guard row
+  (`audit_cases.workbook_oregon_amounts`).
   `tests/golden/python_or1/` is the record after it (`tests/or1_record.py --write`);
   `tests/test_risk_or1_record.py` requires the `S4` record with `OR1` applied to equal it.
   `tests/test_oregon_dor_basis.py` holds the basis without LibreOffice: the 2026 anchors, the

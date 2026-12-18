@@ -278,7 +278,10 @@ class StateRulesEquivalenceTests(TestCase):
                 addition = oregon_twin.JOINT_AGE_ADDITION if joint else oregon_twin.SINGLE_AGE_ADDITION
                 expected |= {y.DEDUCTION: standard + addition * aged, y.UNIT: year.exemption_credit,
                              y.CLIFF: oregon_twin.EXEMPTION_LIMIT * filers,
-                             f'{y.FLOOR} 2': year.single_floors[0], f'{y.FLOOR} 3': year.single_floors[1]}
+                             # The year amount is not capped; the bracket tax caps it at the top floor (F305), so the
+                             # floor is the anchor's rounded amount, as amounts() gives it below 125,000.
+                             **{f'{y.FLOOR} {n}': oregon_twin._floor(floor * max(1.0, index), 50)
+                                for n, floor in enumerate(oregon_twin.SINGLE_FLOORS, 2)}}
                 expected |= {f'{y.TIER_FLOOR} {n}': limit * filers for n, limit in enumerate(oregon_twin.CAP_TIERS, 2)}
                 expected |= {f'{y.CAP} {n}': cap for n, cap in enumerate(year.caps, 1)}
             elif state == 'MO':

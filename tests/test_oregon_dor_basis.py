@@ -32,6 +32,7 @@ from pathlib import Path
 from unittest import TestCase
 from unittest.mock import patch
 
+import audit_cases
 import schedule_cases
 import state_tax_table as table
 from risk_engine import oregon_shared_quote as oregon
@@ -286,6 +287,17 @@ class PricingPathTests(TestCase):
                                                                        allowable_aca_premium_credit=0.0),
                                     primary_age=60)
         self.assertIs(estimate_oregon_income_tax(2026, 'Single', inputs).basis, OregonIncomeBasis.OR_ESTIMATE_2026)
+
+    def test_the_tracked_workbook_is_replayed_on_its_own_oregon_amounts(self) -> None:
+        """The tracked workbook predates OR-1 (no guard row), so the audit replay puts v1.7.0's Oregon amounts back.
+
+        A freshly built workbook has the guard row and is replayed on the Department of Revenue basis. When the
+        release rebuild adds the row to the tracked workbook, this test fails: remove it and the put-back with it.
+        """
+        self.assertTrue(audit_cases.priced_before_or1(audit_cases.WORKBOOK))
+        with audit_cases.workbook_oregon_amounts(audit_cases.WORKBOOK):
+            self.assertEqual(oregon.amounts(1.0).joint_deduction, 5_820)
+        self.assertEqual(oregon.amounts(1.0).joint_deduction, 5_800)
 
 
 class HandPricedRequestTests(TestCase):
