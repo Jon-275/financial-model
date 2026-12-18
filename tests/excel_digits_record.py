@@ -34,11 +34,13 @@ NOT_MEASURED = {'state': 'not measured',
 COUNTED = ('M1', 'M7', 'M2', 'M3', 'M10', 'M11', 'M4-written', 'M4-scratch', 'M5-written', 'M5-scratch')
 CELLS = ('M2', 'M3', 'M4-written', 'M4-scratch', 'M5-written', 'M5-scratch')
 # The findings a consequence line may choose from, by the row it answers.
-BRANCHES = {'M2': ('R-cells-exact', 'R-cells-move'), 'M3': ('R-cells-exact', 'R-cells-move'),
-            'M4': ('R-save-exact', 'R-save-moves'), 'M5': ('R-cells-exact', 'R-cells-move'),
+CELL_BRANCHES = ('R-cells-exact', 'R-cells-exact-above-subnormal', 'R-cells-move')
+BRANCHES = {'M2': CELL_BRANCHES, 'M3': CELL_BRANCHES,
+            'M4': ('R-save-exact', 'R-save-exact-above-subnormal', 'R-save-moves'), 'M5': CELL_BRANCHES,
             'M4b': ('R-second-save-same', 'R-second-save-differs', 'R-second-save-not-rewritten'),
             'M10': ('R-parse-exact', 'R-parse'), 'M11': ('R-parse-exact', 'R-parse'),
-            'A10': ('R-a10-exact-if-excel-saves-first', 'R-a10-not-exact')}
+            'A10': ('R-a10-exact-if-excel-saves-first', 'R-a10-exact-above-subnormal-if-excel-saves-first',
+                    'R-a10-not-exact')}
 NAMED_AT_MOST = 50
 
 HEAD = """# Excel for Mac and 17-digit numbers
@@ -74,7 +76,7 @@ depends on how Excel prints a number.
 | --- | --- | --- |
 | M1 | Every value read and written by the exact codec | Yes |
 | M7 | The top 32 bits of every value, by `Put` and `Get` | Yes |
-| M6 | Five files with LF, CR, CRLF, mixed and no final line end, read by `ParityCodec_ReadLines`; one line written by `Print #` | Yes |
+| M6 | Five files with LF, CR, CRLF, mixed and no final line end, read by `ParityCodec_ReadLines`; one line written by `Print #` | Yes for the three files whose lines end with LF or CRLF, and for `Print #`. The two files that end a line with CR alone are measured and named |
 | M2 | Every value written to a cell by `Range.Value2` and read back by `Range.Value2` | No |
 | M3 | Every value as Excel read its shortest exact text when it opened the workbook | No |
 | M10, M11 | `Val` and `CDbl` of the shortest exact decimal text | No |
@@ -105,7 +107,10 @@ with `--calc --classes edge,sample`; `EXCEL_DIGITS_CALC=1` adds that run to `tes
 
 ## What this does not show
 
-- Windows, 32-bit Excel and any Excel build but the one named above.
+- Windows, 32-bit Excel and any Excel build but the one named above. That includes what `Line Input` and
+  `Print #` do with line ends on Windows.
+- Whether an engine can compute a subnormal number. The sample holds them as format edges; no test here
+  bounds the products of rates and factors an engine forms.
 - Text cells and empty cells: only numeric cells are measured.
 - `Print #` and `CStr` of a double: port rule 16 forbids both in the kernel, so neither is measured.
 - A typed entry. The largest admitted money input, $999,999,999,999.99, has 15 significant digits, so every
@@ -136,6 +141,49 @@ def moved_classes(evidence: Mapping[str, Any], names: Sequence[str]) -> str:
     return '; '.join(parts)
 
 
+def tiny_only(evidence: Mapping[str, Any], names: Sequence[str]) -> bool:
+    """True when the named channels moved only negative zero and subnormal numbers, to zero, with no flip."""
+    found = [evidence['channels'][name] for name in names]
+    return all(total(channel, 'refused') == 0 and channel['moved_kinds']['other'] == 0
+               and total(channel, 'cent_flips') == 0 and total(channel, 'dollar_flips') == 0 for channel in found)
+
+
+def tiny_counts(evidence: Mapping[str, Any], names: Sequence[str]) -> str:
+    """For each named channel, how many negative zeros and subnormal numbers became zero."""
+    return '; '.join(f'{name}: {kinds["negative zero to zero"]:,} negative zero and {kinds["subnormal to zero"]:,} '
+                     f'subnormal numbers of {evidence["channels"][name]["n"]:,} values'
+                     for name, kinds in ((name, evidence['channels'][name]['moved_kinds']) for name in names))
+
+
+def decision(evidence: Mapping[str, Any]) -> list[str]:
+    """What the figures decide under the two lead rulings: rounding of shipped money cells, and the 15-digit rule."""
+    channels = evidence['channels']
+    flips = {kind: sum(total(channels[name], kind) for name in CELLS) for kind in ('cent_flips', 'dollar_flips')}
+    rows = digits.chosen(evidence['classes'])
+    long = [value for _, value in rows if digits.needs_more_than(value, 15)]
+    lines = ['### The decision the figures support', '',
+             f'- **Rounding of shipped money cells.** The lead ruling rounds them only if a save flips a cent or a '
+             f'dollar. Over {", ".join(CELLS)} the run counted {flips["cent_flips"]:,} cent flips and '
+             f'{flips["dollar_flips"]:,} dollar flips, so shipped money cells '
+             + ('are rounded to cents (requests to whole dollars).' if any(flips.values())
+                else 'keep full precision and are not rounded.')]
+    if all(channels[name]['moved_is_every_tiny'] or not total(channels[name], 'moved') for name in CELLS) \
+            and tiny_only(evidence, CELLS):
+        tiny = sum(digits.is_tiny(value) for value in long)
+        lines.append(
+            f'- **Inputs of more than 15 digits (K-6).** {len(long):,} of the {len(rows):,} sampled values need 16 or '
+            f'17 digits. Excel kept {len(long) - tiny:,} of them bit for bit on each of {", ".join(CELLS)}; the other '
+            f'{tiny:,} are subnormal numbers. Excel for Mac itself therefore gives no reason to refuse such an '
+            'input. The K-6 rule (an input that needs more than 15 digits is refused, naming the cell) stays for '
+            'two reasons this run does not remove: a typed entry holds 15 digits, and a LibreOffice save cuts a cell '
+            'to 15 digits (parity rule 8).')
+    else:
+        lines.append(f'- **Inputs of more than 15 digits (K-6).** {len(long):,} of the {len(rows):,} sampled values '
+                     'need 16 or 17 digits and not every one of them stayed exact, so the K-6 rule (such an input '
+                     'is refused, naming the cell) is needed in Excel too.')
+    return [*lines, '']
+
+
 def consequences(evidence: Mapping[str, Any]) -> list[str]:
     """One line for each measured row, choosing its finding from ``BRANCHES``."""
     channels = evidence['channels']
@@ -145,6 +193,13 @@ def consequences(evidence: Mapping[str, Any]) -> list[str]:
         if all_exact(evidence, names):
             lines.append(f'- **{row}** (R-cells-exact): every sampled numeric cell kept its bits {what}. On this '
                          'measure a reader may take such a cell bit for bit.')
+        elif tiny_only(evidence, names):
+            lines.append(f'- **{row}** (R-cells-exact-above-subnormal): every sampled numeric cell kept its bits '
+                         f'{what}, except negative zero and the subnormal numbers (magnitude below '
+                         f'{sys.float_info.min!r}), which Excel holds as 0. {tiny_counts(evidence, names)}. Each '
+                         'subnormal number is a value other than zero that became zero (a zero crossing), and the '
+                         'negative zero lost its sign; none is a cent flip or a dollar flip. A reader may take a cell '
+                         'of any other value bit for bit.')
         else:
             lines.append(f'- **{row}** (R-cells-move): cells moved {what}. A comparison across this step uses the '
                          'saved cell text (parity rule 8b), never the double in memory. '
@@ -154,6 +209,10 @@ def consequences(evidence: Mapping[str, Any]) -> list[str]:
     if all_exact(evidence, saved):
         lines.append("- **M4** (R-save-exact): Excel's save kept every sampled value. Shipped money cells keep full "
                      'precision.')
+    elif tiny_only(evidence, saved):
+        lines.append("- **M4** (R-save-exact-above-subnormal): Excel's save kept every sampled value except negative "
+                     f'zero and the subnormal numbers, which it saved as 0. {tiny_counts(evidence, saved)}. No cent '
+                     'and no dollar flipped, so shipped money cells keep full precision.')
     else:
         lines.append(f"- **M4** (R-save-moves): Excel's save moved values, with {flips:,} cent or dollar flips. Parity "
                      'rule 8b applies to Excel too: both engines read a built workbook from its saved text. Shipped '
@@ -181,6 +240,12 @@ def consequences(evidence: Mapping[str, Any]) -> list[str]:
         lines.append('- **A10** (R-a10-exact-if-excel-saves-first): values written as exact text stayed exact '
                      'through opening, saving and reopening in Excel. Shipped values are exact only if Excel is the '
                      'first program to save the shipped file: a LibreOffice save cuts them to 15 digits first.')
+    elif tiny_only(evidence, shipped):
+        lines.append('- **A10** (R-a10-exact-above-subnormal-if-excel-saves-first): values written as exact text '
+                     'stayed exact through opening, saving and reopening in Excel, except negative zero and the '
+                     f'subnormal numbers, which became 0. {tiny_counts(evidence, shipped)}. Shipped values are exact '
+                     'only if Excel is the first program to save the shipped file (a LibreOffice save cuts them to '
+                     '15 digits first), and no shipped value may be a subnormal number or rest on the sign of a zero.')
     else:
         lines.append('- **A10** (R-a10-not-exact): values written as exact text did not all stay exact through '
                      f'opening, saving and reopening in Excel. {moved_classes(evidence, shipped)}.')
@@ -205,8 +270,16 @@ def listed(evidence: Mapping[str, Any]) -> list[str]:
         for kind in ('moved', 'refused'):
             count = channel[f'{kind}_total']
             if count > NAMED_AT_MOST:
+                kinds = channel['moved_kinds']
                 rows.append(f'- {name}: {count:,} {kind}, listed in the evidence (the first {len(channel[kind]):,}; '
-                            'the receipt lists every one).')
+                            'the receipt lists every one).'
+                            + (f' By kind: {kinds["negative zero to zero"]:,} negative zero to zero, '
+                               f'{kinds["subnormal to zero"]:,} subnormal numbers to zero, {kinds["other"]:,} other.'
+                               + (' They are exactly the negative zero and the subnormal numbers of the sample '
+                                  f'({evidence["tiny_values"]:,} values).' if channel['moved_is_every_tiny'] else '')
+                               + ('' if channel['moved_like'] == name else
+                                  f' The same values, moved to the same bits, as {channel["moved_like"]}.')
+                               if kind == 'moved' else ''))
             else:
                 rows.extend(f'- {name} {kind}: `{row}`' for row in channel[kind])
     return rows or ['- None: no value moved and none was refused.']
@@ -223,7 +296,10 @@ def render(evidence: Mapping[str, Any]) -> str:
             f'({evidence["architecture"]}), user locale `{evidence["locale"]}`, at commit `{evidence["commit"]}`. '
             f'The figures hold for this build. The probe of the edge doubles: {evidence["probe"]}. '
             f'Set precision as displayed: {evidence["macros"]["measure_start"]}. Block writes Excel refused and that '
-            f'were then written cell by cell: {len(evidence["fallbacks"])}.', '',
+            f'were then written cell by cell: {len(evidence["fallbacks"])}. The receipt was verified at commit '
+            f'`{evidence["verified_at"]}`, where of the files the receipt pins only the scoring may differ from the '
+            f'run\'s ({", ".join(f"`{path}` {sha[:12]}" for path, sha in evidence["scoring"].items())}): every figure '
+            'here is recomputed by it from the files the run saved.', '',
             '| Channel | Class | Values | Exact | Moved | Refused | Cent flips | Dollar flips | Largest move (ulp) |',
             '| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |']
     for name in COUNTED:
@@ -249,15 +325,29 @@ def render(evidence: Mapping[str, Any]) -> str:
     rows.extend(f'| `ends-{name}.txt` | {"yes" if entry["lines_exact"] else "no"} | {len(entry["pieces"])} | '
                 f'{entry["pieces_expected"]} |' for name, entry in lines['files'].items())
     differing = [name for name, entry in lines['files'].items() if not entry['pieces_as_expected']]
-    rows.extend(['', f'`Print #` ends a line with {lines["print_end"]}, and Python\'s ledger reader '
+    gated = [name for name in lines['files'] if name not in digits.LONE_CR]
+    held = sum(lines['files'][name]['lines_exact'] for name in gated)
+    pieces = {name: len(entry['pieces']) for name, entry in lines['files'].items()}
+    rows.extend(['', f'Gated: `ReadLines` returned the eight lines of {held} of the {len(gated)} files whose lines '
+                 f'end with LF or CRLF ({", ".join(f"`ends-{name}.txt`" for name in gated)}). '
+                 + (' '.join(digits.line_limits(lines)).replace('ParityCodec_ReadLines', '`ReadLines`')
+                    or 'The files that end a line with CR alone were read as their eight lines too.'),
+                 '', f'Here `Line Input` {"ended" if pieces["lf"] == len(digits.LINES) else "did not end"} a piece at '
+                 f'LF and {"ended" if pieces["cr"] == len(digits.LINES) else "did not end"} one at a CR alone. '
+                 'The files the harness reads are written by Python with LF line ends (CRLF from a text-mode write on '
+                 'Windows), never with CR alone, and the modules of the product read no text file, so no route reads '
+                 'a file that ends a line with CR alone.',
+                 '', f'`Print #` ends a line with {lines["print_end"]}, and Python\'s ledger reader '
                  f'{"returned the line unchanged" if lines["print_line_read"] else "did not return the line"}. '
                  + ('The raw pieces are the expected ones (R-lines holds as stated).' if not differing else
-                    f'The raw pieces differ from the expected ones for {", ".join(differing)} (R-lines): the harness '
-                    'relies on `ReadLines` only, so nothing changes.'),
+                    f'The raw pieces differ for {", ".join(differing)} from the ones the design expected, which '
+                    'took `Line Input` to end a piece at CR only (R-lines): the harness relies on `ReadLines` only, '
+                    'so no figure changes; the comment in `ParityCodec.bas` and the decision record state that '
+                    'expectation and are to be corrected.'),
                  '', '### Time', '', '| Phase | Seconds | Budget |', '| --- | ---: | ---: |',
                  *(f'| {phase["name"]} | {phase["seconds"]} | {phase["budget"]} |' for phase in evidence['phases']),
                  '', '### Moved and refused values', '', *listed(evidence), '', '## What it means', '',
-                 *consequences(evidence), '',
+                 *consequences(evidence), '', *decision(evidence),
                  'Negative zero: a cell writer of either engine writes -0 as 0, as a named and counted '
                  'normalisation; the transport keeps -0. Subnormal numbers and the largest double: see their rows '
                  'under "Each edge"; the input cap does not bound a rate, a product of rates or a grown amount.', '',

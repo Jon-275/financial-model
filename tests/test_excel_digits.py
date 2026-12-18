@@ -19,7 +19,8 @@ from pathlib import Path
 from shutil import copytree
 from tempfile import TemporaryDirectory
 from typing import Any
-from unittest import TestCase, main
+from unittest import TestCase, expectedFailure, main
+from unittest.mock import patch
 from urllib.parse import quote
 from zipfile import ZIP_DEFLATED, ZipFile
 
@@ -482,11 +483,11 @@ class Route(TestCase):
             self.assertEqual(checked(rescored(self.found, out), out), [said])
         out = self.copy()
         ends = out / digits.SESSION / 'ends.txt'
-        ends.write_text(ends.read_text(encoding='ascii').replace('line mixed 4 line-4', 'line mixed 4 line-4%0D'),
+        ends.write_text(ends.read_text(encoding='ascii').replace('line crlf 4 line-4', 'line crlf 4 line-4%0D'),
                         encoding='ascii')
         self.assertEqual(checked(rescored(self.found, out), out),
-                         ['M6 is gated: ParityCodec_ReadLines did not return the eight lines of ends-mixed.txt '
-                          '(1 of 5 files).'])
+                         ['M6 is gated: ParityCodec_ReadLines did not return the eight lines of ends-crlf.txt '
+                          '(1 of the 3 files with LF or CRLF line ends).'])
         out = self.copy()
         (out / digits.SESSION / 'print-end.bin').write_bytes(b'1 0 2026 1 0 0 0 0 0\r\n')
         self.assertEqual(checked(rescored(self.found, out), out),
@@ -508,6 +509,112 @@ class Route(TestCase):
             found = rescored(self.found, out)
             self.assertEqual(checked(found, out), [], name)
             self.assertEqual(len(found['channels'][name]['moved']), 1, name)
+
+    def test_a_line_ended_by_cr_alone_that_is_not_split_is_a_named_limit_and_not_a_gate(self) -> None:
+        # What Excel for Mac 16.118 returned: Line Input ends a piece at LF only, so the file of CR ends is one
+        # line and the mixed file is six.
+        out = self.copy()
+        ends = out / digits.SESSION / 'ends.txt'
+        kept = [row for row in ends.read_text(encoding='ascii').splitlines()
+                if not row.startswith(('line cr ', 'line mixed '))]
+        one = quote('\r'.join(digits.LINES), safe='')
+        six = ['line-1', 'line-2', 'line-3\rline-4\rline-5', 'line-6', 'line-7', 'line-8']
+        kept.append(f'line cr 1 {one}')
+        kept.extend(f'line mixed {number} {quote(line, safe="")}' for number, line in enumerate(six, start=1))
+        ends.write_text(''.join(f'{row}\n' for row in kept), encoding='ascii')
+        found = rescored(self.found, out)
+        lines = found['channels']['M6']
+        self.assertEqual(({name: entry['lines_exact'] for name, entry in lines['files'].items()}, lines['exact']),
+                         ({'lf': True, 'cr': False, 'crlf': True, 'mixed': False, 'nofinal': True}, False))
+        self.assertEqual(checked(found, out), [])
+        limit = ('M6 limit, named and not gated: ParityCodec_ReadLines did not return the eight lines of '
+                 'ends-cr.txt and ends-mixed.txt (2 of 2 files that end a line with CR alone). No writer of the '
+                 'harness ends a line with CR alone.')
+        self.assertEqual(digits.line_limits(lines), [limit])
+        self.assertIn('M6: ReadLines exact for 3 of 5 files; ', digits.table(found))
+        self.assertIn(limit + '\n', digits.table(found))
+        self.assertEqual(digits.line_limits(self.found['channels']['M6']), [])
+        self.assertNotIn('M6 limit', digits.table(self.found))
+        self.assertEqual(digits.verify_summary(digits.summary(found), classes=SMALL,
+                                               budgets=digits.timed(StandIn.phase_names, StandIn.budgets)), [])
+        # The files this driver writes for the macros end no line with CR alone.
+        for name in ('values.txt', 'decimal.txt', 'classes.txt', digits.MARKER):
+            data = (self.base / digits.SESSION / name).read_bytes()
+            self.assertEqual((data.count(b'\r'), data.endswith(b'\n')), (0, True), name)
+        self.assertEqual([name for name, ends in digits.LINE_ENDS.items()
+                          if any(end == digits.CR for end in ends)], list(digits.LONE_CR))
+        # The modules of the product read no text file: only the harness opens one for input.
+        vba = ROOT / 'tools' / 'vba'
+        readers = sorted(path.relative_to(vba).as_posix() for path in vba.rglob('*') if path.is_file()
+                         and any(word in path.read_text(encoding='ascii')
+                                 for word in ('For Input', 'Line Input', 'For Binary')))
+        self.assertEqual([name for name in readers if not name.startswith('harness/')], [], readers)
+
+    @expectedFailure
+    def test_the_codec_and_the_decision_record_say_what_line_input_does_in_excel_for_mac(self) -> None:
+        # Follow-up for K-3 (the owner of ParityCodec.bas and of the decision record): Excel for Mac 16.118 ends a
+        # Line Input piece at LF only and keeps a CR before it (docs/development/excel-digits.md, "Line ends").
+        # Both texts say it "stops only at CR", and the codec says it reads a file "whatever its line ends".
+        # Remove @expectedFailure when the two texts are corrected.
+        codec = (ROOT / 'tools' / 'vba' / 'harness' / 'ParityCodec.bas').read_text(encoding='ascii')
+        decision = (ROOT / 'docs' / 'decisions' / 'engine-architecture.md').read_text(encoding='utf-8')
+        self.assertEqual((codec.count('stops only at CR'), codec.count('whatever its line ends'),
+                          decision.count('stops only at CR')), (0, 0, 0))
+
+    def test_a_receipt_of_an_earlier_commit_verifies_only_when_the_host_ran_the_files_of_this_one(self) -> None:
+        now = digits.source_hashes(digits.CORE_SOURCES)
+        scoring, module = 'tests/excel_digits.py', 'tests/ExcelDigits.bas'
+        self.assertEqual((sorted(now), digits.RESCORED), ([module, scoring], (scoring,)))
+        early = 'a' * 40
+        for then, ancestor, said in (
+                ({**now, scoring: 'f' * 64}, True, []),
+                (now, True, []),
+                ({**now, scoring: 'f' * 64}, False, [f'The receipt is for commit {early}, not this one.']),
+                ({**now, module: 'f' * 64}, True,
+                 [f"The host ran another {module} at the receipt's commit aaaaaaaa than this one: run again."])):
+            with patch.object(digits, 'is_ancestor', return_value=ancestor), \
+                    patch.object(digits, 'hashes_at', return_value=then):
+                self.assertEqual(checked({**self.found, 'commit': early, 'sources': then}, self.base), said)
+        with patch.object(digits, 'is_ancestor', return_value=True), \
+                patch.object(digits, 'hashes_at', return_value={**now, scoring: 'f' * 64}):
+            self.assertEqual(checked({**self.found, 'commit': early}, self.base),
+                             ['The module, the scoring, the driver or its script differ from the ones the receipt '
+                              'was written for.'])
+        self.assertEqual((digits.is_ancestor(self.found['commit']), digits.is_ancestor('0' * 40),
+                          digits.is_ancestor('--help'), digits.hashes_at(self.found['commit'], ['no/such/file'])),
+                         (True, False, False, {'no/such/file': ''}))
+        self.assertEqual(digits.hashes_at(self.found['commit'], ['AGENTS.md'])['AGENTS.md'],
+                         digits.digest(ROOT / 'AGENTS.md'))
+
+    def test_the_summary_counts_every_moved_value_by_kind(self) -> None:
+        timed = digits.timed(StandIn.phase_names, StandIn.budgets)
+        with TemporaryDirectory() as scratch:
+            flushed = digits.summary(digits.run_route(
+                Path(scratch) / 'out', StandIn(saved=lambda value: '0' if digits.is_tiny(value) else repr(value)),
+                classes=SMALL))
+        self.assertEqual(digits.verify_summary(flushed, classes=SMALL, budgets=timed), [])
+        self.assertEqual((flushed['tiny_values'], flushed['verified_at'], flushed['scoring']),
+                         (497, self.found['commit'], digits.source_hashes([Path(digits.__file__)])))
+        for name, like in (('M4-written', 'M4-written'), ('M4-scratch', 'M4-written'), ('M5-written', 'M4-written'),
+                           ('M5-scratch', 'M4-written')):
+            channel = flushed['channels'][name]
+            self.assertEqual((channel['moved_total'], len(channel['moved']), channel['moved_kinds'],
+                              channel['moved_is_every_tiny'], channel['moved_like']),
+                             (497, digits.SHOWN, {'negative zero to zero': 1, 'subnormal to zero': 496, 'other': 0},
+                              True, like), name)
+        self.assertEqual((flushed['channels']['M2']['moved_kinds'], flushed['channels']['M2']['moved_is_every_tiny'],
+                          flushed['channels']['M2']['moved_like']),
+                         (dict.fromkeys(digits.TINY_KINDS, 0), False, 'M1'))
+        self.assertEqual(digits.moved_kinds(['2 edge 8000000000000000 0000000000000000',
+                                             '3 edge 0000000000000001 0000000000000000',
+                                             '4 edge 8000000000000001 8000000000000000',
+                                             '5 edge 3ff0000000000001 3ff0000000000000',
+                                             '6 edge 0010000000000000 0000000000000000 cent']),
+                         {'negative zero to zero': 1, 'subnormal to zero': 1, 'other': 3})
+        short = deepcopy(flushed)
+        short['channels']['M4-written']['moved_kinds']['other'] = 1
+        self.assertEqual(digits.verify_summary(short, classes=SMALL, budgets=timed),
+                         ['M4-written: the kinds of moved values do not add up to its count of moved values.'])
 
     def test_verify_recomputes_from_the_saved_files(self) -> None:
         differs = 'The saved files give other counts, lists, flips or digits than the receipt for: '
@@ -594,7 +701,8 @@ class Route(TestCase):
         hidden = deepcopy(evidence)
         hidden['channels']['M2']['classes']['sample'].update(exact=1_971, moved=1)
         self.assertEqual(digits.verify_summary(hidden, classes=SMALL, budgets=timed),
-                         ['M2: the list of moved values does not match its count of 1.'])
+                         ['M2: the list of moved values does not match its count of 1.',
+                          'M2: the kinds of moved values do not add up to its count of moved values.'])
         short = deepcopy(evidence)
         short['channels']['M2']['classes']['sample'].update(exact=1_971)
         self.assertEqual(digits.verify_summary(short, classes=SMALL, budgets=timed),

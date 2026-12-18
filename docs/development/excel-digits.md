@@ -31,7 +31,7 @@ depends on how Excel prints a number.
 | --- | --- | --- |
 | M1 | Every value read and written by the exact codec | Yes |
 | M7 | The top 32 bits of every value, by `Put` and `Get` | Yes |
-| M6 | Five files with LF, CR, CRLF, mixed and no final line end, read by `ParityCodec_ReadLines`; one line written by `Print #` | Yes |
+| M6 | Five files with LF, CR, CRLF, mixed and no final line end, read by `ParityCodec_ReadLines`; one line written by `Print #` | Yes for the three files whose lines end with LF or CRLF, and for `Print #`. The two files that end a line with CR alone are measured and named |
 | M2 | Every value written to a cell by `Range.Value2` and read back by `Range.Value2` | No |
 | M3 | Every value as Excel read its shortest exact text when it opened the workbook | No |
 | M10, M11 | `Val` and `CDbl` of the shortest exact decimal text | No |
@@ -65,7 +65,10 @@ with `--calc --classes edge,sample`; `EXCEL_DIGITS_CALC=1` adds that run to `tes
 
 ## What this does not show
 
-- Windows, 32-bit Excel and any Excel build but the one named above.
+- Windows, 32-bit Excel and any Excel build but the one named above. That includes what `Line Input` and
+  `Print #` do with line ends on Windows.
+- Whether an engine can compute a subnormal number. The sample holds them as format edges; no test here
+  bounds the products of rates and factors an engine forms.
 - Text cells and empty cells: only numeric cells are measured.
 - `Print #` and `CStr` of a double: port rule 16 forbids both in the kernel, so neither is measured.
 - A typed entry. The largest admitted money input, $999,999,999,999.99, has 15 significant digits, so every

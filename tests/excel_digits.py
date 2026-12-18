@@ -23,10 +23,15 @@ D2a Every moved value is also counted as a cent flip or a dollar flip when the e
 D3  Before the host starts, every ``Written!A`` cell holds the shortest exact text of its
     double. The modules are packaged first and the values written last.
 D4  The transport channels M1, M7 and M6 are gated: one moved or refused value, or one
-    wrong line of ``ParityCodec_ReadLines``, and the receipt does not verify.
+    wrong line of ``ParityCodec_ReadLines`` in a file whose lines end with LF or CRLF, and
+    the receipt does not verify. A file with a line that ends with CR alone (``LONE_CR``) is
+    measured and named, not gated: no writer of the harness ends a line that way, and Excel
+    for Mac 16.118 does not split one (``line_limits`` says so in every table).
 D5  The other channels are measured, not gated.
 D7  ``verify`` recomputes every count, list, flip and digit histogram from the files saved
-    beside the receipt.
+    beside the receipt. A receipt of an earlier commit verifies only when that commit is an
+    ancestor of this one, its source digests are that commit's, and of those sources only
+    this module (``RESCORED``) has changed since: the host then ran the files of this commit.
 D6  A receipt from Excel verifies only when both macros read ``PrecisionAsDisplayed`` as
     off. Another host, which has no such property, may say it was not read.
 D10 A phase over its budget does not verify. The budgets and the names of the phases come
@@ -93,6 +98,11 @@ LINES = tuple(f'line-{number}' for number in range(1, 9))
 LF, CR, CRLF = b'\n', b'\r', b'\r\n'
 LINE_ENDS = {'lf': (LF,) * 8, 'cr': (CR,) * 8, 'crlf': (CRLF,) * 8,
              'mixed': (LF, LF, CR, CR, CRLF, CRLF, LF, CR), 'nofinal': (*(CRLF,) * 7, b'')}
+# The line-end files with a line that ends with CR alone: measured and named, never gated (D4).
+LONE_CR = ('cr', 'mixed')
+# The pinned source a later commit may change under a receipt: every figure it gives is recomputed (D7).
+RESCORED = ('tests/excel_digits.py',)
+TINY_KINDS = ('negative zero to zero', 'subnormal to zero', 'other')
 PRINT_KEY = (1, 0, 2026, 1)
 VALUE_CHANNELS = {'M1': 'back_transport.txt', 'M2': 'back_cells.txt', 'M3': 'back_opened.txt',
                   'M10': 'back_val.txt', 'M11': 'back_cdbl.txt', 'M5-written': 'back_reopened_written.txt',
@@ -730,8 +740,21 @@ def identity_problems(name: str, channel: Mapping[str, Any]) -> list[str]:
     return problems
 
 
+def line_limits(lines: Mapping[str, Any]) -> list[str]:
+    """The named limit of M6, not gated: the files ending a line with CR alone that came back as other lines."""
+    wrong = [f'ends-{name}.txt' for name in LONE_CR if not lines['files'][name]['lines_exact']]
+    if not wrong:
+        return []
+    return [f'M6 limit, named and not gated: ParityCodec_ReadLines did not return the eight lines of '
+            f'{" and ".join(wrong)} ({len(wrong)} of {len(LONE_CR)} files that end a line with CR alone). No writer '
+            'of the harness ends a line with CR alone.']
+
+
 def gate_problems(channels: Mapping[str, Any]) -> list[str]:
-    """What the gated transport channels break (D4); an empty list when M1, M7 and M6 are exact."""
+    """What the gated transport channels break (D4); an empty list when M1, M7 and M6 are exact.
+
+    M6 gates the files whose lines end with LF or CRLF; ``line_limits`` names the others.
+    """
     problems = []
     for name in GATED:
         classes = channels[name]['classes'].values()
@@ -739,10 +762,11 @@ def gate_problems(channels: Mapping[str, Any]) -> list[str]:
         if moved or refused:
             problems.append(f'{name} is gated: {moved} values moved and {refused} were refused.')
     lines = channels['M6']
-    wrong = [name for name, entry in lines['files'].items() if not entry['lines_exact']]
+    gated = [name for name in lines['files'] if name not in LONE_CR]
+    wrong = [name for name in gated if not lines['files'][name]['lines_exact']]
     if wrong:
         problems.append(f'M6 is gated: ParityCodec_ReadLines did not return the eight lines of ends-{wrong[0]}.txt '
-                        f'({len(wrong)} of {len(lines["files"])} files).')
+                        f'({len(wrong)} of the {len(gated)} files with LF or CRLF line ends).')
     if not lines['print_line_read']:
         problems.append("M6 is gated: Python's ledger reader did not return the line Print # wrote.")
     return problems
@@ -776,6 +800,43 @@ def full_precision(start: str, host: str) -> bool:
                                        and words[:2] == ['PrecisionAsDisplayed', 'unread'])
 
 
+def is_ancestor(revision: str) -> bool:
+    """True when the named commit is this checkout's commit or one before it."""
+    return len(revision) == 40 and set(revision) <= set('0123456789abcdef') and run(
+        ['git', '-C', str(ROOT), 'merge-base', '--is-ancestor', revision, 'HEAD'], capture_output=True,
+        check=False).returncode == 0
+
+
+def hashes_at(revision: str, paths: Sequence[str]) -> dict[str, str]:
+    """The SHA-256 each file had at a commit, by its path in the repository; empty for a file not there."""
+    found = {}
+    for path in paths:
+        shown = run(['git', '-C', str(ROOT), 'show', f'{revision}:{path}'], capture_output=True, check=False)
+        found[path] = sha256(shown.stdout).hexdigest() if shown.returncode == 0 else ''
+    return found
+
+
+def source_problems(found: Mapping[str, Any], sources: Sequence[Path]) -> list[str]:
+    """Why a receipt is not for the files of this commit; an empty list when it is (D7).
+
+    A receipt of this commit names this checkout's files. A receipt of an earlier commit
+    names that commit's files, and of them only ``RESCORED`` may have changed since.
+    """
+    now = source_hashes((*CORE_SOURCES, *sources))
+    said = found.get('commit')
+    differ = ['The module, the scoring, the driver or its script differ from the ones the receipt was written for.']
+    if said == commit():
+        return [] if found.get('sources') == now else differ
+    if not isinstance(said, str) or not is_ancestor(said):
+        return [f'The receipt is for commit {said}, not this one.']
+    then = hashes_at(said, list(now))
+    if found.get('sources') != then:
+        return differ
+    changed = [path for path in now if now[path] != then[path] and path not in RESCORED]
+    return [f'The host ran another {", ".join(changed)} at the receipt\'s commit {said[:8]} than this one: run '
+            'again.'] if changed else []
+
+
 def verify(found: Mapping[str, Any], out: Path, *, host: str = EXCEL, classes: Sequence[str] = CLASSES,
            sources: Sequence[Path] = (), budgets: Mapping[str, float] = EXCEL_TIMED) -> list[str]:
     """What is wrong with a receipt and the files beside it, for this commit; an empty list when nothing is.
@@ -786,11 +847,7 @@ def verify(found: Mapping[str, Any], out: Path, *, host: str = EXCEL, classes: S
     rows = chosen(classes)
     if found.get('host') != host:
         problems.append(f'The receipt is from {found.get("host")}, not {host}.')
-    if found.get('commit') != commit():
-        problems.append(f'The receipt is for commit {found.get("commit")}, not this one.')
-    if found.get('sources') != source_hashes((*CORE_SOURCES, *sources)):
-        problems.append('The module, the scoring, the driver or its script differ from the ones the receipt was '
-                        'written for.')
+    problems.extend(source_problems(found, sources))
     if (found.get('classes'), found.get('values'), found.get('sample')) != (list(classes), len(rows),
                                                                              sample_digest(rows)):
         problems.append(f'The receipt is not for the {len(rows)} values of the classes {", ".join(classes)}.')
@@ -831,16 +888,45 @@ def verify(found: Mapping[str, Any], out: Path, *, host: str = EXCEL, classes: S
     return problems
 
 
+def is_tiny(value: float) -> bool:
+    """True for negative zero and for a subnormal number: what a host may hold as zero."""
+    return bits(value) == 1 << 63 or 0 < abs(value) < sys.float_info.min
+
+
+def moved_kinds(moved: Sequence[str]) -> dict[str, int]:
+    """Every row of a moved list as one of ``TINY_KINDS``, counted: what moved, and whether it moved to zero."""
+    kinds = dict.fromkeys(TINY_KINDS, 0)
+    for row in moved:
+        want, got = (int(word, 16) for word in row.split(' ')[2:4])
+        tiny = want == 1 << 63 or (want & 0x7FF0000000000000 == 0 and want & 0x000FFFFFFFFFFFFF != 0)
+        kinds['other' if got != 0 or not tiny else TINY_KINDS[want != 1 << 63]] += 1
+    return kinds
+
+
 def summary(found: Mapping[str, Any]) -> dict[str, Any]:
-    """A receipt as the evidence the record is held to: every count, and at most ``SHOWN`` of each list."""
+    """A receipt as the evidence the record is held to: every count, and at most ``SHOWN`` of each list.
+
+    Each moved list is also counted whole by kind (``moved_kinds``), with whether it is
+    exactly the sample's negative zero and subnormal numbers (``moved_is_every_tiny``) and
+    the first channel that moved the same values (``moved_like``), so a list cut to
+    ``SHOWN`` rows hides nothing. ``verified_at`` and ``scoring`` name the commit and the
+    copy of this module that made the summary.
+    """
     channels: dict[str, Any] = {}
+    tiny = {index for index, (_, value) in enumerate(chosen(found['classes']), start=1) if is_tiny(value)}
     for name, channel in found['channels'].items():
         channels[name] = dict(channel)
         for kind in ('moved', 'refused'):
             if kind in channel:
                 channels[name][kind] = channel[kind][:SHOWN]
                 channels[name][f'{kind}_total'] = len(channel[kind])
+        if 'moved' in channel:
+            channels[name]['moved_kinds'] = moved_kinds(channel['moved'])
+            channels[name]['moved_is_every_tiny'] = {int(row.split(' ')[0]) for row in channel['moved']} == tiny
+            channels[name]['moved_like'] = next(other for other, earlier in found['channels'].items()
+                                                if earlier.get('moved') == channel['moved'])
     return {**{key: value for key, value in found.items() if key != 'channels'}, 'state': 'measured',
+            'verified_at': commit(), 'scoring': source_hashes([Path(__file__)]), 'tiny_values': len(tiny),
             'channels': channels}
 
 
@@ -865,6 +951,10 @@ def verify_summary(evidence: Mapping[str, Any], *, host: str = EXCEL, classes: S
             total = sum(count[kind] for count in channel['classes'].values())
             if channel.get(f'{kind}_total') != total or len(channel.get(kind, ())) != min(total, SHOWN):
                 problems.append(f'{name}: the list of {kind} values does not match its count of {total}.')
+        kinds = channel.get('moved_kinds')
+        if not isinstance(kinds, dict) or list(kinds) != list(TINY_KINDS) or sum(kinds.values()) != sum(
+                count['moved'] for count in channel['classes'].values()):
+            problems.append(f'{name}: the kinds of moved values do not add up to its count of moved values.')
     return [*problems, *gate_problems(channels)]
 
 
@@ -891,6 +981,7 @@ def table(found: Mapping[str, Any]) -> str:
             rows.append(f'M6: ReadLines exact for {len(channel["files"]) - wrong} of {len(channel["files"])} files; '
                         f'raw pieces as expected for {len(channel["files"]) - pieces}; Print # ends a line with '
                         f'{channel["print_end"]}; Python read it back: {channel["print_line_read"]}.')
+            rows.extend(line_limits(channel))
         else:
             rows.append(f'M4b: {channel}.')
     rows.append('Phases: ' + ', '.join(f'{phase["name"]} {phase["seconds"]} s of {phase["budget"]} s'

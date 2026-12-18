@@ -5,14 +5,17 @@ figure in it, or measured: then its evidence is the summary of a verified Excel 
 for the sources of this checkout, and every figure of the record is the evidence's.
 
 1. ``test_the_evidence_is_a_verified_excel_receipt_summary``: skipped by name while the
-   record is not measured; a later edit to a pinned source makes the record stale and
-   fails this test until the run is repeated, which is intended.
+   record is not measured. A later edit to a file the host ran makes the record stale and
+   fails this test until the run is repeated; a later edit to the scoring fails it until
+   the receipt is verified and summarised again. Both are intended.
+   ``test_the_measured_figures_are_the_ones_pinned_here`` holds the figures of the run.
 2. ``test_every_figure_in_the_record_equals_the_evidence``.
 3. ``test_every_moved_value_is_named_or_counted``.
 4. ``test_the_record_states_the_consequence_of_each_measured_channel``.
 
-Tests 2 to 4 also run on the evidence of two stand-in runs, one exact and one whose saves
-keep 15 digits, so the record's two branches are checked before Excel has been run.
+Tests 2 to 4 also run on the evidence of three stand-in runs: one exact, one whose saves
+keep 15 digits and one whose saves hold negative zero and the subnormal numbers as zero,
+so each branch of the record is checked without Excel.
 """
 
 from __future__ import annotations
@@ -65,6 +68,7 @@ class Record(TestCase):
     committed: dict[str, Any]
     exact: dict[str, Any]
     fifteen: dict[str, Any]
+    flushed: dict[str, Any]
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -73,6 +77,9 @@ class Record(TestCase):
             cls.exact = digits.summary(digits.run_route(Path(scratch) / 'exact', StandIn(), classes=SMALL))
             cls.fifteen = digits.summary(digits.run_route(
                 Path(scratch) / 'fifteen', StandIn(saved=lambda value: f'{value:.15g}'), classes=SMALL))
+            cls.flushed = digits.summary(digits.run_route(
+                Path(scratch) / 'flushed',
+                StandIn(saved=lambda value: '0' if digits.is_tiny(value) else repr(value)), classes=SMALL))
 
     def measured(self) -> bool:
         """True when the committed evidence is a measurement."""
@@ -85,8 +92,13 @@ class Record(TestCase):
         self.assertEqual(digits.verify_summary(self.committed), [])
         self.assertEqual((self.committed['host'], self.committed['outcome'], self.committed['values'],
                           self.committed['sample']), (digits.EXCEL, 'done', digits.TOTAL, digits.SAMPLE_DIGEST))
-        self.assertEqual(self.committed['sources'], {path: digest(ROOT / path) for path in PINNED},
-                         'A pinned source changed after the run: the record is stale until the run is repeated.')
+        now = {path: digest(ROOT / path) for path in PINNED}
+        self.assertEqual(sorted(self.committed['sources']), sorted(PINNED))
+        self.assertEqual({path: sha for path, sha in self.committed['sources'].items() if path not in digits.RESCORED},
+                         {path: sha for path, sha in now.items() if path not in digits.RESCORED},
+                         'A file the host ran changed after the run: the record is stale until the run is repeated.')
+        self.assertEqual(self.committed['scoring'], {path: now[path] for path in digits.RESCORED},
+                         'The scoring changed after the receipt was verified: verify and summarise the receipt again.')
         self.assertEqual(sorted(self.committed['shown']), ['tools/vba/harness/ParityCodec.bas', 'tools/xlsx_values.py'])
         self.assertTrue(self.committed['host_build'] and self.committed['locale'] and self.committed['commit'])
 
@@ -103,8 +115,9 @@ class Record(TestCase):
         self.assertEqual(sorted(PINNED),
                          sorted(path.relative_to(ROOT).as_posix()
                                 for path in (*digits.CORE_SOURCES, *mac.ExcelHost.sources)))
-        for evidence in (self.exact, self.fifteen):
+        for evidence in (self.exact, self.fifteen, self.flushed):
             text = record.render(evidence)
+            self.assertIn(f'verified at commit `{evidence["verified_at"]}`', text)
             self.assertEqual(counts_in(text), counts_of(evidence))
             self.assertEqual(len(counts_in(text)), 20)
             for name in ('M4-written', 'M4-scratch'):
@@ -141,11 +154,88 @@ class Record(TestCase):
             'M2': 'R-cells-exact', 'M3': 'R-cells-exact', 'M5': 'R-cells-move', 'M4': 'R-save-moves',
             'M4b': 'R-second-save-same', 'M10': 'R-parse-exact', 'M11': 'R-parse-exact', 'A10': 'R-a10-not-exact'})
         self.assertIn('M4-written `edge`: 12 of 29 moved (5 cent flips, 5 dollar flips), 2 refused', text)
-        for evidence in (self.exact, self.fifteen, *([self.committed] if self.measured() else [])):
+        text = record.render(self.flushed)
+        self.assertEqual(chosen(text), {
+            'M2': 'R-cells-exact', 'M3': 'R-cells-exact', 'M5': 'R-cells-exact-above-subnormal',
+            'M4': 'R-save-exact-above-subnormal', 'M4b': 'R-second-save-same', 'M10': 'R-parse-exact',
+            'M11': 'R-parse-exact', 'A10': 'R-a10-exact-above-subnormal-if-excel-saves-first'})
+        self.assertIn('M4-written: 1 negative zero and 496 subnormal numbers of 2,001 values; M4-scratch: 1 negative '
+                      'zero and 496 subnormal numbers of 2,001 values. No cent and no dollar flipped', text)
+        self.assertIn('- M4-scratch: 497 moved, listed in the evidence (the first 200; the receipt lists every one). '
+                      'By kind: 1 negative zero to zero, 496 subnormal numbers to zero, 0 other. They are exactly the '
+                      'negative zero and the subnormal numbers of the sample (497 values). The same values, moved to '
+                      'the same bits, as M4-written.', text)
+        # The decision: 1,300 of the 2,001 need 16 or 17 digits, 370 of them subnormal.
+        self.assertIn('counted 0 cent flips and 0 dollar flips, so shipped money cells keep full precision and are '
+                      'not rounded.', text)
+        self.assertIn('1,300 of the 2,001 sampled values need 16 or 17 digits. Excel kept 930 of them bit for bit',
+                      text)
+        text = record.render(self.fifteen)
+        self.assertIn('counted 896 cent flips and 888 dollar flips, so shipped money cells are rounded to cents', text)
+        self.assertIn('not every one of them stayed exact, so the K-6 rule', text)
+        for evidence in (self.exact, self.fifteen, self.flushed, *([self.committed] if self.measured() else [])):
             found = chosen(record.render(evidence))
             self.assertEqual(sorted(found), sorted(record.BRANCHES))
             for row, branch in found.items():
                 self.assertIn(branch, record.BRANCHES[row])
+
+    def test_the_record_states_the_line_end_gate_and_names_its_limit(self) -> None:
+        text = record.render(self.exact)
+        self.assertIn('Gated: `ReadLines` returned the eight lines of 3 of the 3 files whose lines end with LF or '
+                      'CRLF (`ends-lf.txt`, `ends-crlf.txt`, `ends-nofinal.txt`). The files that end a line with CR '
+                      'alone were read as their eight lines too.', text)
+        self.assertIn('Here `Line Input` did not end a piece at LF and ended one at a CR alone.', text)
+        limited = json.loads(json.dumps(self.exact))
+        for name, lines in (('cr', ['\r'.join(digits.LINES)]), ('mixed', ['line-1'])):
+            limited['channels']['M6']['files'][name].update(lines_exact=False, lines=lines)
+        limited['channels']['M6']['files']['cr']['pieces'] = [[56, '\r'.join(digits.LINES) + '\r']]
+        limited['channels']['M6']['files']['lf']['pieces'] = [[6, line] for line in digits.LINES]
+        text = record.render(limited)
+        self.assertIn('| `ends-cr.txt` | no | 1 | 8 |', text)
+        self.assertIn('CRLF (`ends-lf.txt`, `ends-crlf.txt`, `ends-nofinal.txt`). M6 limit, named and not gated: '
+                      '`ReadLines` did not return the eight lines of ends-cr.txt and ends-mixed.txt (2 of 2 files '
+                      'that end a line with CR alone). No writer of the harness ends a line with CR alone.', text)
+        self.assertIn('Here `Line Input` ended a piece at LF and did not end one at a CR alone.', text)
+        self.assertEqual(digits.verify_summary(limited, classes=SMALL,
+                                               budgets=digits.timed(StandIn.phase_names, StandIn.budgets)), [])
+
+    def test_the_measured_figures_are_the_ones_pinned_here(self) -> None:
+        if not self.measured():
+            self.skipTest('the record says "not measured": the driver has not been run in Excel for Mac')
+        channels = self.committed['channels']
+        self.assertEqual((self.committed['host_build'], self.committed['commit'][:8], self.committed['tiny_values']),
+                         ('16.118.26121439', '51981fa4', 497))
+        for name in ('M1', 'M7', 'M10', 'M11'):
+            self.assertEqual((record.total(channels[name], 'exact'), channels[name]['moved_total'],
+                              channels[name]['refused_total']), (136_001, 0, 0), name)
+        for name in record.CELLS:
+            channel = channels[name]
+            self.assertEqual({label: count['moved'] for label, count in channel['classes'].items() if count['moved']},
+                             {'edge': 4, 'sample': 493}, name)
+            self.assertEqual((record.total(channel, 'exact'), channel['moved_total'], channel['refused_total'],
+                              record.total(channel, 'cent_flips'), record.total(channel, 'dollar_flips'),
+                              channel['moved_kinds'], channel['moved_is_every_tiny'], channel['moved_like']),
+                             (135_504, 497, 0, 0, 0,
+                              {'negative zero to zero': 1, 'subnormal to zero': 496, 'other': 0}, True, 'M2'), name)
+        self.assertEqual(channels['M4b'], {'rewritten': True, 'written_changed': 0, 'scratch_changed': 0})
+        self.assertEqual((channels['M4-written']['digits'], channels['M4-written']['shortest']),
+                         (channels['M4-scratch']['digits'], channels['M4-scratch']['shortest']))
+        self.assertEqual((channels['M4-written']['digits']['16'], channels['M4-written']['digits']['17'],
+                          channels['M4-written']['shortest'], channels['M11']['differs_from_val']),
+                         (9_398, 94_883, 81_982, 0))
+        lines = channels['M6']
+        self.assertEqual(({name: (entry['lines_exact'], len(entry['pieces'])) for name, entry in
+                           lines['files'].items()}, lines['print_end'], lines['print_line_read']),
+                         ({'lf': (True, 8), 'cr': (False, 1), 'crlf': (True, 8), 'mixed': (False, 6),
+                           'nofinal': (True, 8)}, 'LF', True))
+        self.assertEqual(chosen(record.RECORD.read_text(encoding='utf-8')), {
+            'M2': 'R-cells-exact-above-subnormal', 'M3': 'R-cells-exact-above-subnormal',
+            'M5': 'R-cells-exact-above-subnormal', 'M4': 'R-save-exact-above-subnormal', 'M4b': 'R-second-save-same',
+            'M10': 'R-parse-exact', 'M11': 'R-parse-exact', 'A10': 'R-a10-exact-above-subnormal-if-excel-saves-first'})
+        text = record.RECORD.read_text(encoding='utf-8')
+        self.assertIn('79,719 of the 136,001 sampled values need 16 or 17 digits. Excel kept 79,349 of them bit for '
+                      'bit', text)
+        self.assertIn('counted 0 cent flips and 0 dollar flips, so shipped money cells keep full precision', text)
 
     def test_the_command_refuses_evidence_that_does_not_verify(self) -> None:
         with TemporaryDirectory() as scratch:
