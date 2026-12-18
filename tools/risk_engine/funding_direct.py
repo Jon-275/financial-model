@@ -422,7 +422,8 @@ class _Pass:
             if self.window_open and here.piece[0] < PAYING:
                 self.counters.between_dollars += 1
             self.window_open = False
-            if end < self.capacity and any(change.jump for change in here.changes):
+            # A jump at capacity counts too: the cent below it is a legal request inside the range.
+            if pos + here.distance <= self.capacity and any(change.jump for change in here.changes):
                 self.edges(end, here.piece, pos)
             self.pieces.append((pos, end, here.piece))
             found = self.first_paying(pos, end, here.piece)
