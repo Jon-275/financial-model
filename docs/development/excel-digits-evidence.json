@@ -105,9 +105,9 @@
   }
  ],
  "state": "measured",
- "verified_at": "db54ab19689354297e21a64e4e799abb505b8089",
+ "verified_at": "f6beb9eb88901a770e9ce384f26ad28d8a575dd9",
  "scoring": {
-  "tests/excel_digits.py": "106d10ff3dac840f159c92d749b56e608cd6d7a3e80116d2f216ef21ff195b88"
+  "tests/excel_digits.py": "1fe2e91576134f50d28352478aa713a2f9ebf41ab085e4381f196d91f74f1c48"
  },
  "tiny_values": 497,
  "channels": {

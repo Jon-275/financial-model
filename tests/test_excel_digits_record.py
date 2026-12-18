@@ -50,7 +50,7 @@ ROW = re.compile(r'^\| (M\d+(?:-\w+)?) \| `(\w+)` \| (\d+) \| (\d+) \| (\d+) \| 
                  re.MULTILINE)
 FIELDS = ('n', 'exact', 'moved', 'refused', 'cent_flips', 'dollar_flips', 'max_ulp')
 # The SHA-256 of the committed evidence with `verified_at` left out (it names the commit that verified it).
-EVIDENCE_SHA256 = 'PENDING'
+EVIDENCE_SHA256 = '6bdf554b71cddda24cab03a6940e0e1f3eafb65342cb2a49d2941370b06e610d'
 PINNED = ('tests/ExcelDigits.bas', 'tests/excel_digits.py', 'tests/excel_digits_mac.applescript',
           'tests/excel_digits_mac.py')
 

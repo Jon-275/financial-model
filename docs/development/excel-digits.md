@@ -45,7 +45,9 @@ binary value rounds half-even to another cent or another dollar.
 
 ## Result
 
-Measured in Excel for Mac 16.118.26121439 on macOS 26.7.3 (Darwin Kernel Version 25.6.0: Mon Oct 12 00:41:41 PDT 2026; root:xnu-12377.161.15.701.48~2/RELEASE_ARM64_T6050) (arm64), user locale `en_US`, at commit `51981fa4cb3a6099b35483314c1e8207f37787cc`. The figures hold for this build. The probe of the edge doubles: opened. Set precision as displayed: PrecisionAsDisplayed 0. Block writes Excel refused and that were then written cell by cell: 0. The receipt was verified at commit `db54ab19689354297e21a64e4e799abb505b8089`, where of the files the receipt pins only the scoring may differ from the run's (`tests/excel_digits.py` 106d10ff3dac): every figure here is recomputed by it from the files the run saved.
+Measured in Excel for Mac 16.118.26121439 on macOS 26.7.3 (Darwin Kernel Version 25.6.0: Mon Oct 12 00:41:41 PDT 2026; root:xnu-12377.161.15.701.48~2/RELEASE_ARM64_T6050) (arm64), user locale `en_US`, at commit `51981fa4cb3a6099b35483314c1e8207f37787cc`. The figures hold for this build. The probe of the edge doubles: opened. Set precision as displayed: PrecisionAsDisplayed 0. Block writes Excel refused and that were then written cell by cell: 0. The receipt was verified at commit `f6beb9eb88901a770e9ce384f26ad28d8a575dd9`, where of the files the receipt pins only the scoring may differ from the run's (`tests/excel_digits.py` 1fe2e9157613): every figure here is recomputed by it from the files the run saved.
+
+The receipt is kept at `private/v18-evidence/excel-digits-mac-20261217-222445/receipt.json` (in the main checkout; `private/` is not tracked), SHA-256 `8b52868ad670e26a213767eacad9724a1f19236d732f4ff7bd37f2666efa9bff`. It verifies at this commit.
 
 | Channel | Class | Values | Exact | Moved | Refused | Cent flips | Dollar flips | Largest move (ulp) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -201,6 +203,7 @@ M4-written: 81,982 of 136,001 cells hold the shortest exact text of their value.
 M4-scratch: 81,982 of 136,001 cells hold the shortest exact text of their value.
 M5-written: of 136,001 numeric cells, 136,001 came back as the double their saved text names.
 M5-scratch: of 136,001 numeric cells, 136,001 came back as the double their saved text names.
+Question 1: Excel wrote at most 17 significant digits, not always the shortest exact text, and read every saved text back as the double it names.
 M11: `CDbl` and `Val` gave different results for 0 values.
 
 ### Line ends
@@ -216,6 +219,8 @@ M11: `CDbl` and `Val` gave different results for 0 values.
 Gated: `ReadLines` returned the eight lines of 3 of the 3 files whose lines end with LF or CRLF (`ends-lf.txt`, `ends-crlf.txt`, `ends-nofinal.txt`). M6 limit, named and not gated: `ReadLines` did not return the eight lines of ends-cr.txt and ends-mixed.txt (2 of 2 files that end a line with CR alone). No writer of the harness ends a line with CR alone.
 
 Here `Line Input` ended a piece at LF and did not end one at a CR alone. The files the harness reads are written by Python with LF line ends (CRLF from a text-mode write on Windows), never with CR alone, and the modules of the product read no text file, so no route reads a file that ends a line with CR alone.
+
+The run failed the designed M6 gate (all five files) at its own commit, `51981fa4`: `ReadLines` did not return the eight lines of `ends-cr.txt` and `ends-mixed.txt` (2 of 5 files), and the run ended with exit 1. The gate was narrowed afterwards, at `db54ab19`, to the three files whose lines end with LF or CRLF and to `Print #`. The lead ruling of 2026-12-17 23:30 accepted the narrowing as a named limit, because no product module reads a text file and Python never writes a line ended by CR alone. The receipt verifies only under the narrowed gate.
 
 `Print #` ends a line with LF, and Python's ledger reader returned the line unchanged. The raw pieces differ for lf, cr, crlf, mixed, nofinal from the ones the design expected, which took `Line Input` to end a piece at CR only (R-lines): the harness relies on `ReadLines` only, so no figure changes; the comment in `ParityCodec.bas` and the decision record state that expectation and are to be corrected.
 
@@ -246,14 +251,16 @@ Here `Line Input` ended a piece at LF and did not end one at a CR alone. The fil
 
 ## What it means
 
-- **M2** (R-cells-exact-above-subnormal): every sampled numeric cell kept its bits in memory, except negative zero and the subnormal numbers (magnitude below 2.2250738585072014e-308), which Excel holds as 0. M2: 1 negative zero and 496 subnormal numbers of 136,001 values. Each subnormal number is a value other than zero that became zero (a zero crossing), and the negative zero lost its sign; none is a cent flip or a dollar flip. A reader may take a cell of any other value bit for bit.
-- **M3** (R-cells-exact-above-subnormal): every sampled numeric cell kept its bits opened from exact text, except negative zero and the subnormal numbers (magnitude below 2.2250738585072014e-308), which Excel holds as 0. M3: 1 negative zero and 496 subnormal numbers of 136,001 values. Each subnormal number is a value other than zero that became zero (a zero crossing), and the negative zero lost its sign; none is a cent flip or a dollar flip. A reader may take a cell of any other value bit for bit.
-- **M5** (R-cells-exact-above-subnormal): every sampled numeric cell kept its bits after a save and a reopening, except negative zero and the subnormal numbers (magnitude below 2.2250738585072014e-308), which Excel holds as 0. M5-written: 1 negative zero and 496 subnormal numbers of 136,001 values; M5-scratch: 1 negative zero and 496 subnormal numbers of 136,001 values. Each subnormal number is a value other than zero that became zero (a zero crossing), and the negative zero lost its sign; none is a cent flip or a dollar flip. A reader may take a cell of any other value bit for bit.
+- **M2** (R-cells-exact-above-subnormal): every sampled numeric cell kept its bits in memory, except negative zero and the subnormal numbers (magnitude below 2.2250738585072014e-308), which Excel holds as 0. M2: 1 negative zero and 496 subnormal numbers of 136,001 values. Each subnormal number is a value other than zero that became zero (a zero crossing), and the negative zero lost its sign; none is a cent flip or a dollar flip. A reader may take a cell of any other sampled value bit for bit.
+- **M3** (R-cells-exact-above-subnormal): every sampled numeric cell kept its bits opened from exact text, except negative zero and the subnormal numbers (magnitude below 2.2250738585072014e-308), which Excel holds as 0. M3: 1 negative zero and 496 subnormal numbers of 136,001 values. Each subnormal number is a value other than zero that became zero (a zero crossing), and the negative zero lost its sign; none is a cent flip or a dollar flip. A reader may take a cell of any other sampled value bit for bit.
+- **M5** (R-cells-exact-above-subnormal): every sampled numeric cell kept its bits after a save and a reopening, except negative zero and the subnormal numbers (magnitude below 2.2250738585072014e-308), which Excel holds as 0. M5-written: 1 negative zero and 496 subnormal numbers of 136,001 values; M5-scratch: 1 negative zero and 496 subnormal numbers of 136,001 values. Each subnormal number is a value other than zero that became zero (a zero crossing), and the negative zero lost its sign; none is a cent flip or a dollar flip. A reader may take a cell of any other sampled value bit for bit.
 - **M4** (R-save-exact-above-subnormal): Excel's save kept every sampled value except negative zero and the subnormal numbers, which it saved as 0. M4-written: 1 negative zero and 496 subnormal numbers of 136,001 values; M4-scratch: 1 negative zero and 496 subnormal numbers of 136,001 values. No cent and no dollar flipped, so shipped money cells keep full precision.
 - **M4b** (R-second-save-same): a second save changed no cell text.
 - **M10** (R-parse-exact): `Val` read every sampled text exactly. Port rule 16 stays: no transport parses decimal text.
 - **M11** (R-parse-exact): `CDbl` read every sampled text exactly. Port rule 16 stays: no transport parses decimal text.
 - **A10** (R-a10-exact-above-subnormal-if-excel-saves-first): values written as exact text stayed exact through opening, saving and reopening in Excel, except negative zero and the subnormal numbers, which became 0. M3: 1 negative zero and 496 subnormal numbers of 136,001 values; M4-written: 1 negative zero and 496 subnormal numbers of 136,001 values; M5-written: 1 negative zero and 496 subnormal numbers of 136,001 values. Shipped values are exact only if Excel is the first program to save the shipped file (a LibreOffice save cuts them to 15 digits first), and no shipped value may be a subnormal number or rest on the sign of a zero.
+
+Design amendment. The design gives a cell channel two outcomes: R-cells-exact, or R-cells-move when any class or named edge moved. This record adds a third, R-cells-exact-above-subnormal (with R-save-exact-above-subnormal and R-a10-exact-above-subnormal-if-excel-saves-first), for a run whose only moved values are negative zero and the subnormal numbers, each to 0, with no cent or dollar flip. Under the design's letter this run is R-cells-move. The lead ruling of 2026-12-17 23:30 takes the figures as they are: it drops R-cells-move and R-save15 for this run (shipped money cells are not rounded) and replaces R-sub with two rules that code enforces.
 
 ### The decision the figures support
 
@@ -261,9 +268,14 @@ Here `Line Input` ended a piece at LF and did not end one at a CR alone. The fil
 - **Where the moved values are.** No value of 6 of the 8 classes moved or was refused on any of these channels: `dollars`, `cents`, `engine17`, `grown`, `unit`, `tie` (134,000 values).
 - **Inputs of more than 15 digits (K-6).** 79,719 of the 136,001 sampled values need 16 or 17 digits. Excel kept 79,349 of them bit for bit on each of M2, M3, M4-written, M4-scratch, M5-written, M5-scratch; the other 370 are subnormal numbers. Excel for Mac itself therefore gives no reason to refuse such an input. The K-6 rule (an input that needs more than 15 digits is refused, naming the cell) stays for two reasons this run does not remove: a typed entry holds 15 digits, and a LibreOffice save cuts a cell to 15 digits (parity rule 8).
 
-Negative zero: a cell writer of either engine writes -0 as 0, as a named and counted normalisation; the transport keeps -0. Subnormal numbers and the largest double: see their rows under "Each edge"; the input cap does not bound a rate, a product of rates or a grown amount.
+### The two cell rules (lead ruling, 2026-12-17 23:30)
 
-Sources at the run: `tests/ExcelDigits.bas` 8b13af42b60b, `tests/excel_digits.py` 850c00f7dd2f, `tests/excel_digits_mac.py` 88c128dbcbb9, `tests/excel_digits_mac.applescript` 77438ac67e9b, `tools/xlsx_values.py` 8fe4a88dcc1f, `tools/vba/harness/ParityCodec.bas` 976fb0817c4e. The two `tools/` files are shown, not compared: later work may change them.
+- **R-sub, now the subnormal rule.** No shipped or compared value may be subnormal (0 < |x| < 2.2250738585072014e-308): `tools/cell_numbers.py` refuses one, naming its cell, in the Python writers (`xlsx_values.write_values`, the risk snapshot, `cache_model.py`), and `engine_parity.compare_values` fails a comparison of the two engines that holds one on either side (`tests/test_cell_numbers.py`).
+- **Negative zero.** The same Python writers write -0 as 0 and count and name each such cell in their output; the exact transport keeps -0. Not yet enforced in the VBA engine's writer (`EngineWriter_Commit`): there Excel itself writes -0 as 0 and a subnormal number as 0 (M2), uncounted. That is a rule still to be built with the VBA engine's writer, not a fact.
+
+Subnormal numbers and the largest double: see their rows under "Each edge"; the input cap does not bound a rate, a product of rates or a grown amount.
+
+Sources at the run: `tests/ExcelDigits.bas` 8b13af42b60b, `tests/excel_digits.py` 850c00f7dd2f, `tests/excel_digits_mac.py` 88c128dbcbb9, `tests/excel_digits_mac.applescript` 77438ac67e9b, `tools/xlsx_values.py` 8fe4a88dcc1f, `tools/vba/harness/ParityCodec.bas` 976fb0817c4e. `tools/xlsx_values.py` is shown, not compared: it wrote the workbook, whose cells `--verify` checks. `tools/vba/harness/ParityCodec.bas` is compared, through the workbook: `--verify` requires the module the run's workbook holds to be the one this commit writes, comments included.
 
 ## How to run it again
 
