@@ -167,6 +167,8 @@ class Comparison(TestCase):
         self.assertEqual((allowed.subnormal, allowed.exact, allowed.passes), (2, True, True))
         source = (ROOT / 'tests' / 'engine_parity.py').read_text(encoding='utf-8')
         self.assertEqual(re.findall(r'subnormal_allowed=True', source), ['subnormal_allowed=True'])
+        self.assertEqual(parity.SUBNORMAL_HOUSEHOLDS, ('constructed-signed-zero',))
+        self.assertIn('subnormal_allowed=name in SUBNORMAL_HOUSEHOLDS', source)
         self.assertIn("compare(folder / 'expected.txt', folder / 'actual.txt', STUB_FIELDS, subnormal_allowed=True)",
                       source)
 
@@ -178,6 +180,19 @@ class Comparison(TestCase):
         self.assertIn('x-one: 2 subnormal values (refused): trial 0 policy 0 year 2027 Stub!a expected '
                       '0x0.0000000000001p-1022; trial 0 policy 0 year 2027 Stub!a actual 0x0.0000000000001p-1022',
                       report.lines())
+
+
+    def test_only_the_constructed_edge_household_may_hold_subnormal_facts_and_they_are_named(self) -> None:
+        report = parity.FactsReport(2)
+        rows = {(0, 0, 2027, 1): TINY}
+        report.households['constructed-signed-zero'] = parity.compare_values(rows, dict(rows), self.FIELDS,
+                                                                            subnormal_allowed=True)
+        report.households['x-two'] = parity.compare_values({(0, 0, 2027, 1): 1.0}, {(0, 0, 2027, 1): 1.0},
+                                                           self.FIELDS)
+        self.assertTrue(report.passes)
+        self.assertIn('constructed-signed-zero: 2 subnormal values (allowed, the constructed edge household): '
+                      'trial 0 policy 0 year 2027 Stub!a expected 0x0.0000000000001p-1022; trial 0 policy 0 year '
+                      '2027 Stub!a actual 0x0.0000000000001p-1022', report.lines())
 
 
 if __name__ == '__main__':

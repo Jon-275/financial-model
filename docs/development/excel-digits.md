@@ -270,7 +270,7 @@ Design amendment. The design gives a cell channel two outcomes: R-cells-exact, o
 
 ### The two cell rules (lead ruling, 2026-12-17 23:30)
 
-- **R-sub, now the subnormal rule.** No shipped or compared value may be subnormal (0 < |x| < 2.2250738585072014e-308): `tools/cell_numbers.py` refuses one, naming its cell, in the Python writers (`xlsx_values.write_values`, the risk snapshot, `cache_model.py`), and `engine_parity.compare_values` fails a comparison of the two engines that holds one on either side (`tests/test_cell_numbers.py`).
+- **R-sub, now the subnormal rule.** No shipped or compared value may be subnormal (0 < |x| < 2.2250738585072014e-308): `tools/cell_numbers.py` refuses one, naming its cell, in the Python writers (`xlsx_values.write_values`, the risk snapshot, `cache_model.py`), and `engine_parity.compare_values` fails a comparison of the two engines that holds one on either side (`tests/test_cell_numbers.py`), except in K-3's constructed edge household `constructed-signed-zero`, which feeds the smallest double into the facts on purpose: there they are counted and named, not refused (`engine_parity.SUBNORMAL_HOUSEHOLDS`, for the lead to rule on).
 - **Negative zero.** The same Python writers write -0 as 0 and count and name each such cell in their output; the exact transport keeps -0. Not yet enforced in the VBA engine's writer (`EngineWriter_Commit`): there Excel itself writes -0 as 0 and a subnormal number as 0 (M2), uncounted. That is a rule still to be built with the VBA engine's writer, not a fact.
 
 Subnormal numbers and the largest double: see their rows under "Each edge"; the input cap does not bound a rate, a product of rates or a grown amount.

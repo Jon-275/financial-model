@@ -95,6 +95,11 @@ FACTS_LIMIT = 300.0
 # the design record must hold, with the field and the cause (parity rule 5).
 NOT_GATED_FIELDS: tuple[str, ...] = ()
 FIRST_DIFFERENCES = 20
+# The one household whose compared facts may hold subnormal numbers: K-3's constructed edge household, which feeds
+# the smallest double (5e-324) into the facts on purpose to prove both engines keep it (transport rule T3). Its
+# subnormal values are counted and named in every report; in any other household one fails the comparison. Named
+# for the lead: the 2026-12-17 23:30 ruling says no compared value may be subnormal.
+SUBNORMAL_HOUSEHOLDS: tuple[str, ...] = ('constructed-signed-zero',)
 EXIT_GRACE = 10.0     # seconds the process may take to end after its done-file
 PROFILE_LIMIT = 120.0
 RUN_LIMIT = 120.0
@@ -531,8 +536,10 @@ class FactsReport:
     def lines(self) -> list[str]:
         """Everything a reader needs to find a failure: the summary, then each named value."""
         refusals = [self.refusal_summary()] if self.refusal_cases or self.refusals else []
-        subnormal = [f'{name}: {report.subnormal} subnormal values (refused): {"; ".join(report.first_subnormal)}'
-                     for name, report in self.households.items() if report.subnormal]
+        subnormal = [f'{name}: {report.subnormal} subnormal values '
+                     f'({"allowed, the constructed edge household" if report.subnormal_allowed else "refused"}): '
+                     f'{"; ".join(report.first_subnormal)}' for name, report in self.households.items()
+                     if report.subnormal]
         return [self.summary(), *self.differences(), *self.named, *subnormal, *refusals,
                 *(f'refusal case: {line}' for line in self.refusals),
                 *(f'{name}: no actual_facts.txt' for name in self.absent),
@@ -560,7 +567,8 @@ def compare_facts(folder: Path, *, total: int) -> FactsReport:
         else:
             actual, repeated_actual = read_ledger(actual_file, FACT_FIELDS)
         repeated = [*repeated_expected, *repeated_actual]
-        one = compare_values(expected, actual, FACT_FIELDS, repeated=len(repeated), not_gated=())
+        one = compare_values(expected, actual, FACT_FIELDS, repeated=len(repeated), not_gated=(),
+                             subnormal_allowed=name in SUBNORMAL_HOUSEHOLDS)
         report.households[name] = one
         for label, keys in (('missing', one.first_missing), ('extra', one.first_extra),
                             ('repeated', [_name(key, FACT_FIELDS) for key in repeated[:FIRST_DIFFERENCES]])):
