@@ -300,6 +300,79 @@ def _first_changed_cent(quote: Callable[[int], Any], left: int, right: int, cuto
     return right
 
 
+def _crossings(quote: Callable[[int], Any], left: int, right: int, cutoffs: tuple[Any, ...]) -> dict[int, set[int]]:
+    """Return the first changed tick of each cutoff in [left, right], fenced again at every crossing found.
+
+    ``_first_changed_cent`` finds one crossing of a cutoff whose two ends differ, and none where
+    a measure crosses and comes back. A crossing of any cutoff splits the range, and each part
+    is searched again for every cutoff, until no part adds a crossing; so a cutoff crossed twice
+    with another cutoff's crossing between is seen twice (a Missouri owner's taxable income
+    falls back at each owner-share step). Two crossings of one cutoff with no other crossing
+    between are still seen once: a named limit. The result maps each crossing tick to the
+    indices of the cutoffs crossed there. Ticks are priced once.
+    """
+    priced: dict[int, Any] = {}
+
+    def cached(tick: int) -> Any:
+        """Price one tick once."""
+        if tick not in priced:
+            priced[tick] = quote(tick)
+        return priced[tick]
+
+    found: dict[int, set[int]] = {}
+    pending = [(left, right)]
+    while pending:
+        low, high = pending.pop()
+        new: set[int] = set()
+        for index, cutoff in enumerate(cutoffs):
+            crossing = _first_changed_cent(cached, low, high, cutoff)
+            if crossing is not None:
+                if crossing not in found:
+                    new.add(crossing)
+                found.setdefault(crossing, set()).add(index)
+        if new:
+            ends = sorted({low, *new, high + 1})
+            pending += [(start, stop - 1) for start, stop in zip(ends, ends[1:]) if stop - 1 > start]
+    return found
+
+
+def _margin_jumps(quote_draw: Callable[[float], Any], cutoff: Any, crossing: int, low: int, high: int,
+                  threshold: float = JUMP_THRESHOLD) -> bool:
+    """Say whether the margin jumps where ``cutoff`` changes between the cents ``crossing - 1`` and ``crossing``.
+
+    First the adjacent cents, as ``cent_jumps`` judges: the change across the pair is a jump
+    when it differs from the change on each neighbouring step inside [low, high] by more than
+    ``threshold``, in the same direction, and no jump when it differs from each by no more. Any
+    other pattern (a kink, two jumps on neighbouring steps, a pair at the end of the range) is
+    settled on the draw itself: the two cents are halved, by the cutoff's own side, down to two
+    neighbouring doubles, and the margin jumps when their margins differ by more than ``threshold``.
+    """
+    def margin(draw: float) -> float:
+        """Return the margin at one draw."""
+        return float(quote_draw(draw).margin)
+    here = margin(crossing / 100) - margin((crossing - 1) / 100)
+    sides = []
+    if crossing - 2 >= low:
+        sides.append(here - (margin((crossing - 1) / 100) - margin((crossing - 2) / 100)))
+    if crossing + 1 <= high:
+        sides.append(here - (margin((crossing + 1) / 100) - margin(crossing / 100)))
+    if sides and all(abs(side) > threshold for side in sides) and len({side > 0 for side in sides}) == 1:
+        return True
+    if sides and all(abs(side) <= threshold for side in sides):
+        return False
+    left, right = (crossing - 1) / 100, crossing / 100
+    side = cutoff.is_higher(quote_draw(left))
+    while math.nextafter(left, math.inf) < right:
+        middle = (left + right) / 2
+        if not left < middle < right:
+            break
+        if cutoff.is_higher(quote_draw(middle)) == side:
+            left = middle
+        else:
+            right = middle
+    return abs(margin(right) - margin(left)) > threshold
+
+
 def _no_better_legal(upper: float, best_margin: float, best_tick: int, low: int) -> bool:
     """Say whether dollars from ``low`` whose margin is at most ``upper`` hold none that pays or beats the best so far."""
     floor_ = min(best_margin, -ALLOWANCE)
@@ -309,19 +382,23 @@ def _no_better_legal(upper: float, best_margin: float, best_tick: int, low: int)
 def first_legal_request(quote_draw: Callable[[float], Any], mandatory: float, capacity: float,
                         structural: Iterable[float], cutoffs: Iterable[Any], *, exhaustion: Iterable[float] = (),
                         stepping: Iterable[Any] = (),
-                        tax_floor: Callable[[float, float], float] | None = None) -> tuple[float, float, bool]:
+                        tax_floor: Callable[[float, float], float] | None = None,
+                        threshold: float = JUMP_THRESHOLD) -> tuple[float, float, bool]:
     """Return (draw, lower, pays): the first paying member of ``L``, or the earliest member with the largest margin.
 
     This is the whole-dollar enumerator of stage S4b, built with this folder's code only. ``L``
     is ``mandatory`` at its exact amount, whole dollars of the total draw in ``(mandatory,
     capacity]``, the exhaustion points, and both adjacent whole cents of every crossing of a
-    ``stepping`` cutoff (a jump whose rule value steps), each found as the cent oracle finds
-    it: the first cent on the other side of the cutoff within a structural region. The whole
-    dollars are searched as the cent oracle searches cents (``cent_oracle``'s bound: an
-    interval is discarded only when an upper bound on its margin shows that no dollar in it
-    pays or beats the best so far), in regions fenced at the structural draws and at every
-    cutoff's first changed dollar; every other member is priced one by one. ``lower`` is the
-    member of ``L`` below the answer when it pays, else ``mandatory``.
+    ``stepping`` cutoff (a jump whose rule value steps) where the margin itself jumps between
+    the two cents by more than ``threshold`` (``_margin_jumps``, judged from the quote: a rule
+    step that leaves the margin continuous gives no cents). Each crossing is found as the cent oracle finds it, the first
+    cent on the other side of the cutoff, within a structural region fenced again at every
+    crossing of any cutoff (``_crossings``). The whole dollars are searched as the cent oracle
+    searches cents (``cent_oracle``'s bound: an interval is discarded only when an upper bound
+    on its margin shows that no dollar in it pays or beats the best so far), in regions fenced
+    at the structural draws and at every crossing of every cutoff found the same way; every
+    other member is priced one by one. ``lower`` is the member of ``L`` below the answer when
+    it pays, else ``mandatory``.
     """
     nodes, fences, steps = tuple(structural), tuple(cutoffs), tuple(stepping)
     last_cent = _last_cent(capacity)
@@ -333,10 +410,13 @@ def first_legal_request(quote_draw: Callable[[float], Any], mandatory: float, ca
     cent_starts = sorted({0, last_cent + 1, *(_last_cent(draw) + 1 for draw in nodes
                                                if draw >= 0 and _last_cent(draw) < last_cent)})
     edges: set[float] = set()
+    every = fences + tuple(step for step in steps if all(step is not cutoff for cutoff in fences))
+    stepping = {index for index, cutoff in enumerate(every) if any(cutoff is step for step in steps)}
+    first_cent = math.ceil(Fraction(mandatory) * 100)
     for left, after in zip(cent_starts, cent_starts[1:]):
-        for cutoff in steps:
-            crossing = _first_changed_cent(by_cent, left, after - 1, cutoff)
-            if crossing is not None:
+        for crossing, crossed in _crossings(by_cent, left, after - 1, every).items():
+            if any(_margin_jumps(quote_draw, every[index], crossing, first_cent, last_cent, threshold)
+                   for index in sorted(crossed & stepping)):
                 edges.update(cent / 100 for cent in (crossing - 1, crossing))
     listed = sorted({mandatory, capacity, *(point for point in exhaustion if mandatory <= point <= capacity),
                      *(edge for edge in edges if mandatory < edge <= capacity)})
@@ -353,11 +433,7 @@ def first_legal_request(quote_draw: Callable[[float], Any], mandatory: float, ca
         starts = sorted({first, last + 1, *(math.floor(draw) + 1 for draw in nodes if first <= math.floor(draw) + 1 <= last)})
         regions: list[tuple[int, int]] = []
         for left, after in zip(starts, starts[1:]):
-            right, cuts = after - 1, {left, after}
-            for cutoff in fences:
-                crossing = _first_changed_cent(by_dollar, left, right, cutoff)
-                if crossing is not None:
-                    cuts.add(crossing)
+            cuts = {left, after, *_crossings(by_dollar, left, after - 1, fences)}
             ordered = sorted(cuts)
             regions += [(low, end - 1) for low, end in zip(ordered, ordered[1:])]
         for left, right in regions:

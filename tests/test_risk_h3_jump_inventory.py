@@ -54,13 +54,18 @@ from test_risk_state_schedules import california_variants
 SEED = 20261216
 WINDOWS, WIDTH = 2, 300
 # Pinned: declared jumps with no step in the margin, by rule (J4).
-# The probe counts 1,820: these 1,811 and the 9 owner-share ends of UNDEFINED, which it counts as share jumps with no step.
+# The probe counts 1,820: 1,811 of these and the 9 owner-share ends of UNDEFINED, which it counts as share jumps with no
+# step; the probe stops before capacity, so it does not count the one at capacity below.
 # Counted moves, all in mo-joint: Missouri owner-share ends with no step were 1,593 at stage S2 (mo-joint 560, with
 # 8 undefined), 1,594 on stage S3's opening states (one state form moves the piece ends by a few units in the last
 # place: mo-joint 2054 and 2055 leave UNDEFINED and 2056 joins it; mo-joint 561, with 7 undefined) and are 1,592 on
 # stage S4's (the walk's whole-dollar draws; mo-joint 559, with 9 undefined). The 1,820 the probe prints never changes.
-NO_STEP = {'MissouriFederalDeductionTier': 191, 'MissouriOwnerShare': 1592, 'OregonCapTier': 14, 'MarketplaceBands': 14}
-# Pinned: the same 1,811 named by rule and household; NO_STEP_DIGEST is the SHA-256 of their sorted list, one line
+# Counted move (fix/cp2-walk-w1-w2): ``jump_inventory.walk`` declares a jump at capacity, as the walk lists its cents
+# (PR 476). One is reached: audit-control-smaller 2027 meets the Oregon exemption cutoff at its $750 capacity, owned
+# by the left side, so the margin takes no step inside the range: OregonExemptionCutoff 0 -> 1, 1,811 -> 1,812.
+NO_STEP = {'MissouriFederalDeductionTier': 191, 'MissouriOwnerShare': 1592, 'OregonCapTier': 14, 'MarketplaceBands': 14,
+           'OregonExemptionCutoff': 1}
+# Pinned: the same 1,812 named by rule and household; NO_STEP_DIGEST is the SHA-256 of their sorted list, one line
 # (household, year, pass, rule, piece end) each, as ``no_step_named`` builds it.
 NO_STEP_BY_HOUSEHOLD = {
     'MarketplaceBands': {'c-small-premium': 2, 'x-mo-joint-o2-conv-aca': 12},
@@ -68,8 +73,13 @@ NO_STEP_BY_HOUSEHOLD = {
                                      'x-mo-joint-survivor-sales': 34},
     'MissouriOwnerShare': {'mo-joint': 559, 'x-mo-joint-o2-conv-aca': 725, 'x-mo-joint-survivor-sales': 308},
     'OregonCapTier': {'x-or-joint-o2-conv': 3, 'x-or-single-loss-late-open': 11},
+    'OregonExemptionCutoff': {'audit-control-smaller': 1},
 }
-NO_STEP_DIGEST = '443220bbc8613e2a68b21c8a620308b84be174151b7559a19cd897309c72a2ee'
+# Counted move: the list adds one line, 'audit-control-smaller 2027 convert=False OregonExemptionCutoff
+# 0x1.7700000000000p+9'; without it the list hashes to the old digest 443220bbc861... by test.
+NO_STEP_DIGEST = 'f5ab1da191265c5aeadb1962c407447c388ee887f82d13ad1f550dd9d15a9415'
+NO_STEP_DIGEST_BEFORE = '443220bbc8613e2a68b21c8a620308b84be174151b7559a19cd897309c72a2ee'
+NO_STEP_ADDED = (('audit-control-smaller 2027 convert=False', 'OregonExemptionCutoff', '0x1.7700000000000p+9'),)
 # Pinned: owner-share jumps declared where the return's AGI is within a dollar of zero, so the share is undefined.
 # Counted moves: 8 on the H3-1 branch's opening states, 7 on stage S3's, 9 on stage S4's (mo-joint ends).
 UNDEFINED = 9
@@ -448,6 +458,8 @@ class TwoWayTests(TestCase):
         self.assertEqual(found.unexplained, [], found.unexplained[:5])
         self.assertEqual(dict(found.flat), NO_STEP)
         self.assertEqual(no_step_named(found), (NO_STEP_BY_HOUSEHOLD, NO_STEP_DIGEST))
+        before = replace(found, flat_at=[row for row in found.flat_at if row not in NO_STEP_ADDED])
+        self.assertEqual(no_step_named(before)[1], NO_STEP_DIGEST_BEFORE, 'old list + the named added line = new list')
         self.assertEqual(len(found.undefined), UNDEFINED, found.undefined)
         self.assertEqual(len(found.unread), found.counted['piece ends where a listed rule was not read'])
         self.assertEqual(found.counted[LEVEL], 0)

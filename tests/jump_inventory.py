@@ -29,7 +29,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import cache
-from math import ceil
+from math import ceil, ulp
 from typing import Any
 from unittest.mock import patch
 
@@ -39,7 +39,7 @@ import python_baseline
 import python_baseline_model
 import schedule_cases
 from reference import cent_oracle
-from reference.legal_requests import exhaustion_points, first_legal_request
+from reference.legal_requests import JUMP_THRESHOLD, exhaustion_points, first_legal_request
 from risk_engine import annual, quote_local, schedule
 from risk_engine import oregon_shared_quote as oregon
 from funding_s3 import _FundingSearch, tax_floor
@@ -372,13 +372,21 @@ def oracle_answer(year_tax: YearTax, income: TaxInputs, cash: FundingInputs, *, 
                               exhaustion_endpoints=endpoints(cash, access), tax_floor_for=floor_for, cutoffs_for=fenced)
 
 
+def jump_threshold(facts: QuoteFacts) -> float:
+    """Return the enumerator's jump threshold: a millionth, or 64 last places of the year's scale when larger."""
+    cash = facts.cash
+    scale = max(facts.allocation.capacity, abs(float(cash.cash_income)), abs(float(cash.required_spending)))
+    return max(JUMP_THRESHOLD, 64 * ulp(scale))
+
+
 def legal_answer(year_tax: YearTax, income: TaxInputs, cash: FundingInputs, *, exact: bool = False,
                  access: tuple[float, ...] = ()) -> cent_oracle.Answer:
     """Answer one year's funding question with the whole-dollar enumerator of stage S4b.
 
     The legal set is the round-3 rulings': the forced distribution, whole dollars of the total
-    draw, both adjacent cents of each crossing of an inventory jump whose rule value steps,
-    and the exhaustion points of ``endpoints(cash, access)``. The regions, the tax floor and
+    draw, both adjacent cents of each crossing of an inventory jump whose rule value steps and
+    where the margin itself jumps (by more than ``jump_threshold``), and the exhaustion points
+    of ``endpoints(cash, access)``. The regions, the tax floor and
     the pass rule are the cent oracle's (``oracle_answer``); only the grid differs. An answer
     at the forced distribution is given as the draw 0, the form the engine posts it in.
     """
@@ -401,7 +409,7 @@ def legal_answer(year_tax: YearTax, income: TaxInputs, cash: FundingInputs, *, e
             return mandatory, mandatory, True
         return first_legal_request(lambda draw: _Priced(draw, quote_cash(facts, draw, convert)), mandatory,
                                    search.capacity, structural, cutoffs, exhaustion=endpoints(cash, access),
-                                   stepping=stepping, tax_floor=floor)
+                                   stepping=stepping, tax_floor=floor, threshold=jump_threshold(facts))
 
     convert = facts.conversion
     draw, lower, funded = solve(convert)
@@ -430,7 +438,12 @@ class Piece:
 
 
 def walk(facts: QuoteFacts, convert: bool, measures: Measures, tol: float) -> tuple[Piece, ...]:
-    """Walk one pass from the forced distribution to capacity, piece by piece, as ``test_risk_schedule_probe`` does."""
+    """Walk one pass from the forced distribution to capacity, piece by piece, as ``test_risk_schedule_probe`` does.
+
+    A jump the schedules declare at capacity itself is declared on the last piece, as the walk
+    lists its cents (PR 476); it steps when the plain margin at capacity is off the piece's
+    prediction there.
+    """
     capacity = facts.allocation.capacity
     pos = facts.allocation.mandatory
     pieces: list[Piece] = []
@@ -439,10 +452,19 @@ def walk(facts: QuoteFacts, convert: bool, measures: Measures, tol: float) -> tu
         while pos < capacity:
             end = min(pos + local.distance, capacity)
             behind, last = measures.at(facts, end, convert, -1)
-            declared = tuple(sorted({change.rule for change in local.changes if change.jump})) if end < capacity else ()
+            # A declared jump at capacity counts too, as in the walk (``funding_direct``): its rule changes inside the range.
+            reached = pos + local.distance <= capacity
+            declared = tuple(sorted({change.rule for change in local.changes if change.jump})) if reached else ()
             stepped, step = False, 0.0
             if end >= capacity:
-                pieces.append(Piece(pos, end, here, last, (), False, 0.0))
+                if declared:
+                    # Nothing lies past capacity: the plain margin there is the value after the knot when the
+                    # right side owns it, and a left-owned knot at capacity takes no step inside the range.
+                    value, slope, curve = local.piece
+                    t = end - pos
+                    step = float(quote_cash(facts, end, convert).margin) - (value + slope * t + curve * t * t)
+                    stepped = abs(step) > schedule.JUMP + tol
+                pieces.append(Piece(pos, end, here, last, declared, stepped, step))
                 break
             following, after = measures.at(facts, end, convert)
             if end + schedule.T0 <= capacity:

@@ -51,14 +51,19 @@ PLANT_SEEDS = 250
 REPORT: list[str] = []
 # The seeds of each named class in the first 10,000 seeds of generator v4. A class may only shrink: a
 # seed outside its set (or past 10,000) is red, so a walk regression cannot hide in a named class.
+# Fixed by fix/cp2-walk-w1-w2, so emptied: W1 (1 seed: 3927), W2 (28 seeds: 64, 320, 501, 1671, 2031, 2210,
+# 2661, 2840, 3110, 3470, 3561, 3921, 4731, 5180, 5450, 5451, 5540, 5810, 5914, 7341, 8420, 8515, 8705,
+# 8961, 9320, 9681, 9860, 9950), E1 (3 seeds: 6711, 7790, 7791) and E2 (1 seed: 8425; fixed with W2,
+# since the enumerator now lists cents only where the margin jumps). W3 is open.
 PINNED = {
-    'W1': frozenset({3927}),
-    'W2': frozenset({64, 320, 501, 1671, 2031, 2210, 2661, 2840, 3110, 3470, 3561, 3921, 4731, 5180, 5450, 5451,
-                     5540, 5810, 5914, 7341, 8420, 8515, 8705, 8961, 9320, 9681, 9860, 9950}),
+    'W1': frozenset(),
+    'W2': frozenset(),
     'W3': frozenset({6916}),
-    'E1': frozenset({6711, 7790, 7791}),
-    'E2': frozenset({8425}),
+    'E1': frozenset(),
+    'E2': frozenset(),
 }
+# Classes fixed since their kept seed was written: the kept seed must now show no class at all.
+FIXED = frozenset({'W1', 'W2', 'E1', 'E2'})
 
 
 def tearDownModule() -> None:
@@ -116,6 +121,8 @@ class KeptSeedTests(TestCase):
                 kind = str(entry['class']).split(' ')[0].rstrip(':')
                 if kind == 'allowance':
                     self.assertTrue(checked.allowance, 'the seed no longer pays inside the allowance only')
+                elif kind in FIXED:
+                    self.assertEqual(classes(checked), set(), f'{kind} is fixed; its kept seed must be clean')
                 else:
                     self.assertIn(kind, {name[:2] for name in classes(checked)}, 'the seed no longer shows its class')
                 REPORT.append(f'kept seed {entry["name"]} ({entry["class"].split(' ')[0].rstrip(':')}): now in '
@@ -135,21 +142,26 @@ class KnownClassTests(TestCase):
     """Each named class, held by the seed that first showed it. Expected failures until the class is fixed.
 
     W1, W2 and W3 are defects of the walk (``tools/risk_engine/funding_direct.py`` and its local
-    quote, another writer's files): reported here, not fixed. E1 and E2 are defects of the H3-1
-    test-side enumerator. W2 is a class only in its own shape (``seeded_cases.check``).
+    quote). E1 and E2 are defects of the H3-1 test-side enumerator. W2 is a class only in its own
+    shape (``seeded_cases.check``). W1, W2, E1 and E2 are fixed (fix/cp2-walk-w1-w2); W3 is open.
     """
 
-    @expectedFailure
     def test_w1_a_fundable_year_is_not_sent_to_review(self) -> None:
-        """W1: the root on a Roth layer end (tx-joint 2081, seed v1-463) rounds just below paying; the walk reviews."""
-        checked = seeded.check(kept_case('v1-463'))
-        self.assertNotIn(seeded.W1, classes(checked))
+        """W1: the root on a Roth layer end (tx-joint 2081, seed v1-463) rounds just below paying; was review.
 
-    @expectedFailure
+        The walk now funds $9,135,230 (I12), as the enumerator does; v3-61 (mo-joint 2086, the root
+        on the whole dollar $8,008,722) funds $8,008,723.
+        """
+        for name, funded in (('v1-463', 9_135_230.0), ('v3-61', 8_008_723.0)):
+            with self.subTest(seed=name):
+                checked = seeded.check(kept_case(name))
+                self.assertEqual((classes(checked), checked.problems, checked.outcome, checked.draw),
+                                 (set(), [], 'funded', funded))
+
     def test_w2_no_edge_cent_where_the_margin_does_not_jump(self) -> None:
-        """W2: the walk posts $77,624.83 at an Oregon cap tier the margin does not take; the legal set gives $77,625."""
+        """W2: the walk posted $77,624.83 at an Oregon cap tier the margin does not take; now $77,625 (I11)."""
         checked = seeded.check(kept_case('v2-54'))
-        self.assertNotIn(seeded.W2, classes(checked))
+        self.assertEqual((classes(checked), checked.problems, checked.draw), (set(), [], 77_625.0))
 
     @expectedFailure
     def test_w3_the_edge_cents_of_a_jump_on_a_whole_cent(self) -> None:
@@ -157,28 +169,35 @@ class KnownClassTests(TestCase):
         checked = seeded.check(kept_case('v4-6916'))
         self.assertNotIn(seeded.W3, classes(checked))
 
-    @expectedFailure
     def test_e1_the_enumerator_sees_every_stepping_crossing(self) -> None:
-        """E1: the enumerator misses a Missouri owner-share crossing the quote shows at $356,331.58/.59."""
-        checked = seeded.check(kept_case('v1-821'))
-        self.assertNotIn(seeded.E1, classes(checked))
+        """E1: the enumerator missed the second crossing of Missouri's spouse chart floor at $356,331.58/.59.
 
-    @expectedFailure
+        The spouse's taxable income falls back at each owner-share step, so it crosses the floor
+        $9,737 more than once in one fence; the enumerator now fences again at every crossing.
+        """
+        checked = seeded.check(kept_case('v1-821'))
+        self.assertEqual((classes(checked), checked.problems, checked.draw), (set(), [], 356_331.59))
+
     def test_e2_the_enumerator_posts_no_edge_where_the_margin_does_not_jump(self) -> None:
-        """E2: the enumerator posts $234.61 at a Missouri owner-share edge the margin does not take; the walk $234.62."""
+        """E2: the enumerator posted $234.61 at a Missouri owner-share edge the margin does not take; now $234.62."""
         checked = seeded.check(kept_case('v4-8425'))
-        self.assertNotIn(seeded.E2, classes(checked))
+        self.assertEqual((classes(checked), checked.problems, checked.draw), (set(), [], 234.62))
 
     def test_w2_does_not_absorb_another_defect(self) -> None:
-        """Planted on v2-54: the walk posts Unfunded at the failing edge $77,624.82. Not W2: every text is a problem."""
+        """Planted on v2-54: the walk lists the flat edge cents and posts Unfunded at $77,624.82. Not W2: all problems.
+
+        Since W2 is fixed the walk lists no cents there, so the plant lists them itself (W2 as it
+        was) and adds a second defect: a wrong Unfunded verdict on the failing cent.
+        """
         case = kept_case('v2-54')
 
         def unfunded_edge(*arguments: object, **options: object) -> object:
-            """Solve, then post the failing edge cent as the best failed request."""
+            """Solve, list the two flat edge cents, then post the failing one as the best failed request."""
             from dataclasses import replace
             result, passes = seeded.solve_funding_counted(*arguments, **options)  # type: ignore[arg-type]
+            points = tuple(sorted({*passes[-1].points, 77_624.82, 77_624.83}))
             return (replace(result, requested_draw=77_624.82, status='Unfunded'),
-                    passes[:-1] + (replace(passes[-1], draw=77_624.82, funded=False),))
+                    passes[:-1] + (replace(passes[-1], draw=77_624.82, funded=False, points=points),))
         checked = seeded.check(case, solve=unfunded_edge)
         self.assertNotIn(seeded.W2, classes(checked))
         shape = [text for text in checked.problems if text.startswith("not W2's shape")]
@@ -244,7 +263,7 @@ class PlantedSeedTests(TestCase):
     """Each planted walk defect turns the seeded checks red within the first seeds."""
 
     def test_each_plant_is_caught(self) -> None:
-        """No -1e-9 rule, rounded exhaustion points, one dollar late, dropped jumps, every knot a jump, and more.
+        """No -1e-9 rule, rounded exhaustion points, one dollar late, dropped jumps, flat jumps given cents, and more.
 
         A case is red when it has a problem or falls in a named class not pinned to its seed
         (``red``). Not planted here: floor for ceiling, which on a real year never leaves a
@@ -254,13 +273,24 @@ class PlantedSeedTests(TestCase):
         (``StratumTests``). ``test_risk_funding_direct`` plants all three on synthetic margins.
         Its 'no Roth layers' patches ``funding_direct.walk``, which the engine's
         ``solve_funding`` does not call by that name; the engine form here patches ``funding.walk``.
+        'Every knot a jump in the engine' is no longer a defect since W2 was fixed (a declared jump
+        lists cents only where the margin jumps), so its place is taken by 'a flat jump given
+        cents', which reverts that fix. A rising root read as a closed window (W1) met 1 case in
+        10,000 seeds and none in these, so ``test_risk_funding_direct`` plants it on a synthetic margin.
+        The kept seeds of the fixed classes run too, as seed -1 (pinned to no class), after each is
+        shown clean unplanted: since W2 no seeded case in these seeds posts a cent beside a real jump,
+        and v1-821 ($356,331.59) and v4-8425 ($234.62) do, so a dropped jump is seen on them.
         """
         from test_risk_funding_direct import planted
         plants = ('no -1e-9 rule', 'an exhaustion point rounded to the dollar', 'one dollar late',
-                  'a dropped jump in the engine', 'every knot a jump in the engine', 'one quadratic root',
+                  'a dropped jump in the engine', 'a flat jump given cents', 'one quadratic root',
                   'no Roth layers in the engine')
         cases = [(seed, case) for seed, case in ((seed, seeded.generate(seed)) for seed in range(PLANT_SEEDS))
                  if case is not None]
+        fixed = [(-1, kept_case(str(entry['name']))) for entry in kept()
+                 if str(entry['class']).split(' ')[0].rstrip(':') in FIXED]
+        self.assertEqual([red(-1, seeded.check(case)) for _, case in fixed], [[]] * len(fixed))
+        cases += fixed
         caught = {}
         for name in plants:
             with self.subTest(plant=name), self.plant(name, planted):
@@ -279,13 +309,13 @@ class PlantedSeedTests(TestCase):
             original_walk = funding.walk
             return mock.patch.object(funding, 'walk', lambda facts, convert, access=(), **options:
                                      original_walk(facts, convert, (), **options))
-        if name not in ('a dropped jump in the engine', 'every knot a jump in the engine'):
+        if name != 'a dropped jump in the engine':
             return planted(name)  # type: ignore[operator]
         original = funding_direct.local_quote
-        jump = name == 'every knot a jump in the engine'
+        jump = False
 
         def rewritten(*arguments: object, **options: object) -> object:
-            """Report every knot of the engine's local quote as a kink, or every one as a jump."""
+            """Report every knot of the engine's local quote as a kink."""
             found = original(*arguments, **options)  # type: ignore[arg-type]
             return replace(found, changes=tuple(replace(change, jump=jump) for change in found.changes))
         return mock.patch.object(funding_direct, 'local_quote', rewritten)

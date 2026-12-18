@@ -4,8 +4,9 @@
 between knots, each knot owned by the piece on one side and declared a jump or a kink.
 ``patched(margin)`` puts it in place of the plain and local quotes the walk reads, so the walk
 runs on it as on a year; ``reference(margin)`` answers the same year with the test-side legal
-set (``reference/legal_requests``): every legal request priced in order, no walk. All amounts
-are fictional.
+set (``reference/legal_requests``): every legal request priced in order, no walk. A knot
+declared a jump whose two pieces meet lists no cents there (a rule step that leaves the margin
+continuous). All amounts are fictional.
 """
 
 from __future__ import annotations
@@ -136,8 +137,11 @@ def reference(margin: Margin) -> tuple[float, bool]:
     points = list(exhaustion_points(taxable=cash.taxable_available, traditional=cash.traditional_available,
                                     roth=cash.roth_available, mandatory=cash.mandatory, headroom=cash.headroom,
                                     order=cash.order, access=margin.access))
-    edges = [Edge(knot, owner, 'Synthetic') for knot, owner, jump in zip(margin.knots, margin.owners, margin.jumps)
-             if jump and allocation.mandatory < knot < allocation.capacity]
+    # Only a real jump gives cents: the pieces either side differ at the knot by more than a millionth.
+    edges = [Edge(knot, owner, 'Synthetic') for number, (knot, owner, jump)
+             in enumerate(zip(margin.knots, margin.owners, margin.jumps))
+             if jump and allocation.mandatory < knot < allocation.capacity
+             and abs(margin.value(knot, number + 1) - margin.value(knot, number)) > 1e-6]
     legal = legal_set(mandatory=allocation.mandatory, capacity=allocation.capacity, exhaustion=points, jumps=edges)
     draw, _, pays = first_legal(margin.value, legal)
     return draw, pays

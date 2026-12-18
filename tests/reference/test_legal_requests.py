@@ -15,17 +15,22 @@ L5. A paying window that holds no legal request is not funded by the legal set, 
     cent sweep sees it ("between two dollars").
 L6. A margin of -5e-10 pays and -2e-9 does not; of equal failing margins the earliest is the
     best; the sweep prices fractional exhaustion points; a kink between cents is no jump.
+L7. The whole-dollar enumerator (``first_legal_request``) lists the cents beside every crossing
+    of a stepping cutoff, also a second crossing of one cutoff that another cutoff's crossing
+    splits off (a measure that falls back at a step, as a Missouri owner's taxable income does
+    at an owner-share step), and only where the margin itself jumps between the two cents.
 Each check is shown to fail on a planted defect.
 """
 from __future__ import annotations
 
 import math
 import unittest
-from dataclasses import replace
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 
 from legal_requests import (
-    Edge, LegalSet, Point, cent_jumps, cent_sweep, draw_owner, edge_cents, exhaustion_points, first_legal, first_paying,
-    is_legal, legal_set, pays,
+    Edge, LegalSet, Point, cent_jumps, cent_sweep, draw_owner, edge_cents, exhaustion_points, first_legal,
+    first_legal_request, first_paying, is_legal, legal_set, pays,
 )
 
 
@@ -227,6 +232,95 @@ class PayingRuleTests(unittest.TestCase):
             return min(draw - 10.005, -2 * (draw - 10.005))
         self.assertEqual(cent_jumps(kinked, 990, 1010), [])
         self.assertEqual([pair[:2] for pair in cent_jumps(jumped(10.005), 990, 1010)], [(1000, 1001)])
+
+
+@dataclass(frozen=True)
+class _Priced:
+    """One priced draw of a fictional year, with the fields the enumerator reads."""
+
+    draw: float
+    pre_tax_margin: float
+    tax: float
+    premium_credit: float = 0.0
+    marketplace_magi: float = 0.0
+
+    @property
+    def margin(self) -> float:
+        """Return the margin: cash before tax, less tax, plus the credit."""
+        return self.pre_tax_margin - self.tax + self.premium_credit
+
+
+@dataclass(frozen=True)
+class _Cutoff:
+    """A fictional cutoff on a measure of the priced draw."""
+
+    knot: float
+    inclusive: bool
+    read: Callable[[_Priced], float]
+    magi_hint: float | None = None
+
+    def is_higher(self, priced: _Priced) -> bool:
+        """Classify a priced draw by the rule's own comparison."""
+        value = self.read(priced)
+        return value >= self.knot if self.inclusive else value > self.knot
+
+
+def owner_share(x: float) -> float:
+    """A measure that rises a dollar per dollar and falls back $30 at a step at $60, as an owner's taxable income does."""
+    return x - 30.0 if x >= 60.0 else x
+
+
+class EnumeratorTests(unittest.TestCase):
+    """L7: every crossing of a stepping cutoff, and only a real jump of the margin, gives edge cents."""
+
+    @staticmethod
+    def solve(quote: Callable[[float], _Priced], cutoffs: tuple[_Cutoff, ...]) -> tuple[float, float, bool]:
+        """Run the enumerator on $0 to $100 with every cutoff stepping."""
+        return first_legal_request(quote, 0.0, 100.0, (), cutoffs, stepping=cutoffs)
+
+    def test_a_second_crossing_split_off_by_another_cutoff_is_seen(self) -> None:
+        """The chart floor 39.505 is crossed at $39.51 and again at $69.51, after the share step at $60 drops the measure.
+
+        Tax is $5 above the floor; cash before tax is the draw less $69.495. $69.50 pays by half a
+        cent and $69.51 fails: the enumerator funds $69.50, not the next paying dollar $75. Alone,
+        the floor's two crossings lie in one fence and only the first is found: a named limit.
+        """
+        def quote(x: float) -> _Priced:
+            """Price the fictional year."""
+            return _Priced(x, x - 69.495, 5.0 if owner_share(x) > 39.505 else 0.0)
+        share = _Cutoff(60.0, True, lambda priced: priced.draw)
+        floor = _Cutoff(39.505, False, lambda priced: owner_share(priced.draw))
+        self.assertEqual(self.solve(quote, (share, floor))[::2], (69.5, True))
+        self.assertEqual(self.solve(quote, (floor,))[::2], (75.0, True), 'alone, the floor is crossed once in the fence')
+
+    def test_a_crossing_where_the_margin_does_not_jump_lists_no_cents(self) -> None:
+        """A rule steps at $10.004 but the margin does not: $10.01 pays and is no request; the enumerator funds $11."""
+        def quote(x: float) -> _Priced:
+            """Price a margin with no jump at the rule's step."""
+            return _Priced(x, x - 10.005, 0.0)
+        step = _Cutoff(10.004, True, lambda priced: priced.draw)
+        self.assertEqual(self.solve(quote, (step,))[::2], (11.0, True))
+
+    def test_a_crossing_where_the_margin_jumps_lists_both_cents(self) -> None:
+        """The same rule with a $5 tax from $10.004: $10.00 pays, $10.01 does not; the enumerator funds $10.00."""
+        def quote(x: float) -> _Priced:
+            """Price a margin that jumps down at the rule's step."""
+            return _Priced(x, x - 9.995, 5.0 if x >= 10.004 else 0.0)
+        step = _Cutoff(10.004, True, lambda priced: priced.draw)
+        self.assertEqual(self.solve(quote, (step,))[:3], (10.0, 9.0, True))
+
+    def test_two_jumps_on_neighbouring_cent_steps_are_both_seen(self) -> None:
+        """A $12 step at $10.495 and a $1,000 cliff at $10.505 (certified case 9's shape): $10.49 pays and is funded.
+
+        The adjacent cents cannot tell the first jump from a kink (its neighbouring step holds the
+        second), so the enumerator halves the pair down to two doubles and sees the jump there.
+        """
+        def quote(x: float) -> _Priced:
+            """Price a margin with two jumps one cent apart."""
+            return _Priced(x, x - 10.3, (12.0 if x >= 10.495 else 0.0) + (1_000.0 if x >= 10.505 else 0.0))
+        cutoffs = (_Cutoff(10.495, True, lambda priced: priced.draw), _Cutoff(10.505, True, lambda priced: priced.draw))
+        self.assertEqual([pair[:2] for pair in cent_jumps(lambda x: quote(x).margin, 1040, 1060)], [(1050, 1051)])
+        self.assertEqual(self.solve(quote, cutoffs)[::2], (10.49, True))
 
 
 if __name__ == '__main__':
