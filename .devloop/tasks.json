@@ -101,7 +101,9 @@
       "tier": 2,
       "files": [
         ".github/workflows/**",
-        "tests/**"
+        "tests/**",
+        "docs/decisions/engine-architecture.md",
+        "changes/**"
       ],
       "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_nightly_parity_workflow",
       "depends_on": [
@@ -237,23 +239,66 @@
       "timeout": 3600
     },
     {
-      "id": "cp4-l1",
-      "title": "L-1: new inputs, unwired, validation, input_order, fingerprint",
+      "id": "cp4-l0",
+      "title": "L-0: the no-movement gate test for CP4, written first",
       "tier": 1,
       "files": [
-        "tools/**",
-        "tests/**",
-        "workbook/**"
+        "tests/**"
       ],
-      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_ordered_inputs test_new_inputs_inactive",
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_cp4_gate",
       "depends_on": [
         "cp3-k9"
       ],
       "timeout": 3600
     },
     {
-      "id": "cp4-l2",
-      "title": "L-2: new registered ledger fields and Tax_Tables source blocks",
+      "id": "cp4-l1a1",
+      "title": "L-1a1: new input rows, both layout maps, version sites and carry (unwired)",
+      "tier": 1,
+      "files": [
+        "tools/**",
+        "tests/**",
+        "workbook/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_ordered_inputs test_cp4_gate",
+      "depends_on": [
+        "cp4-l0"
+      ],
+      "timeout": 3600
+    },
+    {
+      "id": "cp4-l1a2",
+      "title": "L-1a2: validation, readiness chains, status column and notes for the new inputs",
+      "tier": 1,
+      "files": [
+        "tools/**",
+        "tests/**",
+        "workbook/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_ordered_inputs test_new_inputs_inactive test_cp4_gate",
+      "depends_on": [
+        "cp4-l1a1"
+      ],
+      "timeout": 3600
+    },
+    {
+      "id": "cp4-l1b",
+      "title": "L-1b: staged inputs in both engines, reader and fingerprint (digest v7)",
+      "tier": 1,
+      "files": [
+        "tools/**",
+        "tests/**",
+        "workbook/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_ordered_inputs test_new_inputs_inactive test_cp4_gate",
+      "depends_on": [
+        "cp4-l1a2"
+      ],
+      "timeout": 3600
+    },
+    {
+      "id": "cp4-l2a",
+      "title": "L-2a: new registered ledger fields (registry schema 3), written blank",
       "tier": 1,
       "files": [
         "tools/**",
@@ -261,9 +306,26 @@
         "workbook/**",
         "contracts/**"
       ],
-      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_new_fields_inactive",
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_new_fields_inactive test_cp4_gate",
       "depends_on": [
-        "cp3-k9"
+        "cp4-l0"
+      ],
+      "timeout": 3600
+    },
+    {
+      "id": "cp4-l2b",
+      "title": "L-2b: Tax_Tables source blocks in both engines (digest v8) and the CP4 gate record",
+      "tier": 1,
+      "files": [
+        "tools/**",
+        "tests/**",
+        "workbook/**",
+        "contracts/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_new_fields_inactive test_cp4_gate",
+      "depends_on": [
+        "cp4-l1b",
+        "cp4-l2a"
       ],
       "timeout": 3600
     },
@@ -276,10 +338,10 @@
         "tests/**",
         "workbook/**"
       ],
-      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity_suite",
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity test_engine_kernel_parity",
       "depends_on": [
-        "cp4-l1",
-        "cp4-l2"
+        "cp4-l1b",
+        "cp4-l2b"
       ],
       "timeout": 3600
     },
@@ -292,7 +354,7 @@
         "tests/**",
         "workbook/**"
       ],
-      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity_suite",
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity test_engine_kernel_parity",
       "depends_on": [
         "cp5-h6-2"
       ],
@@ -307,7 +369,7 @@
         "tests/**",
         "workbook/**"
       ],
-      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity_suite",
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity test_engine_kernel_parity",
       "depends_on": [
         "cp5-h7-a"
       ],
@@ -322,7 +384,7 @@
         "tests/**",
         "workbook/**"
       ],
-      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity_suite",
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity test_engine_kernel_parity",
       "depends_on": [
         "cp5-h7-b"
       ],
@@ -330,14 +392,14 @@
     },
     {
       "id": "cp5-h5a",
-      "title": "H5a: Medicare surcharge, prior-year MAGI",
+      "title": "H5a: Medicare table, tier rule and forecast floors (fixed and variable prices)",
       "tier": 1,
       "files": [
         "tools/**",
         "tests/**",
         "workbook/**"
       ],
-      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity_suite",
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity test_engine_kernel_parity",
       "depends_on": [
         "cp5-c1"
       ],
@@ -345,14 +407,14 @@
     },
     {
       "id": "cp5-h5b",
-      "title": "H5b: Medicare surcharge history under variable prices",
+      "title": "H5b: Simple-mode return history, coverage and lookback filing status",
       "tier": 1,
       "files": [
         "tools/**",
         "tests/**",
         "workbook/**"
       ],
-      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity_suite",
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity test_engine_kernel_parity",
       "depends_on": [
         "cp5-h5a"
       ],
@@ -367,7 +429,7 @@
         "tests/**",
         "workbook/**"
       ],
-      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity_suite",
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity test_engine_kernel_parity",
       "depends_on": [
         "cp5-h5b"
       ],
@@ -382,7 +444,7 @@
         "tests/**",
         "workbook/**"
       ],
-      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity_suite",
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity test_engine_kernel_parity",
       "depends_on": [
         "cp5-h4-1"
       ],
@@ -397,7 +459,7 @@
         "tests/**",
         "workbook/**"
       ],
-      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity_suite",
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity test_engine_kernel_parity",
       "depends_on": [
         "cp5-h4-2"
       ],
@@ -412,7 +474,7 @@
         "tests/**",
         "workbook/**"
       ],
-      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity_suite",
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity test_engine_kernel_parity",
       "depends_on": [
         "cp5-h4-3"
       ],
@@ -427,7 +489,7 @@
         "tests/**",
         "workbook/**"
       ],
-      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity_suite",
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity test_engine_kernel_parity",
       "depends_on": [
         "cp5-h4-4"
       ],
@@ -435,14 +497,14 @@
     },
     {
       "id": "cp5-h1-1",
-      "title": "H1-1: benefit timing and claim age",
+      "title": "H1-1: claim ages 62 to 70",
       "tier": 1,
       "files": [
         "tools/**",
         "tests/**",
         "workbook/**"
       ],
-      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity_suite",
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity test_engine_kernel_parity test_social_security",
       "depends_on": [
         "cp5-h4-5"
       ],
@@ -450,14 +512,14 @@
     },
     {
       "id": "cp5-h1-2",
-      "title": "H1-2: earnings test",
+      "title": "H1-2: per-person benefit streams, spouse and survivor",
       "tier": 1,
       "files": [
         "tools/**",
         "tests/**",
         "workbook/**"
       ],
-      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity_suite",
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity test_engine_kernel_parity test_social_security",
       "depends_on": [
         "cp5-h1-1"
       ],
@@ -465,14 +527,14 @@
     },
     {
       "id": "cp5-h1-3",
-      "title": "H1-3: spouse benefit",
+      "title": "H1-3: full-retirement-age amount and claim-age factors",
       "tier": 1,
       "files": [
         "tools/**",
         "tests/**",
         "workbook/**"
       ],
-      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity_suite",
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity test_engine_kernel_parity test_social_security",
       "depends_on": [
         "cp5-h1-2"
       ],
@@ -480,16 +542,31 @@
     },
     {
       "id": "cp5-h1-4",
-      "title": "H1-4: taxable portion and withholding",
+      "title": "H1-4: earnings test and the taxable portion of benefits received",
       "tier": 1,
       "files": [
         "tools/**",
         "tests/**",
         "workbook/**"
       ],
-      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity_suite",
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity test_engine_kernel_parity test_social_security",
       "depends_on": [
         "cp5-h1-3"
+      ],
+      "timeout": 3600
+    },
+    {
+      "id": "cp5-h1-5",
+      "title": "H1-5: Missouri split of taxable benefits by received share",
+      "tier": 1,
+      "files": [
+        "tools/**",
+        "tests/**",
+        "workbook/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity test_engine_kernel_parity test_social_security",
+      "depends_on": [
+        "cp5-h1-4"
       ],
       "timeout": 3600
     },
@@ -502,10 +579,22 @@
         "tests/**",
         "workbook/**"
       ],
-      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity_suite",
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_audit_record_figures test_engine_parity test_engine_kernel_parity test_risk_senior_deduction test_m1_end_state test_combined_households",
       "depends_on": [
-        "cp5-h1-4"
+        "cp5-h1-5"
       ],
+      "timeout": 3600
+    },
+    {
+      "id": "cp6-d2r",
+      "title": "D-2r: port rule 21 names the header fields (decision record text only)",
+      "tier": 2,
+      "files": [
+        "docs/**",
+        "tests/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_docs_and_glossary",
+      "depends_on": [],
       "timeout": 3600
     },
     {
@@ -518,27 +607,30 @@
         "tests/**",
         "workbook/**"
       ],
-      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_docs_worked_year test_vba_declarations",
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_docs_worked_year test_docs_figures test_cp6_scope",
       "depends_on": [
-        "cp4-l1",
-        "cp4-l2"
+        "cp4-l1b",
+        "cp4-l2b",
+        "cp2-p5"
       ],
       "timeout": 3600
     },
     {
       "id": "cp6-d2",
-      "title": "D-2: VBA header comments and their check",
+      "title": "D-2a: VBA header check, step register and residue list",
       "tier": 2,
       "files": [
         "docs/**",
         "tools/**",
         "tests/**",
-        "workbook/**"
+        "workbook/**",
+        "contracts/**"
       ],
-      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_docs_worked_year test_vba_declarations",
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_vba_declarations test_engine_step_names test_cp6_scope",
       "depends_on": [
-        "cp4-l1",
-        "cp4-l2"
+        "cp4-l1b",
+        "cp4-l2b",
+        "cp6-d2r"
       ],
       "timeout": 3600
     },
@@ -552,10 +644,14 @@
         "tests/**",
         "workbook/**"
       ],
-      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_docs_worked_year test_vba_declarations",
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_plan_inputs_layout test_cp6_scope",
       "depends_on": [
-        "cp4-l1",
-        "cp4-l2"
+        "cp4-l1b",
+        "cp4-l2b",
+        "cp5-h7-a",
+        "cp5-h4-5",
+        "cp5-h1-1",
+        "cp6-u3"
       ],
       "timeout": 3600
     },
@@ -567,12 +663,14 @@
         "docs/**",
         "tools/**",
         "tests/**",
-        "workbook/**"
+        "workbook/**",
+        "contracts/**"
       ],
-      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_docs_worked_year test_vba_declarations",
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_summary_assumptions test_cp6_scope",
       "depends_on": [
-        "cp4-l1",
-        "cp4-l2"
+        "cp4-l1b",
+        "cp4-l2b",
+        "cp6-u3"
       ],
       "timeout": 3600
     },
@@ -584,12 +682,13 @@
         "docs/**",
         "tools/**",
         "tests/**",
-        "workbook/**"
+        "workbook/**",
+        "contracts/**"
       ],
-      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_docs_worked_year test_vba_declarations",
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_sheet_layers test_cp6_scope",
       "depends_on": [
-        "cp4-l1",
-        "cp4-l2"
+        "cp4-l1b",
+        "cp4-l2b"
       ],
       "timeout": 3600
     },
@@ -603,10 +702,51 @@
         "tests/**",
         "workbook/**"
       ],
-      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_docs_worked_year test_vba_declarations",
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_docs_and_glossary test_docs_figures test_cp6_scope",
       "depends_on": [
-        "cp4-l1",
-        "cp4-l2"
+        "cp4-l1b",
+        "cp4-l2b",
+        "cp6-u1",
+        "cp6-u2",
+        "cp6-u3"
+      ],
+      "timeout": 3600
+    },
+    {
+      "id": "cp6-d2b",
+      "title": "D-2b: headers for the residue procedures (comments only), residue list emptied",
+      "tier": 2,
+      "files": [
+        "docs/**",
+        "tools/**",
+        "tests/**",
+        "workbook/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_vba_declarations test_engine_step_names test_cp6_scope",
+      "depends_on": [
+        "cp6-d2",
+        "cp5-m1"
+      ],
+      "timeout": 3600
+    },
+    {
+      "id": "cp6-gate",
+      "title": "CP6 gate: Mac walkthrough checklist, receipt and trace records",
+      "tier": 2,
+      "files": [
+        "docs/**",
+        "tests/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_cp6_scope test_docs_figures test_docs_and_glossary",
+      "depends_on": [
+        "cp6-d1",
+        "cp6-d2",
+        "cp6-u1",
+        "cp6-u2",
+        "cp6-u3",
+        "cp6-u4",
+        "cp6-d2b",
+        "cp5-m1"
       ],
       "timeout": 3600
     },
@@ -626,6 +766,9 @@
         "cp6-u2",
         "cp6-u3",
         "cp6-u4",
+        "cp6-d2r",
+        "cp6-d2b",
+        "cp6-gate",
         "cp2-h3-2",
         "ops-nightly-parity",
         "fix-oregon-tax-tables",
