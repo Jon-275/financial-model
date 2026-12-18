@@ -21,6 +21,7 @@ from dataclasses import replace
 from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest import TestCase, main
 from unittest.mock import patch
 
@@ -310,6 +311,11 @@ class Workflow(TestCase):
         self.assertIn('timeout-minutes: ${{ matrix.timeout }}\n', shards)
         self.assertIn('python target/tests/nightly_parity.py --list-shards', self.job('target'))
         self.assertIn("if: always() && needs.target.result != 'skipped'\n", self.job('verify'))
+        # A run with no runner at the target, another schema version or a failed target job is a failed run.
+        first = self.job('verify').split('      - ')[1]
+        for row in ("if: needs.target.outputs.state != 'run'\n", "STATE: ${{ needs.target.outputs.state || 'incomplete' }}\n"):
+            self.assertIn(row, first)
+        self.assertTrue(first.endswith('\n          [ "$STATE" = no-target ]\n'), first)
         self.assertIn('retention-days: 14', shards)
 
     def test_each_job_may_run_for_its_shard_limit_and_the_setup(self) -> None:
@@ -460,6 +466,49 @@ class Summary(TestCase):
         self.assertEqual(sum(found[2]['by_impact'].values()), 5)
         calm = [*found[:2], dict(found[2], seconds=1.0)]
         self.assertIn('## Near limit: none\n', nightly.summary_markdown(verdict(calm), calm, REGISTRY))
+
+
+class Adapters(TestCase):
+    """Each built suite's function carries what the engines' comparison found into its receipt (stand-ins, no Calc)."""
+
+    def reasons(self, run: Callable[..., Measured], **pins: int) -> list[str]:
+        """Why one shard of a suite with this function and these pins ends ``differ``."""
+        suite = Suite('delta', 'ops-nightly-parity', 'a stand-in', 'transport', run=run, pins=pins, needs_calc=False)
+        with TemporaryDirectory() as scratch:
+            receipt = nightly.run_shard(suite, 1, Path(scratch), named=NAMED, on=ON)
+        self.assertEqual((receipt['state'], receipt['detail']), ('differ', ''))
+        return receipt['reasons']
+
+    def test_each_suite_carries_what_the_engines_found_into_the_receipt(self) -> None:
+        import engine_fixture as fixture
+        import engine_fixture_workbook as workbook
+        import engine_state_calc as calc
+        import engine_state_cases as cases
+
+        def report(**counts: object) -> parity.ParityReport:
+            """A stand-in comparison of one value, with the counts given."""
+            return parity.ParityReport(**{'compared': 1, 'compared_by_field': {'Stub!echo': 1}, **counts})
+
+        for name in ('missing', 'extra', 'repeated'):
+            one = partial(lambda *_, name: nightly.from_reports({'part': report(**{name: 1})}), name=name)
+            self.assertEqual(self.reasons(one, compared=1), [f'shard 1: 1 values {name}'])
+        self.assertIn('without a decision: Stub!log', self.reasons(
+            lambda *_: nightly.from_reports({'part': report(not_gated_fields=('Stub!log',))}), compared=1)[0])
+        done = parity.Outcome('done', 0.0)
+        found = SimpleNamespace(households={'a': report(), 'b': report(missing=1)}, unlisted=['stray'], absent=['b'])
+        with patch.multiple(parity, create_profile=lambda *_: done, install_profile=lambda *_: None,
+                            run_facts=lambda *_, **__: (done, found), run_codec=lambda *_, **__: (done, 1),
+                            run_transform=lambda *_, **__: (done, report())), \
+                patch.multiple(fixture, fixture_households=dict, export_facts=lambda *_: None), \
+                patch.object(workbook, 'build_fixture'), patch.object(calc, 'install'), \
+                patch.object(calc, 'run_case', return_value=(None, object())), \
+                patch.object(cases, 'judge', return_value=SimpleNamespace(cells_compared=1, failures=('B2',), result='no')):
+            self.assertEqual(self.reasons(nightly.facts, compared=2, households=2), [
+                'shard 1: 1 values missing', 'shard 1: 1 values extra', 'count households is 1, pinned 2'])
+            self.assertEqual(self.reasons(partial(nightly.codec, count=3), compared=1, doubles=3, doubles_changed=0),
+                             ['count doubles_changed is 1, pinned 0'])
+            self.assertEqual(self.reasons(lambda *_: nightly.run_states(2, 2, 60.0), compared=9, cases=9),
+                             ['shard 1: 9 values differing'])
 
 
 class PlantedChange(TestCase):
