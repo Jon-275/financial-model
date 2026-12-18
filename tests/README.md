@@ -38,19 +38,20 @@ example are checked. The two development notes that law fixtures cite by line nu
 are the exception: a change to either runs the workbook jobs. The base
 branch's copy of `tools/workbook_ci_scope.py` decides the route, so on an
 integration branch the documentation route starts once that branch holds
-this rule. Until then every pull request into it runs the four core jobs.
+this rule. Until then every pull request into it runs the five core jobs.
 Workbook code, tests, workflows, release files, and
-other changes run all 6 workbook jobs on the verified test merge. The
+other changes run all 7 workbook jobs on the verified test merge. The
 workflow has two more jobs, which run on every route: `scope` chooses the
 route and `workbook` reports the required result.
-Any other pull request into an `integration/<version>` branch runs only the four
+Any other pull request into an `integration/<version>` branch runs only the five
 core jobs: the current workbook builds (`fresh_workbooks`), workbook structure
 and reports (`structure_and_reports`), the published workbook calculations
-(`published_workbook_calc`), and the active six-state workbook
+(`published_workbook_calc`), the VBA facts against Python in Calc
+(`engine_facts_calc`), and the active six-state workbook
 (`release_workbook`). Their result is named
 `Integration workbook checks`, so a pull request retargeted to `main` has
 no passing `Workbook checks` until a new run. The pull request that
-merges the integration branch into `main` runs all 6: the four core jobs,
+merges the integration branch into `main` runs all 7: the five core jobs,
 `input_validation` and `inputs_and_healthcare`.
 A checkout that fails to match the GitHub event fails the required
 result before any of the full workbook jobs start.
@@ -544,7 +545,7 @@ python3 tests/parity_fields.py
 
 The first two lines need no LibreOffice, and the `structure_and_reports` job runs them: 176 tests. The third line
 needs LibreOffice for 8 of its 65 tests. `structure_and_reports` runs it without LibreOffice, where the 8 are
-skipped by name, and `published_workbook_calc` runs 3 of the 4 of `test_engine_facts_export` with
+skipped by name, and `engine_facts_calc`, a job of its own, runs 3 of the 4 of `test_engine_facts_export` with
 `ENGINE_PARITY_REQUIRE_CALC=1` (`-k FactsInLibreOffice`; the fourth is the review run of every seeded
 mutant, which needs `ENGINE_FACTS_ALL_MUTANTS=1`; no CI job sets it, and it is run by hand after a change
 to the fixture or a facts module), the 2 of `test_engine_payroll_facts` (`-k PayrollInLibreOffice`),
@@ -553,7 +554,9 @@ and the household that stops in
 facts parity, so CI leaves it to a local run. The facts parity prints its count and its time: on a Mac
 running other work the 71 households took 81.8 seconds, the whole module, with its 31 mutants on 16
 households and its 13 payroll mutants on 4, 1,110 seconds, and the facts run of the whole route in
-LibreOffice 80.8 seconds. On a quiet Mac the 62
+LibreOffice 80.8 seconds. The three take about 21 minutes in Calc on a Mac, so they have their own job
+(60-minute limit): `published_workbook_calc` took 79.4 of its 90 minutes on the hosted runner without
+them (run 49994636277). On a quiet Mac the 62
 households of the fixture before took 61 seconds and its 23 mutants on 10 households about 9 seconds each.
 Without `soffice` the 13 Calc tests of `test_engine_parity` are skipped and each skip names its
 reason. One test of `test_engine_fixture` is also skipped on a file system that tells casings apart,
