@@ -23,15 +23,17 @@ A point paying only inside the -1e-9 allowance before the strict cent oracle's `
 named difference of the two rules: counted and printed, not a problem.
 
 Runs: ``RISK_SEEDED_CASES`` seeds (1,000 by default; the nightly run sets 10,000), after the
-kept seeds of ``reference/walk_seeds.json``. Every (state quote, target, yielding) cell that has
-a base year must get at least 2 cases (25 at 10,000); the cells with none are named, and the
-outcomes (funded, unfunded, between dollars, review) are counted per cell. A failing case is
-printed with its recipe, to be appended to the seed file. All data is fictional.
+kept seeds of ``reference/walk_seeds.json``. Seeds take their strata from the pinned table
+(``seeded_cases.STRATA``, nightly design N8), whose 38 empty strata are pinned by name and
+recomputed from the pool. Every stratum must get at least 2 built cases (25 at 10,000); a seed
+without a case is counted by reason, and a try that needs review is a problem. The outcomes
+(funded, unfunded, between dollars, review) are counted per stratum. Each named class may only
+shrink: its seeds must lie in ``PINNED``. A failing case is printed with its recipe, to be
+appended to the seed file. All data is fictional.
 """
 
 from __future__ import annotations
 
-import itertools
 import json
 import os
 import time
@@ -47,6 +49,16 @@ COUNT = int(os.environ.get('RISK_SEEDED_CASES', '1000'))
 MINIMUM = 25 if COUNT >= 10_000 else 2
 PLANT_SEEDS = 250
 REPORT: list[str] = []
+# The seeds of each named class in the first 10,000 seeds of generator v4. A class may only shrink: a
+# seed outside its set (or past 10,000) is red, so a walk regression cannot hide in a named class.
+PINNED = {
+    'W1': frozenset({3927}),
+    'W2': frozenset({64, 320, 501, 1671, 2031, 2210, 2661, 2840, 3110, 3470, 3561, 3921, 4731, 5180, 5450, 5451,
+                     5540, 5810, 5914, 7341, 8420, 8515, 8705, 8961, 9320, 9681, 9860, 9950}),
+    'W3': frozenset({6916}),
+    'E1': frozenset({6711, 7790, 7791}),
+    'E2': frozenset({8425}),
+}
 
 
 def tearDownModule() -> None:
@@ -70,6 +82,26 @@ def classes(checked: seeded.Checked) -> set[str]:
     return {name for name, _ in checked.known}
 
 
+def red(seed: int, checked: seeded.Checked) -> list[str]:
+    """Return what makes a seeded case red: its problems, and each named class it falls in that is not pinned to it."""
+    return checked.problems + [f'{name[:2]} on seed {seed}, which is not pinned to it' for name in sorted(classes(checked))
+                               if seed not in PINNED[name[:2]]]
+
+
+def coverage(cells: Counter[tuple[str, str, bool]], minimum: int) -> list[str]:
+    """Return every stratum of the table with fewer than ``minimum`` built cases, and any case outside the table."""
+    thin = [f'{cell} has {cells[cell]} cases' for cell in seeded.STRATA if cells[cell] < minimum]
+    return thin + [f'{cell} is not in the stratum table' for cell in sorted(set(cells) - set(seeded.STRATA))]
+
+
+def unbuilt_problems(attempt: seeded.Attempt) -> list[str]:
+    """Return why an unbuilt seed is a problem: a try that needs review, or a stratum with no base year."""
+    found = [f'seed {attempt.spec.seed}: a try needs review: {review}' for review in attempt.reviews]
+    if attempt.reason == 'no candidate base year':
+        found.append(f'seed {attempt.spec.seed}: the stratum {attempt.spec} has no base year')
+    return found
+
+
 class KeptSeedTests(TestCase):
     """The kept failing seeds run first; each shows no problem outside its named class."""
 
@@ -81,6 +113,11 @@ class KeptSeedTests(TestCase):
             with self.subTest(seed=entry['name']):
                 checked = seeded.check(seeded.build(seeded.Recipe.from_json(entry['recipe'])), probe=True)
                 self.assertEqual(checked.problems, [])
+                kind = str(entry['class']).split(' ')[0].rstrip(':')
+                if kind == 'allowance':
+                    self.assertTrue(checked.allowance, 'the seed no longer pays inside the allowance only')
+                else:
+                    self.assertIn(kind, {name[:2] for name in classes(checked)}, 'the seed no longer shows its class')
                 REPORT.append(f'kept seed {entry["name"]} ({entry["class"].split(' ')[0].rstrip(':')}): now in '
                               f'{sorted(name[:2] for name in classes(checked)) or "no class"}')
 
@@ -97,8 +134,9 @@ class KeptSeedTests(TestCase):
 class KnownClassTests(TestCase):
     """Each named class, held by the seed that first showed it. Expected failures until the class is fixed.
 
-    W1 and W2 are defects of the walk (``tools/risk_engine/funding_direct.py``, another writer's
-    files): reported here, not fixed. E1 is a defect of the H3-1 test-side enumerator.
+    W1, W2 and W3 are defects of the walk (``tools/risk_engine/funding_direct.py`` and its local
+    quote, another writer's files): reported here, not fixed. E1 and E2 are defects of the H3-1
+    test-side enumerator. W2 is a class only in its own shape (``seeded_cases.check``).
     """
 
     @expectedFailure
@@ -114,33 +152,119 @@ class KnownClassTests(TestCase):
         self.assertNotIn(seeded.W2, classes(checked))
 
     @expectedFailure
+    def test_w3_the_edge_cents_of_a_jump_on_a_whole_cent(self) -> None:
+        """W3: a Marketplace band step on $27,442.00; the walk lists $27,442.00/.01, passes $27,441.99 and funds $27,683."""
+        checked = seeded.check(kept_case('v4-6916'))
+        self.assertNotIn(seeded.W3, classes(checked))
+
+    @expectedFailure
     def test_e1_the_enumerator_sees_every_stepping_crossing(self) -> None:
         """E1: the enumerator misses a Missouri owner-share crossing the quote shows at $356,331.58/.59."""
         checked = seeded.check(kept_case('v1-821'))
         self.assertNotIn(seeded.E1, classes(checked))
+
+    @expectedFailure
+    def test_e2_the_enumerator_posts_no_edge_where_the_margin_does_not_jump(self) -> None:
+        """E2: the enumerator posts $234.61 at a Missouri owner-share edge the margin does not take; the walk $234.62."""
+        checked = seeded.check(kept_case('v4-8425'))
+        self.assertNotIn(seeded.E2, classes(checked))
+
+    def test_w2_does_not_absorb_another_defect(self) -> None:
+        """Planted on v2-54: the walk posts Unfunded at the failing edge $77,624.82. Not W2: every text is a problem."""
+        case = kept_case('v2-54')
+
+        def unfunded_edge(*arguments: object, **options: object) -> object:
+            """Solve, then post the failing edge cent as the best failed request."""
+            from dataclasses import replace
+            result, passes = seeded.solve_funding_counted(*arguments, **options)  # type: ignore[arg-type]
+            return (replace(result, requested_draw=77_624.82, status='Unfunded'),
+                    passes[:-1] + (replace(passes[-1], draw=77_624.82, funded=False),))
+        checked = seeded.check(case, solve=unfunded_edge)
+        self.assertNotIn(seeded.W2, classes(checked))
+        shape = [text for text in checked.problems if text.startswith("not W2's shape")]
+        self.assertEqual([text.split(': ', 1)[1][:2] for text in shape], ['C9', 'C1', 'C7'])
+
+
+class StratumTests(TestCase):
+    """The stratum table and the seed derivation (nightly design N8, its test 10)."""
+
+    def test_the_seed_set_is_reproducible_and_fills_each_stratum(self) -> None:
+        """Two derivations give the same seeds with the engine stubbed to raise; each stratum gets ``MINIMUM``."""
+        def engine(*arguments: object, **options: object) -> object:
+            """Stand in for the engine and the pool: the derivation must not call them."""
+            raise AssertionError('the derivation called the engine')
+        with mock.patch.object(seeded, 'quote_cash', engine), mock.patch.object(seeded, 'local_quote', engine), \
+                mock.patch.object(seeded, 'pool', engine), mock.patch.object(seeded, 'solve_funding_counted', engine):
+            first = [seeded.derive(seed) for seed in range(COUNT)]
+            second = [seeded.derive(seed) for seed in range(COUNT)]
+        self.assertEqual(first, second)
+        per = Counter((spec.state, spec.target, spec.yielding) for spec in first)
+        self.assertEqual(sum(per.values()), COUNT)
+        self.assertEqual(coverage(per, MINIMUM), [])
+        REPORT.append(f'derivation: master seed {seeded.MASTER_SEED}, generator v{seeded.GENERATOR_VERSION}, '
+                      f'{len(seeded.STRATA)} strata, {COUNT:,} seeds, {min(per.values())} to {max(per.values())} '
+                      f'per stratum, {sum(spec.small for spec in first)} small; {len(seeded.EMPTY)} empty strata: '
+                      + '; '.join(f'{state}/{target}/{"yield" if yielding else "no yield"}'
+                                  for state, target, yielding in sorted(seeded.EMPTY)))
+
+    def test_the_stratum_table_is_the_pool(self) -> None:
+        """The pinned states and empty strata are the pool's; no base year needs review or has a falling piece.
+
+        No falling piece in 1,726 base years means no seeded case reaches a paying window between
+        dollars on a falling margin: the 'assume rising' defect is held by the synthetic margins
+        of ``test_risk_funding_direct`` only. A base year with one turns this red, to add a target.
+        """
+        self.assertEqual(seeded.STATES, tuple(sorted(seeded.by_state())))
+        self.assertEqual(seeded.empty_strata(), seeded.EMPTY)
+        flagged = {name: [f'{base.household} {base.year}' for base in seeded.pool() if name in seeded.kinds(base)]
+                   for name in ('review', 'falling')}
+        self.assertEqual(flagged, {'review': [], 'falling': []})
+
+    def test_an_emptied_stratum_is_red(self) -> None:
+        """Planted: Missouri/knot/no yield builds no case. The coverage check names it."""
+        cells = Counter({cell: MINIMUM for cell in seeded.STRATA})
+        self.assertEqual(coverage(cells, MINIMUM), [])
+        del cells[('Missouri', 'knot', False)]
+        self.assertEqual(coverage(cells, MINIMUM), [f"{('Missouri', 'knot', False)} has 0 cases"])
+
+    def test_a_try_that_needs_review_is_a_problem(self) -> None:
+        """Planted: every aim needs review. The seed is unbuilt for that reason, and each try is named."""
+        def review(*arguments: object, **options: object) -> list[float]:
+            """Stand in for an aim whose pieces need review."""
+            raise seeded.NeedsReview('planted')
+        with mock.patch.object(seeded, '_targets', review):
+            found = seeded.attempt(0)
+        self.assertIsNone(found.case)
+        self.assertEqual(found.reason, 'needs review')
+        self.assertEqual(len(unbuilt_problems(found)), found.tries['needs review'])
+        self.assertGreater(found.tries['needs review'], 0)
 
 
 class PlantedSeedTests(TestCase):
     """Each planted walk defect turns the seeded checks red within the first seeds."""
 
     def test_each_plant_is_caught(self) -> None:
-        """No -1e-9 rule, rounded exhaustion points, one dollar late, dropped jumps, no Roth layers.
+        """No -1e-9 rule, rounded exhaustion points, one dollar late, dropped jumps, every knot a jump, and more.
 
-        Not planted here: floor for ceiling, which on a real year never leaves a whole-dollar
-        request (the plain quotes it repeats are not under the step budget) and so does not end;
-        the latest of equal margins, which no seeded case met in 400 seeds (no tie of best failed
-        margins). ``test_risk_funding_direct`` plants both on synthetic margins. Its 'no Roth
-        layers' patches ``funding_direct.walk``, which the engine's ``solve_funding`` does not
-        call by that name; the engine form here patches ``funding.walk``.
+        A case is red when it has a problem or falls in a named class not pinned to its seed
+        (``red``). Not planted here: floor for ceiling, which on a real year never leaves a
+        whole-dollar request (the plain quotes it repeats are not under the step budget) and so
+        does not end; the latest of equal margins, which no seeded case met in 400 seeds (no tie
+        of best failed margins); a margin assumed to rise, since no base year has a falling piece
+        (``StratumTests``). ``test_risk_funding_direct`` plants all three on synthetic margins.
+        Its 'no Roth layers' patches ``funding_direct.walk``, which the engine's
+        ``solve_funding`` does not call by that name; the engine form here patches ``funding.walk``.
         """
         from test_risk_funding_direct import planted
         plants = ('no -1e-9 rule', 'an exhaustion point rounded to the dollar', 'one dollar late',
-                  'a dropped jump in the engine', 'no Roth layers in the engine')
-        cases = [case for case in map(seeded.generate, range(PLANT_SEEDS)) if case is not None]
+                  'a dropped jump in the engine', 'every knot a jump in the engine', 'one quadratic root',
+                  'no Roth layers in the engine')
+        cases = [(seed, case) for seed, case in ((seed, seeded.generate(seed)) for seed in range(PLANT_SEEDS))
+                 if case is not None]
         caught = {}
         for name in plants:
             with self.subTest(plant=name), self.plant(name, planted):
-                found = sum(1 for case in cases if seeded.check(case).problems)
+                found = sum(1 for seed, case in cases if red(seed, seeded.check(case)))
                 caught[name] = found
                 self.assertGreater(found, 0, name)
         REPORT.append(f'planted defects, cases red of {len(cases)}: ' + ', '.join(
@@ -148,68 +272,81 @@ class PlantedSeedTests(TestCase):
 
     @staticmethod
     def plant(name: str, planted: object) -> object:
-        """Return the context that plants one defect; the dropped jump reports every engine jump as a kink."""
+        """Return the context that plants one defect; the engine forms rewrite the engine's local quote."""
         from dataclasses import replace
         if name == 'no Roth layers in the engine':
             from risk_engine import funding
             original_walk = funding.walk
             return mock.patch.object(funding, 'walk', lambda facts, convert, access=(), **options:
                                      original_walk(facts, convert, (), **options))
-        if name != 'a dropped jump in the engine':
+        if name not in ('a dropped jump in the engine', 'every knot a jump in the engine'):
             return planted(name)  # type: ignore[operator]
         original = funding_direct.local_quote
+        jump = name == 'every knot a jump in the engine'
 
-        def no_jumps(*arguments: object, **options: object) -> object:
-            """Report every knot of the engine's local quote as a kink."""
+        def rewritten(*arguments: object, **options: object) -> object:
+            """Report every knot of the engine's local quote as a kink, or every one as a jump."""
             found = original(*arguments, **options)  # type: ignore[arg-type]
-            return replace(found, changes=tuple(replace(change, jump=False) for change in found.changes))
-        return mock.patch.object(funding_direct, 'local_quote', no_jumps)
+            return replace(found, changes=tuple(replace(change, jump=jump) for change in found.changes))
+        return mock.patch.object(funding_direct, 'local_quote', rewritten)
 
 
 class SeededCaseTests(TestCase):
-    """The seeded run: every case checked, every cell covered or named, every class and allowance counted."""
+    """The seeded run: every case checked, every stratum covered, every unbuilt seed, class and allowance counted."""
 
     def test_the_seeded_cases(self) -> None:
-        """``COUNT`` seeds: no problem outside a named class; each cell with a base year has ``MINIMUM`` cases."""
+        """``COUNT`` seeds: nothing red; each stratum has ``MINIMUM`` cases; each unbuilt seed has a named reason."""
         started = time.perf_counter()
         cells: Counter[tuple[str, str, bool]] = Counter()
         outcomes: dict[tuple[str, str, bool], Counter[str]] = defaultdict(Counter)
         known: dict[str, list[int]] = defaultdict(list)
-        problems, allowance, unbuilt = [], [], []
+        problems, allowance = [], []
+        unbuilt: dict[str, list[int]] = defaultdict(list)
+        tries: Counter[str] = Counter()
         swept, worst = 0, 0.0
         for seed in range(COUNT):
-            case = seeded.generate(seed)
-            if case is None:
-                unbuilt.append(seed)
+            attempt = seeded.attempt(seed)
+            tries.update(attempt.tries)
+            problems += unbuilt_problems(attempt)
+            if attempt.case is None:
+                unbuilt[attempt.reason].append(seed)
                 continue
-            checked = seeded.check(case, probe=True)
+            checked = seeded.check(attempt.case, probe=True)
             state, target, yielding, outcome = checked.stratum
             cells[(state, target, yielding)] += 1
             outcomes[(state, target, yielding)][outcome] += 1
             for name in sorted(classes(checked)):
-                known[name].append(seed)
+                known[name[:2]].append(seed)
             if checked.allowance:
                 allowance.append(seed)
-            if checked.problems:
-                problems.append(f'seed {seed}: {checked.problems}; recipe {json.dumps(case.recipe.as_json())}')
+            if red(seed, checked):
+                problems.append(f'seed {seed}: {red(seed, checked)}; recipe {json.dumps(attempt.case.recipe.as_json())}')
             swept += checked.swept_cents
             worst = max(worst, checked.probe_gap)
-        every = set(itertools.product(sorted(seeded.by_state()), seeded.TARGETS, (False, True)))
-        empty = sorted(every - set(cells))
-        thin = sorted(cell for cell, count in cells.items() if count < MINIMUM)
         total = Counter(outcome for counts in outcomes.values() for outcome in counts.elements())
-        REPORT.append(f'{COUNT:,} seeds in {time.perf_counter() - started:.0f} s: {sum(cells.values()):,} cases, '
-                      f'{len(unbuilt)} seeds with no base year for their cell; outcomes {dict(sorted(total.items()))}')
-        REPORT.append(f'{len(cells)} of {len(every)} cells covered, {len(thin)} under {MINIMUM}; empty: '
-                      + '; '.join(f'{state}/{target}/{"yield" if yielding else "no yield"}'
-                                  for state, target, yielding in empty))
+        REPORT.append(f'{COUNT:,} seeds in {time.perf_counter() - started:.0f} s: {sum(cells.values()):,} cases; '
+                      f'outcomes {dict(sorted(total.items()))}')
+        REPORT.append(f'unbuilt seeds {sum(map(len, unbuilt.values()))}: ' + '; '.join(
+            f'{reason} {len(unbuilt[reason])}' for reason in seeded.UNBUILT) + f'; tries {dict(sorted(tries.items()))}')
+        REPORT.append(f'{len(cells)} of {len(seeded.STRATA)} strata covered, {min(cells.values(), default=0)} to '
+                      f'{max(cells.values(), default=0)} cases each')
+        for outcome in ('between dollars', 'review'):
+            reached = sorted(cell for cell in seeded.STRATA if outcomes[cell][outcome])
+            REPORT.append(f'{outcome}: {total[outcome]} cases, in {reached or "no stratum"}; zero in the other '
+                          f'{len(seeded.STRATA) - len(reached)} strata')
+        for outcome in ('funded', 'unfunded'):
+            none = sorted(cell for cell in seeded.STRATA if not outcomes[cell][outcome])
+            REPORT.append(f'{outcome}: zero cases in {len(none)} strata{": " if none else ""}'
+                          + '; '.join(f'{state}/{target}/{"yield" if yielding else "no yield"}'
+                                      for state, target, yielding in none))
         REPORT.append(f'cents swept {swept:,}; largest midpoint gap {worst!r}; paid inside the allowance before '
                       f'the strict oracle: {len(allowance)} cases')
         for name in seeded.KNOWN:
-            REPORT.append(f'{name[:2]}: {len(known[name])} cases, seeds {known[name]}')
-        REPORT.append(f'problems outside a named class: {len(problems)}')
+            REPORT.append(f'{name[:2]}: {len(known[name[:2]])} cases (pinned {len(PINNED[name[:2]])} in 10,000), '
+                          f'seeds {known[name[:2]]}')
+        REPORT.append(f'red: {len(problems)}')
         REPORT.extend(problems)
         self.assertEqual(problems, [])
-        self.assertEqual(thin, [], f'cells under {MINIMUM} cases')
-        self.assertEqual(set(cells) | set(empty), every)
-        self.assertGreater(total['between dollars'] + total['funded'] + total['unfunded'], 0)
+        self.assertEqual(coverage(cells, MINIMUM), [])
+        self.assertEqual(sum(cells.values()) + sum(map(len, unbuilt.values())), COUNT)
+        self.assertEqual(set(unbuilt) - set(seeded.UNBUILT), set())

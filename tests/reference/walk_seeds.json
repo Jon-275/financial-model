@@ -87,6 +87,40 @@
     "dividends": "0x1.ccccccccccccdp-1",
     "spending": "0x1.2943833333354p+16"
    }
+  },
+  {
+   "name": "v4-6916",
+   "class": "W3 the walk lists a jump's edge cents one cent late: the local quote puts a knot that sits on a whole cent a rounding error past it, and the walk passes the paying edge cent below the jump",
+   "found": "2026-12-18, H3-2 generator v4, seed 6916 of the 10,000-seed run: c-low-income-credit 2027 aimed at a jump; the Marketplace band step sits on $27,442.00, the local quote puts it at $27,442.00000000001, the walk lists $27,442.00 and $27,442.01 and funds $27,683, while $27,441.99 is a legal edge cent that pays $0.28",
+   "recipe": {
+    "seed": 6916,
+    "base": "c-low-income-credit 2027",
+    "target": "jump",
+    "yielding": false,
+    "small": false,
+    "taxable": "0x1.86a0000000000p+17",
+    "traditional": "0x1.5f90000000000p+16",
+    "interest": "0x0.0p+0",
+    "dividends": "0x0.0p+0",
+    "spending": "0x1.1ae4a8f5c28f6p+15"
+   }
+  },
+  {
+   "name": "v4-8425",
+   "class": "E2 the whole-dollar enumerator posts an edge cent at a declared jump where the margin does not jump (W2 in the enumerator); the walk posts the next legal request by the quote",
+   "found": "2026-12-18, H3-2 generator v4, seed 8425 of the 10,000-seed run: mo-joint 2054, small, with a yield, aimed at an exhaustion point; the enumerator posts $234.61 at a Missouri owner-share edge the margin does not take, the walk the brokerage exhaustion point $234.62",
+   "recipe": {
+    "seed": 8425,
+    "base": "mo-joint 2054",
+    "target": "exhaustion",
+    "yielding": true,
+    "small": true,
+    "taxable": "0x1.d53d70a3d70a4p+7",
+    "traditional": "0x1.5ceba96b832a8p+5",
+    "interest": "0x1.aeb851eb851ecp+2",
+    "dividends": "0x1.51eb851eb851fp+1",
+    "spending": "0x1.d4d70a3d70a3dp+7"
+   }
   }
  ]
 }

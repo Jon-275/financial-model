@@ -4,6 +4,7 @@ A case is a recorded, constructed or state-variant year (``test_risk_h3_jump_inv
 with a few facts changed so that the year's first paying request lands near one target:
 
 - ``jump`` and ``knot``: the end of a piece of the year's schedules, with or without a declared jump;
+- ``staircase``: the end of a California exemption step; ``quadratic``: inside a curved piece;
 - ``exhaustion``: the brokerage or traditional account used up; ``roth layer``: a Roth access
   layer used up (``reference.legal_requests.exhaustion_points``);
 - ``mandatory``: the forced distribution itself; ``interior``: any draw between it and capacity.
@@ -18,15 +19,22 @@ at most $300 of discretionary draw so every cent can be swept.
 A case is named by its recipe (``Recipe``), which rebuilds it without the generator: kept
 failing seeds are stored as recipes in ``reference/walk_seeds.json`` and run first.
 
-Strata (design CP2 part 3, section 5): state quote x target x yielding or not x outcome
-(``funded``, ``unfunded``, ``between dollars``). The outcome is read from the answer, not
-from the aim. All data is fictional.
+Strata (nightly design N8, amending design CP2 part 3, section 5): state quote x intended target
+x yielding or not, from the pinned table ``STRATA``. ``derive`` gives a seed its stratum from
+inputs only (master seed 2026, the table, ``GENERATOR_VERSION``). Building the case then aims a
+base year with the engine's quote; a seed with no case is counted by reason, never dropped
+silently. The outcome (funded, unfunded, between dollars, review) is read from the answer and
+counted per stratum. No base year of the pool has a falling piece (held by test), so no case
+reaches a paying window between dollars on a falling margin: only the synthetic margins of
+``test_risk_funding_direct`` hold the 'assume rising' defect. All data is fictional.
 """
 
 from __future__ import annotations
 
+import itertools
 import math
 import random
+from collections import Counter
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from functools import cache
@@ -50,10 +58,35 @@ W1 = ('W1 the walk sends a fundable year to review: the root sits on a legal req
       'the paying line, and the walk reads the paying window as closed')
 NEAR_TIE = 1e-8
 W2 = 'W2 the walk posts an edge cent at a declared jump where the margin does not jump'
+W3 = ('W3 the walk lists a jump\'s edge cents one cent late: the local quote puts a knot that sits on a whole cent a '
+      'rounding error past it, and the walk passes the paying edge cent below the jump')
 E1 = 'E1 the whole-dollar enumerator misses a crossing of a stepping rule that the walk and the quote show'
-KNOWN = (W1, W2, E1)
+E2 = ('E2 the whole-dollar enumerator posts an edge cent at a declared jump where the margin does not jump '
+      '(W2 in the enumerator); the walk posts the next legal request by the quote')
+KNOWN = (W1, W2, W3, E1, E2)
 
-TARGETS = ('jump', 'knot', 'exhaustion', 'roth layer', 'mandatory', 'interior')
+TARGETS = ('jump', 'knot', 'exhaustion', 'roth layer', 'mandatory', 'interior', 'quadratic', 'staircase')
+STAIRCASE = 'CaliforniaExemptionSteps'
+# The seed set is a pure function of these three and the stratum table below (nightly design N8).
+MASTER_SEED = 2026
+GENERATOR_VERSION = 4
+# The state quotes of the pool, and the strata no base year can reach. Pinned; ``test_risk_seeded_cases``
+# recomputes both from the pool (``by_state``, ``empty_strata``), so the table cannot drift silently.
+STATES = ('California continuous', 'California dated', 'California forecast', 'Kansas', 'Kansas shared', 'Missouri',
+          'Oregon', 'no tax')
+_NONE_OF = {  # target: the states with no base year that holds it, with and without a yield (38 strata in all)
+    'jump': ('California continuous', 'Kansas', 'Kansas shared'),
+    'roth layer': ('California continuous', 'California dated', 'Kansas'),
+    'quadratic': ('California continuous', 'California dated', 'California forecast', 'Kansas', 'Kansas shared',
+                  'Oregon'),
+    'staircase': ('California continuous', 'Kansas', 'Kansas shared', 'Missouri', 'Oregon', 'no tax'),
+}
+EMPTY: frozenset[tuple[str, str, bool]] = frozenset(
+    {(state, target, yielding) for target, states in _NONE_OF.items() for state in states for yielding in (False, True)}
+    | {('California dated', 'jump', True), ('California dated', 'staircase', True)})
+STRATA = tuple(cell for cell in itertools.product(STATES, TARGETS, (False, True)) if cell not in EMPTY)
+REFUSED_ONCE = "refused, retried with the year's own yield"
+UNBUILT = ('no candidate base year', 'every fact refused', 'no aim point', 'needs review')
 OUTCOMES = ('funded', 'unfunded', 'between dollars')
 SMALL = 300.0
 WINDOW = 50
@@ -156,21 +189,48 @@ def points_of(facts: QuoteFacts, access: tuple[float, ...]) -> tuple[Point, ...]
                              order=cash.order, access=access)
 
 
-def piece_ends(facts: QuoteFacts, convert: bool, limit: int = 400) -> tuple[list[float], list[float]]:
-    """Return the piece ends of one pass inside (M, capacity): (with a declared jump, without one).
+@dataclass(frozen=True)
+class Piece:
+    """One piece of a pass's margin inside (M, capacity): its ends, its curve, whether it falls, its jump rules."""
 
-    Used only to aim a case; the checks never read it.
+    start: float
+    end: float
+    curve: float
+    falling: bool
+    jumps: frozenset[str]
+
+
+def pieces(facts: QuoteFacts, convert: bool, limit: int = 400) -> tuple[Piece, ...]:
+    """Return the pieces of one pass from the forced distribution to capacity, by the engine's local quote.
+
+    Used only to aim a case and to name the targets a base year holds; the checks never read it.
+    A piece falls when its slope at either end is below zero. ``jumps`` are the rules with a
+    declared jump at the piece's end.
     """
     allocation = facts.allocation
-    pos, jumps, knots = allocation.mandatory, [], []
+    pos, found = allocation.mandatory, []
     for _ in range(limit):
         local = local_quote(facts, pos, convert)
-        end = pos + local.distance
+        end = min(pos + local.distance, allocation.capacity)
+        _, slope, curve = local.piece
+        found.append(Piece(pos, end, curve, slope < 0 or slope + 2 * curve * (end - pos) < 0,
+                           frozenset(change.rule for change in local.changes if change.jump)))
         if not end < allocation.capacity:
             break
-        (jumps if any(change.jump for change in local.changes) else knots).append(end)
         pos = end
-    return jumps, knots
+    return tuple(found)
+
+
+def piece_targets(facts: QuoteFacts, convert: bool, target: str) -> list[float]:
+    """Return the draws of one piece target: a piece end with or without a jump, a staircase step or a curve."""
+    capacity = facts.allocation.capacity
+    found = pieces(facts, convert)
+    if target == 'quadratic':
+        return [(piece.start + piece.end) / 2 for piece in found if piece.curve != 0.0 and piece.end - piece.start > 0.01]
+    ends = [piece for piece in found if piece.end < capacity]
+    if target == 'staircase':
+        return [piece.end for piece in ends if STAIRCASE in piece.jumps]
+    return [piece.end for piece in ends if bool(piece.jumps) == (target == 'jump')]
 
 
 def build(recipe: Recipe) -> Case:
@@ -195,83 +255,154 @@ def _margin(facts: QuoteFacts, draw: float, convert: bool) -> float:
     return float(quote_cash(facts, draw, convert).margin)
 
 
-def generate(seed: int) -> Case | None:
-    """Make the case of one seed, or ``None`` when its stratum has no base year that holds the target.
+@dataclass(frozen=True)
+class Spec:
+    """What a seed asks for, derived from inputs only (nightly design N8): its stratum and whether it is small."""
 
-    Seeds cycle through the state quotes, then the targets, then yielding or not, so any run of
-    ``2 x states x targets`` seeds visits every (state, target, yielding) cell once.
+    seed: int
+    state: str
+    target: str
+    yielding: bool
+    small: bool
+
+    @property
+    def key(self) -> str:
+        """Return the text that seeds this case's random streams: master seed, generator version, seed."""
+        return f'{MASTER_SEED} v{GENERATOR_VERSION} {self.seed}'
+
+
+def derive(seed: int) -> Spec:
+    """Derive a seed's stratum and size from the stratum table, the master seed and the generator version.
+
+    A pure function of its inputs: it reads no base year and calls no engine. Seeds cycle
+    through ``STRATA``, so any ``len(STRATA)`` seeds in a row visit every stratum once.
     """
-    states = sorted(by_state())
-    state = states[seed % len(states)]
-    target = TARGETS[(seed // len(states)) % len(TARGETS)]
-    yielding = (seed // (len(states) * len(TARGETS))) % 2 == 1
-    rng = random.Random(f'h3-2 seed {seed}')
-    candidates = [base for base in by_state()[state] if target in kinds(base) and (
+    state, target, yielding = STRATA[seed % len(STRATA)]
+    small = random.Random(f'{MASTER_SEED} v{GENERATOR_VERSION} {seed} small').random() < 0.1
+    return Spec(seed, state, target, yielding, small)
+
+
+@dataclass
+class Attempt:
+    """What building one seed's case did: the case, or the reason none was built, and every try counted."""
+
+    spec: Spec
+    case: Case | None = None
+    reason: str = ''
+    tries: Counter[str] = field(default_factory=Counter)
+    reviews: list[str] = field(default_factory=list)
+
+
+def candidates(state: str, target: str, yielding: bool) -> list[schedule_cases.Year]:
+    """Return the base years of a stratum: the state's years that hold the target (and $100 to sell, yielding)."""
+    return [base for base in by_state().get(state, ()) if target in kinds(base) and (
         not yielding or base.cash.taxable_available >= 100.0)]
-    rng.shuffle(candidates)
-    small = rng.random() < 0.1
-    for base in candidates[:20]:
-        found = _aim(base, target, yielding, small, rng, seed)
-        if found is not None:
+
+
+def attempt(seed: int) -> Attempt:
+    """Build the case of one seed: up to 20 of its stratum's base years are tried in a seeded order.
+
+    A seed without a case has one reason (``UNBUILT``); each try's result is counted, and a
+    try that needs review is named, since it is a year the walk could also review.
+    """
+    spec = derive(seed)
+    found = Attempt(spec)
+    rng = random.Random(f'{spec.key} aim')
+    bases = candidates(spec.state, spec.target, spec.yielding)
+    rng.shuffle(bases)
+    for base in bases[:20]:
+        case = _aim(base, spec, rng, found)
+        if case is not None:
+            found.case = case
+            found.tries['built'] += 1
             return found
-    return None
+    tried = set(found.tries) - {REFUSED_ONCE}
+    found.reason = ('no candidate base year' if not bases else 'needs review' if found.reviews
+                    else 'every fact refused' if tried == {'refused fact'} else 'no aim point')
+    return found
+
+
+def generate(seed: int) -> Case | None:
+    """Return the case of one seed, or ``None`` when none could be built (``attempt`` says why)."""
+    return attempt(seed).case
 
 
 @cache
 def kinds(base: schedule_cases.Year) -> frozenset[str]:
-    """Return the target kinds a base year holds as recorded (a yield or a cut can still remove one)."""
+    """Return the target kinds a base year holds as recorded (a yield or a cut can still remove one).
+
+    ``falling`` marks a year with a falling piece and ``review`` one whose pieces need review;
+    neither is a target, and the stratum test holds both at none in the pool.
+    """
     facts = base.facts
     try:
-        jumps, knots = piece_ends(facts, facts.conversion)
+        found_pieces = pieces(facts, facts.conversion)
     except NeedsReview:
-        return frozenset()
+        return frozenset({'review'})
     low, high = facts.allocation.mandatory, facts.allocation.capacity
-    names = {point.name.split('_')[0] for point in points_of(facts, access_of(base)) if low < point.draw < high}
+    points = points_of(facts, access_of(base))
+    names = {point.name.split('_')[0] for point in points if low < point.draw < high}
+    ends = [piece for piece in found_pieces if piece.end < high]
     found = {'mandatory', 'interior'}
-    found |= {'jump'} if jumps else set()
-    found |= {'knot'} if knots else set()
+    found |= {'jump'} if any(piece.jumps for piece in ends) else set()
+    found |= {'knot'} if any(not piece.jumps for piece in ends) else set()
+    found |= {'staircase'} if any(STAIRCASE in piece.jumps for piece in ends) else set()
+    found |= {'quadratic'} if any(piece.curve != 0.0 and piece.end - piece.start > 0.01
+                                  for piece in found_pieces) else set()
+    found |= {'falling'} if any(piece.falling for piece in found_pieces) else set()
     found |= {'exhaustion'} if names & {'brokerage', 'traditional'} else set()
-    found |= {'roth layer'} if 'roth' in names and any(point.name.startswith('roth_layer') and low < point.draw < high
-                                                       for point in points_of(facts, access_of(base))) else set()
+    found |= {'roth layer'} if any(point.name.startswith('roth_layer') and low < point.draw < high
+                                   for point in points) else set()
     return frozenset(found)
 
 
-def _aim(base: schedule_cases.Year, target: str, yielding: bool, small: bool, rng: random.Random,
-         seed: int) -> Case | None:
-    """Try to aim one base year at the target; return the case, or ``None`` when the year has no such target."""
+def empty_strata() -> frozenset[tuple[str, str, bool]]:
+    """Return the (state, target, yielding) cells no base year of the pool can reach, computed from ``kinds``."""
+    return frozenset(cell for cell in itertools.product(sorted(by_state()), TARGETS, (False, True))
+                     if not candidates(*cell))
+
+
+def _aim(base: schedule_cases.Year, spec: Spec, rng: random.Random, found: Attempt) -> Case | None:
+    """Try to aim one base year at the target; return the case, or ``None`` with the reason counted in ``found``."""
     cash = base.cash
     mandatory = float(cash.mandatory)
     taxable, traditional = float(cash.taxable_available), float(cash.traditional_available)
-    if small:
+    if spec.small:
         room = rng.uniform(5.0, SMALL)
         share = rng.random() if taxable > 0 else 0.0
         taxable = round(min(taxable, room * share), 2)
         traditional = mandatory + max(0.0, min(traditional - mandatory, room - taxable))
-    interest = round(taxable * rng.uniform(0.005, 0.06), 2) if yielding else 0.0
-    dividends = round(taxable * rng.uniform(0.0, 0.04), 2) if yielding else 0.0
-    plain = Recipe(seed, f'{base.household} {base.year}', target, yielding, small, taxable, traditional, interest,
-                   dividends, float(cash.required_spending))
+    interest = round(taxable * rng.uniform(0.005, 0.06), 2) if spec.yielding else 0.0
+    dividends = round(taxable * rng.uniform(0.0, 0.04), 2) if spec.yielding else 0.0
+    plain = Recipe(spec.seed, f'{base.household} {base.year}', spec.target, spec.yielding, spec.small, taxable,
+                   traditional, interest, dividends, float(cash.required_spending))
     try:
         case = _built(plain)
     except ValueError:
         # A Kansas return refuses less interest than its U.S. obligation interest: keep the year's own at least.
+        found.tries[REFUSED_ONCE] += 1
         income = base.income
         plain = replace(plain, interest=max(interest, float(income.investment_interest)),
                         dividends=max(dividends, float(income.qualified_dividends)))
         try:
             case = _built(plain)
         except ValueError:
+            found.tries['refused fact'] += 1
             return None
     facts = case.year.facts
     convert, allocation = facts.conversion, facts.allocation
     low, high = allocation.mandatory, allocation.capacity
     if not high > low:
+        found.tries['no room after the change'] += 1
         return None
     try:
-        aims = _targets(facts, convert, case.access, target, rng)
-    except NeedsReview:
+        aims = _targets(facts, convert, case.access, spec.target, rng)
+    except NeedsReview as review:
+        found.tries['needs review'] += 1
+        found.reviews.append(f'{plain.base}: {review}')
         return None
     if not aims:
+        found.tries['no aim point'] += 1
         return None
     at = rng.choice(aims)
     if rng.random() < 0.25:
@@ -302,9 +433,8 @@ def _targets(facts: QuoteFacts, convert: bool, access: tuple[float, ...], target
         return [low]
     if target == 'interior':
         return [rng.uniform(low, high)]
-    if target in ('jump', 'knot'):
-        jumps, knots = piece_ends(facts, convert)
-        return jumps if target == 'jump' else knots
+    if target in ('jump', 'knot', 'staircase', 'quadratic'):
+        return piece_targets(facts, convert, target)
     points = points_of(facts, access)
     wanted = ('roth_layer',) if target == 'roth layer' else ('brokerage', 'traditional')
     return [point.draw for point in points if point.name.startswith(wanted) and low < point.draw < high]
@@ -356,23 +486,32 @@ def check(case: Case, *, solve: Callable[..., tuple[FundingResult, tuple[Selecti
     quote = lambda amount: _margin(facts, amount, chosen.convert)  # noqa: E731
     points = points_of(facts, case.access)
     flat = not _legal_by_quote(draw, facts, points, quote)
+    w2: list[str] = []  # disagreements that may be W2; kept whole, and W2 only if the case has W2's shape
     if flat:
         if draw in chosen.points:
-            checked.known.append((W2, f'C9 the walk posts {draw!r}, a listed edge where the quote shows no jump'))
+            w2.append(f'C9 the walk posts {draw!r}, a listed edge where the quote shows no jump')
         else:
             checked.problems.append(f'C9 the walk posts {draw!r}, not a legal request by the quote')
+    enumerator: list[str] = []
     if (float(result.requested_draw).hex(), result.status, chosen.convert) != (
             legal.draw.hex(), 'Funded' if legal.funded else 'Unfunded', legal.convert):
         text = (f'C1 walk {float(result.requested_draw)!r} {result.status} pass {chosen.convert} but '
                 f'the enumerator {legal.draw!r} funded={legal.funded} pass {legal.convert}')
         missed = (not flat and draw != math.floor(draw) and result.status == 'Funded' and legal.funded
                   and chosen.convert == legal.convert and draw < total(legal.draw, mandatory) and pays(quote(draw)))
-        if flat:
-            pass
-        elif missed:
+        listed = total(legal.draw, mandatory)
+        same = result.status == 'Funded' and legal.funded and chosen.convert == legal.convert
+        if missed:
             checked.known.append((E1, text))
+        elif same and not flat and not _legal_by_quote(listed, facts, points, quote) and _next_legal(
+                listed, facts, points, quote) == draw:
+            checked.known.append((E2, text))
+        elif (same and listed < draw and listed != math.floor(listed) and listed not in chosen.points
+              and (round(listed * 100) + 1) / 100 in chosen.points and pays(quote(listed))
+              and _legal_by_quote(listed, facts, points, quote)):
+            checked.known.append((W3, text))
         else:
-            checked.problems.append(text)
+            enumerator.append(text)
     if any(p.counters.bisection_steps or p.counters.cent_searches for p in passes):
         checked.problems.append('C4 the walk bisected or searched cents')
     oracle = jump_inventory.oracle_answer(year.tax, year.income, year.cash, exact=year.exact, access=case.access)
@@ -391,16 +530,40 @@ def check(case: Case, *, solve: Callable[..., tuple[FundingResult, tuple[Selecti
     elif not oracle.funded and funded:
         _before_c('C2 the walk funds', draw, quote(draw), math.inf, checked.problems, checked.allowance)
     checked.problems += _window(quote, draw, funded, mandatory, facts.allocation.capacity)
+    reference: list[str] = []
+    answer: tuple[float, float, bool] | None = None
+    used = chosen.convert
     if case.recipe.small:
-        found, swept = _small(facts, case.access, year.exact, draw, funded, chosen.convert)
-        if flat:
-            checked.known += [(W2, text) for text in found]
-        else:
-            checked.problems += found
+        reference, swept, answer, used = _small(facts, case.access, year.exact, draw, funded, chosen.convert)
         checked.swept_cents += swept
+    if w2:
+        # W2's shape: a funded walk on a listed edge the quote does not jump at, where the true answer is the
+        # next legal request by the quote, at or before the next whole dollar; the enumerator (when it differs)
+        # and the reference (on a small case) give exactly that request, funded, in the walk's pass.
+        after = _next_legal(draw, facts, points, quote)
+        shaped = funded and after is not None and pays(quote(after)) and (not enumerator or (
+            legal.funded and legal.convert == chosen.convert and total(legal.draw, mandatory) == after)) and (
+            answer is None or (answer[0] == after and answer[2] and used == chosen.convert))
+        if shaped:
+            checked.known.append((W2, '; '.join(w2 + enumerator + reference)))
+        else:
+            checked.problems += [f'not W2\'s shape (next legal request by the quote {after!r}): {text}'
+                                 for text in w2 + enumerator + reference]
+    else:
+        checked.problems += enumerator + reference
     if probe:
         checked.probe_gap = _midpoints(facts, chosen.convert, checked.problems)
     return checked
+
+
+def _next_legal(draw: float, facts: QuoteFacts, points: tuple[Point, ...],
+                quote: Callable[[float], float]) -> float | None:
+    """Return the first request after ``draw`` that is legal by the quote, up to the next whole dollar or capacity."""
+    capacity = float(facts.allocation.capacity)
+    stop = min(float(math.floor(draw) + 1), capacity)
+    cents = {count / 100 for count in range(round(draw * 100) + 1, round(stop * 100) + 1)}
+    found = sorted({amount for amount in cents | {stop} | {point.draw for point in points} if draw < amount <= stop})
+    return next((amount for amount in found if _legal_by_quote(amount, facts, points, quote)), None)
 
 
 def _legal_by_quote(draw: float, facts: QuoteFacts, points: tuple[Point, ...], quote: Callable[[float], float]) -> bool:
@@ -478,8 +641,11 @@ def _window(quote: Callable[[float], float], draw: float, funded: bool, mandator
 
 
 def _small(facts: QuoteFacts, access: tuple[float, ...], exact: bool, draw: float, funded: bool,
-           convert: bool) -> tuple[list[str], int]:
-    """C7: the reference's legal set over every cent of a small domain, jumps from the sweep, equals the walk."""
+           convert: bool) -> tuple[list[str], int, tuple[float, float, bool], bool]:
+    """C7: the reference's legal set over every cent of a small domain, jumps from the sweep, equals the walk.
+
+    Returns the problems, the cents swept, the reference's answer (draw, margin, pays) and its pass.
+    """
     allocation = facts.allocation
     mandatory, capacity = float(allocation.mandatory), float(allocation.capacity)
     low, high = math.ceil(mandatory * 100), math.floor(capacity * 100)
@@ -497,7 +663,7 @@ def _small(facts: QuoteFacts, access: tuple[float, ...], exact: bool, draw: floa
     if (float(answer[0]).hex(), answer[2], used) != (draw.hex(), funded, convert):
         problems.append(f'C7 the reference over every cent gives {answer[0]!r} funded={answer[2]} pass {used}, '
                         f'the walk {draw!r} funded={funded} pass {convert}')
-    return problems, (high - low + 1) * len(passes)
+    return problems, (high - low + 1) * len(passes), answer, used
 
 
 def _midpoints(facts: QuoteFacts, convert: bool, problems: list[str]) -> float:
