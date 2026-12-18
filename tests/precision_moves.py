@@ -252,6 +252,8 @@ FIRST_MOVE_CAUSES = {
 # What a market section says of the allowance: its figures hold no posted margin.
 ALLOWANCE_NOT_MEASURED = ('not measured: a market figure holds no posted margin; test_risk_funding_direct.'
                           'MarketPathTests counts the allowance on the engine')
+# What an Oregon section says of the bound: a rule change, no move is held to the precision bound.
+BOUND_NOT_APPLIED = 'not applied: a rule change; O6 holds the base plans in test_oregon_move_bound'
 # A funding request that moves by this much or more is a selection flip; a smaller move is float dust, held to U3.
 SELECTION_FLIP = 0.005
 # The U3 bound, in units in the last place of the largest amount to date, a year since the first move.
@@ -643,16 +645,19 @@ class OregonCounts(FundingCounts):
 
     ``moved_outside_oregon`` names each moved place of a plan or path whose state is not
     Oregon (the Example plan, which holds the endings and the stress codes, is Texas): each
-    refuses the stage. No move is held to a bound.
+    refuses the stage. No move is held to a bound here, so the section says so (``BOUND_NOT_APPLIED``)
+    in place of a share of a bound; O6 holds the base plans' moved years in ``test_oregon_move_bound``.
     """
 
     oregon: tuple[str, ...] = ()
     moved_outside_oregon: list[str] = field(default_factory=list)
 
     def stored(self) -> dict[str, Any]:
-        """Return the counts as ``FundingCounts`` stores them, without the plans that frame them."""
+        """Return the counts as ``FundingCounts`` stores them, without the plans that frame them or a bound's share."""
         found = super().stored()
         del found['oregon']
+        for name in ('worst_share_of_the_bound', 'worst_share_of_the_bound_at', 'moves_outside_the_bound'):
+            found[name] = BOUND_NOT_APPLIED
         return found
 
     def defects(self) -> int:

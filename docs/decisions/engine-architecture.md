@@ -150,7 +150,16 @@ from the statutory base amounts at an assumed CPI:
   amount for every typed rate from 0.00% to 10.00% in steps of 0.01% and every year to 2105 equals the exact
   decimal amount (790,790 amounts, `tests/test_oregon_dor_basis.py`).
 - Drift from the statute is a named planning assumption: the statute indexes from its own base years by the
-  CPI, so a future Department of Revenue figure may differ from the anchor times the plan's index.
+  CPI, so a future Department of Revenue figure may differ from the anchor times the plan's index. With H the
+  year's tax index, the drift is bounded:
+  - deduction: the Department's unrounded figure lies in [5,800, 5,805) Joint and [2,900, 2,905) Single, so
+    the planner's deduction is low by under 5 x H (2.5 x H Single), and the tax is high by under 0.495 x H;
+  - floors: the unrounded floors are 4,566.52 and 11,416.31, so the planner's floors are low by under
+    16.53 x H + 50, and the tax is high by under 0.02 x (16.53 x H + 50) per floor per filer;
+  - caps: the unrounded caps are 8,765.22 down to 1,753.04, so the caps are low by under 15.22 x H + 50
+    (3.05 x H + 50 for the 1,750 cap), and the tax is high by under 0.099 x that when the cap binds;
+  - credit: the Department's unrounded credit lies in [259.5, 260.5), so the credit is off by under 0.5 x H
+    per filer, either way.
 
 This supersedes the A8 example requests of 722 and 53 dollars: on this basis they are 733 and 64.
 

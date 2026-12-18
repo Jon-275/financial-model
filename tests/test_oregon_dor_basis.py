@@ -33,7 +33,9 @@ from unittest import TestCase
 from unittest.mock import patch
 
 import audit_cases
+import oregon_shared_quote as oregon_twin
 import schedule_cases
+import state_rules
 import state_tax_table as table
 from risk_engine import oregon_shared_quote as oregon
 from risk_engine.facts import compound
@@ -166,6 +168,108 @@ class AnchorTests(TestCase):
         self.assertEqual(amounts(0.97).joint_deduction, 5_625)
 
 
+def just_below(target: float, anchor: int, offset: float) -> tuple[float, float]:
+    """Return an index whose product with ``anchor`` lies ``offset`` below ``target``, and that product."""
+    index = (target - offset) / anchor
+    return index, anchor * index
+
+
+class OrderTests(TestCase):
+    """O2's order, pinned by values where another order rounds differently.
+
+    The O3 sweep has no point where moving the guard after the division, or dropping it from the
+    credit, changes an amount, so these points are built for it: an amount 2e-9 (2e-8 for a
+    multiple of 50) below a multiple, and a credit 5e-10 below a half. Each precondition is
+    checked, so the point keeps telling the orders apart.
+    """
+
+    def test_the_guard_is_added_before_the_division(self) -> None:
+        """``m * floor((v + g) / m)``, not ``m * floor(v / m + g)``: just below a multiple stays below it."""
+        guard = oregon.INDEX_GUARD
+        for name, anchor, target, offset, multiple in (('joint deduction', 5_800, 5_945, 2e-9, 5),
+                                                       ('single deduction', 2_900, 2_970, 2e-9, 5),
+                                                       ('lower floor', 4_550, 4_650, 2e-8, 50),
+                                                       ('middle floor', 11_400, 11_650, 2e-8, 50),
+                                                       ('cap 1', 8_750, 8_950, 2e-8, 50)):
+            index, value = just_below(target, anchor, offset)
+            with self.subTest(name=name):
+                self.assertEqual(floor((value + guard) / multiple), target // multiple - 1, 'precondition')
+                self.assertEqual(floor(value / multiple + guard), target // multiple, 'precondition')
+                self.assertEqual(engine_amount(name, index), target - multiple)
+
+    def test_the_credit_adds_the_guard_before_the_half(self) -> None:
+        """``floor(v + g + 1/2)``: a credit 5e-10 below 266.5 is 267 with the guard and would be 266 without it."""
+        index, value = just_below(266.5, 260, 5e-10)
+        self.assertEqual(floor(value + .5), 266, 'precondition')
+        self.assertEqual(floor(value + oregon.INDEX_GUARD + .5), 267, 'precondition')
+        self.assertEqual(amounts(index).exemption_credit, 267)
+
+
+# The year amounts each state's indexed parameters round (``state_rules._rounded``), by indexing group.
+ROUNDED = {**{f'{state_rules.FLOOR} {n}': 'brackets' for n in range(2, table.BRACKETS + 1)},
+           state_rules.STANDARD: 'standard deduction', state_rules.UNIT: 'exemption credit',
+           state_rules.START: 'credit phase-out',
+           **{f'{state_rules.CAP} {n}': 'federal tax subtraction caps' for n in range(1, table.TIERS + 1)}}
+
+
+def resolve(key: str) -> str:
+    """Resolve a candidate or projection key to a parenthesized stand-in reference."""
+    return f'(P!{key}9)'
+
+
+class GuardFormulaTests(TestCase):
+    """The guard in the formulas the workbook is written with, read as text: no LibreOffice, no Excel.
+
+    Calc's FLOOR snaps a product to 15 digits, so a Calc run may not see a dropped guard; Excel
+    and VBA have no such snap, and K-4 ports this order. These tests hold the order in the text.
+    """
+
+    def test_the_guard_row_is_406_and_only_oregon_has_one(self) -> None:
+        """Row 406, appended after the last v1.7.0 row: Oregon one billionth of a dollar, every other state 0."""
+        self.assertEqual(table.row_numbers()[table.GUARD], 406)
+        row = next(row for row in table.rows() if row.name == table.GUARD)
+        self.assertEqual({state: row.value(state) for state in table.STATE_COLUMNS},
+                         {state: (oregon.INDEX_GUARD if state == 'OR' else 0) for state in table.STATE_COLUMNS})
+
+    def test_every_indexed_year_amount_adds_the_guard_before_it_divides(self) -> None:
+        """Each of the 20 rounded year amounts reads ``m*ROUNDDOWN((amount+guard)/m+(mode=1)/2,digits)``; no other does.
+
+        Checked for the selected column, the Oregon column and a state picked by index (the dispatch build).
+        """
+        self.assertEqual(len(ROUNDED), (table.BRACKETS - 1) + 3 + table.TIERS)
+        y = state_rules.YearAmounts('Y', 10)
+        for col in (state_rules.column(), state_rules.column(table.STATE_COLUMNS['OR']), state_rules.selected_by('$Z$1')):
+            written = state_rules.year_amounts(resolve, '(P!F9)="Single"', col, y)
+            guard = col(table.GUARD)
+            for name, formula in written.items():
+                with self.subTest(column=col.letter if col.index is None else col.index, amount=name):
+                    if name not in ROUNDED:
+                        self.assertNotIn(guard, formula)
+                        continue
+                    group = ROUNDED[name]
+                    multiple = f'MAX(1,{state_rules._setting(col, group, "multiple")})'
+                    mode = state_rules._setting(col, group, 'mode')
+                    self.assertEqual(formula.count(guard), 1)
+                    self.assertIn(f'{multiple}*ROUNDDOWN((', formula)
+                    self.assertIn(f'+{guard})/{multiple}+({mode}=1)/2,({mode}=0)*100)', formula)
+
+    def test_the_legacy_twin_adds_the_guard_before_each_rounding(self) -> None:
+        """The twin's deductions, cap, floors and credit each add 1E-09 before FLOOR or ROUNDDOWN rounds."""
+        guard = f'{oregon.INDEX_GUARD!r}'.upper()
+        self.assertEqual(guard, '1E-09')
+        text = ' '.join(oregon_twin.quote_fields(resolve, '(P!F9)="Single"').values())
+        index = resolve('H')
+        for rounding in (f'FLOOR(2900*{index}+1E-09,5)', f'FLOOR(5800*{index}+1E-09,5)',
+                         f'FLOOR(INDEX({{8750,7000,5250,3500,1750,0}},1+', f'*{index}+1E-09,50)',
+                         f'FLOOR(4550*MAX(1,{index})+1E-09,50)', f'FLOOR(11400*MAX(1,{index})+1E-09,50)',
+                         f'ROUNDDOWN(260*{index}+1E-09+1/2,0)'):
+            with self.subTest(rounding=rounding):
+                self.assertIn(rounding, text)
+        self.assertEqual(text.count('FLOOR('), text.count('+1E-09,'))
+        self.assertEqual(text.count('ROUNDDOWN('), text.count('+1E-09+1/2,0)'))
+        self.assertEqual((text.count('FLOOR('), text.count('ROUNDDOWN(')), (5, 1))
+
+
 class DecimalIntentTests(TestCase):
     """O3: the sweep of 1,001 rates, 79 years and ten amounts."""
 
@@ -253,6 +357,25 @@ class SourceTableTests(TestCase):
         self.assertEqual(differing, [('432.25', '432')])
 
 
+LRO_SOURCE = 'https://www.oregonlegislature.gov/lro/Documents/Basic%20Facts%202026.pdf'
+OR_ESTIMATE_SOURCE = 'https://www.oregon.gov/dor/forms/FormsPubs/publication-or-estimate_101-026_2026.pdf'
+
+
+def policy_problems(before_or1: bool) -> list[str]:
+    """Name what is wrong with the Oregon policy's version and source for the tracked workbook.
+
+    Before OR-1 (no guard row) they stay as v1.7.0 saved them. After the rebuild the version is
+    not v1 and the source is OR-ESTIMATE 2026.
+    """
+    version, source = OREGON_SHARED_POLICY.version, OREGON_SHARED_POLICY.income_source
+    if before_or1:
+        return [problem for problem, wrong in ((f'version {version} is not or-individual-v1', version != 'or-individual-v1'),
+                                               (f'source {source} is not the LRO document', source != LRO_SOURCE)) if wrong]
+    return [problem for problem, wrong in (('the version is still or-individual-v1', version == 'or-individual-v1'),
+                                           (f'source {source} is not OR-ESTIMATE 2026', source != OR_ESTIMATE_SOURCE))
+            if wrong]
+
+
 class PricingPathTests(TestCase):
     """O9 by name, and the basis the policy names."""
 
@@ -275,12 +398,12 @@ class PricingPathTests(TestCase):
     def test_the_policy_and_the_reference_default_name_the_department_of_revenue(self) -> None:
         """The table sources cite OR-ESTIMATE 2026; the reference's 2026 default basis is OR_ESTIMATE_2026.
 
-        The policy's version and source stay as v1.7.0 saved them (or-individual-v1, the LRO document): the saved
-        workbook's record names the version and a saved plan's policy is compared whole, so both move with the
-        release rebuild of the workbook. Named here so the release cannot miss them.
+        The policy's version and source stay as v1.7.0 saved them (or-individual-v1, the LRO document) while the
+        tracked workbook predates OR-1: the saved workbook's record names the version and a saved plan's policy is
+        compared whole. Once the tracked workbook has the guard row (the release rebuild), the version must move
+        past v1, so a record priced on the LRO basis is refused as stale, and the source must be OR-ESTIMATE 2026.
         """
-        self.assertEqual((OREGON_SHARED_POLICY.version, OREGON_SHARED_POLICY.income_source),
-                         ('or-individual-v1', 'https://www.oregonlegislature.gov/lro/Documents/Basic%20Facts%202026.pdf'))
+        self.assertEqual(policy_problems(audit_cases.priced_before_or1(audit_cases.WORKBOOK)), [])
         self.assertIn('OR: DoR estimated 2026 figure (OR-ESTIMATE 2026)', table._SOURCES['deductions'])
         inputs = OregonIncomeInputs(federal_agi=50_000.0, federally_taxable_social_security=0.0,
                                     federal_tax=OregonFederalTaxInputs(federal_form_1040_line_22=0.0,

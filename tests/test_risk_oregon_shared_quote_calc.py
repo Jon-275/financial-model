@@ -113,11 +113,14 @@ class OregonSharedQuoteCalcTests(TestCase):
                                                     f'({COLUMNS["F"]}{early})="Single"')
         for key in OUTPUTS:
             cells[f'{COLUMNS[key]}{early}'] = '=' + formulas[key]
-        # The host check: the Joint deduction at 2.5% in 2027 with no guard and with it, from a typed index.
+        # The host check: the Joint deduction at 2.5% in 2027 with no guard and with it, from a typed index, in
+        # the twin's FLOOR form and in the form the workbook ships (state_rules._rounded, mode 2 = down).
         host = early + 1
         cells[f'A{host}'], cells[f'B{host}'] = 1.025, 0.000000001
         cells[f'C{host}'] = f'=FLOOR(5800*A{host},5)'
         cells[f'D{host}'] = f'=FLOOR(5800*A{host}+B{host},5)'
+        cells[f'E{host}'] = f'=MAX(1,5)*ROUNDDOWN((5800*A{host}+0)/MAX(1,5)+(2=1)/2,(2=0)*100)'
+        cells[f'F{host}'] = f'=MAX(1,5)*ROUNDDOWN((5800*A{host}+B{host})/MAX(1,5)+(2=1)/2,(2=0)*100)'
         plan = {'order': [SHEET], 'cells': {SHEET: cells}}
         with TemporaryDirectory(prefix='oregon-shared-quote-') as folder:
             directory = Path(folder)
@@ -129,7 +132,7 @@ class OregonSharedQuoteCalcTests(TestCase):
                 sheet = book[SHEET]
                 cls.values = {(row, key): sheet[f'{COLUMNS[key]}{row}'].value
                               for row in range(2, early + 1) for key in OUTPUTS}
-                cls.host = (sheet[f'C{host}'].value, sheet[f'D{host}'].value)
+                cls.host = tuple(sheet[f'{column}{host}'].value for column in 'CDEF')
         cls.early = early
 
     def test_workbook_matches_the_python_rules(self) -> None:
@@ -198,12 +201,17 @@ class OregonSharedQuoteCalcTests(TestCase):
                 self.assertAlmostEqual(self.values[row, 'AS'], quote.taxable_income, delta=1e-6)
 
     def test_the_guard_gives_the_decimal_deduction_on_this_host(self) -> None:
-        """5,800 x 1.025 is 5,945 in decimals; with the guard Calc gives 5,945, and the run records what it gives without."""
-        unguarded, guarded = self.host
-        print(f'\nOregon guard host check (LibreOffice Calc): FLOOR(5800*1.025,5) = {unguarded}, '
-              f'with the 1e-9 guard = {guarded}')
-        self.assertEqual(guarded, 5_945)
-        self.assertIn(unguarded, (5_940, 5_945))
+        """5,800 x 1.025 is 5,945 in decimals; with the guard Calc gives 5,945 in both forms; the run records each without.
+
+        The forms are the twin's ``FLOOR(x+g,5)`` and the shipped ``m*ROUNDDOWN((x+g)/m+(mode=1)/2,digits)``.
+        """
+        floor_bare, floor_guarded, shipped_bare, shipped_guarded = self.host
+        print(f'\nOregon guard host check (LibreOffice Calc): FLOOR(5800*1.025,5) = {floor_bare}, with the 1e-9 guard '
+              f'{floor_guarded}; shipped 5*ROUNDDOWN((5800*1.025+g)/5,0) = {shipped_bare} with g = 0, '
+              f'{shipped_guarded} with g = 1e-9')
+        self.assertEqual((floor_guarded, shipped_guarded), (5_945, 5_945))
+        self.assertIn(floor_bare, (5_940, 5_945))
+        self.assertIn(shipped_bare, (5_940, 5_945))
 
     def test_a_year_before_the_published_schedule_is_not_priced(self) -> None:
         """2025 is #N/A in every Oregon figure of the workbook and refused by the Python quote."""
