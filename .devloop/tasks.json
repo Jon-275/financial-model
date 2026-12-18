@@ -21,7 +21,7 @@
         "tools/risk_engine/**",
         "tests/**"
       ],
-      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_risk_s3a_record",
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_risk_h3_jump_inventory test_risk_h3_cent_oracle",
       "depends_on": [
         "cp2-input-cap"
       ],
@@ -50,7 +50,7 @@
         "tests/**",
         "workbook/**"
       ],
-      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_engine_fields test_engine_facts_parity",
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_engine_facts_export test_engine_facts_mac test_engine_fixture test_risk_facts",
       "depends_on": [],
       "timeout": 3600
     },

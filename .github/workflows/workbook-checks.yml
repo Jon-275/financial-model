@@ -182,6 +182,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_reference_tables.py'
           env -u PYTHONPATH python -I -m unittest discover -s tests/reference -p 'test_*.py'
           python -m unittest discover -s tests -p 'test_docs_and_glossary.py'
+          python -m unittest discover -s tests -p 'test_devloop_tasks.py'
           python -m unittest discover -s tests -p 'test_workbook_ci_scope.py'
           python -m unittest discover -s tests -p 'test_workbook_ci_receipt.py'
           python -m unittest discover -s tests -p 'test_workbook_protection.py'
