@@ -6,7 +6,9 @@ Option Explicit
 ' EnginePlan_Load copies the blocks of the typed store (EngineInputs) into arrays once, in
 ' the load order of contracts/engine_facts.json: Plan, Law, Mix, OneOffs, Rules, Market,
 ' View, Samples. Market and View are checked for their place and not read: no fact uses
-' them. The facts read the plan through the procedures here, which port the readers of
+' them. A plan with confirmed payroll has a ninth block, Payroll, one row a confirmed year
+' (tests/engine_fixture.payroll_block writes it); without it the plan has no confirmed
+' payroll. The facts read the plan through the procedures here, which port the readers of
 ' tools/risk_engine/facts.py:
 '
 '   EnginePlan_Number   facts._number: an entered number; text, a logical value or a blank
@@ -17,6 +19,11 @@ Option Explicit
 '   EnginePlan_IsText   "inputs.values.get(row) == text", by a binary comparison;
 '   EnginePlan_Law      facts._law: a numeric law literal, or a computed law cell once
 '                       EnginePolicy_LawCells has put it in place.
+'
+' The payroll readers give a receipt's values as annual_payroll.AnnualPay.from_quote reads
+' them: EnginePlan_PayrollHas is "is not None", EnginePlan_PayrollWhole a whole number of
+' cents (or a year, or an age), EnginePlan_PayrollFlag whether a spouse, a workplace plan or
+' a health savings account is there, and EnginePlan_PayrollIsText a text comparison.
 '
 ' The Law block holds numbers only: the tax table's labels are blank here. A presence test
 ' on a law cell therefore sees only its numbers. No fact reads a label.
@@ -29,6 +36,7 @@ Private Const BLOCK_RULES As Long = 5
 Private Const BLOCK_MARKET As Long = 6
 Private Const BLOCK_VIEW As Long = 7
 Private Const BLOCK_SAMPLES As Long = 8
+Private Const BLOCK_PAYROLL As Long = 9
 Private Const BLOCK_TOTAL As Long = 8
 Private Const BINARY_COMPARE As Long = 0
 Private Const LONG_LIMIT As Long = 2147483647
@@ -47,6 +55,10 @@ Private mOneOffAmount() As Double
 Private mRule(1 To 4) As Boolean
 Private mSampleTotal As Long
 Private mSample() As Double
+Private mPayrollTotal As Long
+Private mPayrollKind() As Long
+Private mPayrollNumber() As Double
+Private mPayrollText() As String
 
 ' Stop with the engine's error number and a plain reason.
 ' Python: the ValueError engine_fixture.load_blocks and facts._number raise.
@@ -57,7 +69,7 @@ End Sub
 ' Check that block k of the store carries its name, and return its index.
 ' Python: the block order and names engine_fixture.load_blocks checks.
 Private Function BlockAt(ByVal k As Long, ByVal blockName As String) As Long
-    If EngineInputs_BlockTotal() <> BLOCK_TOTAL Then Refuse "The plan needs its eight input blocks."
+    If EngineInputs_BlockTotal() < BLOCK_TOTAL Then Refuse "The plan needs its eight input blocks."
     If StrComp(EngineInputs_BlockLabel(k), blockName, BINARY_COMPARE) <> 0 Then
         Refuse "The input blocks are not in their load order."
     End If
@@ -181,7 +193,43 @@ Private Sub LoadSamples()
     Next r
 End Sub
 
-' Load the eight input blocks of the typed store into the plan's arrays (engine_fixture.load_blocks).
+' Copy the Payroll block when the plan has one: each cell kept as its own type, a logical value
+' as 1 or 0. The years must be whole and ascend, as the rows engine_fixture.payroll_block writes do.
+' Python: engine_fixture.payroll_quotes, which reads the block back.
+Private Sub LoadPayroll()
+    Dim b As Long
+    Dim r As Long
+    Dim c As Long
+    mPayrollTotal = 0
+    If EngineInputs_BlockTotal() = BLOCK_TOTAL Then Exit Sub
+    b = BlockAt(BLOCK_PAYROLL, "Payroll")
+    If EngineInputs_ColumnTotal(b) <> PAYROLL_COLUMN_TOTAL Then Refuse "The Payroll block must be 35 columns."
+    mPayrollTotal = EngineInputs_RowTotal(b)
+    ReDim mPayrollKind(1 To mPayrollTotal, 1 To PAYROLL_COLUMN_TOTAL)
+    ReDim mPayrollNumber(1 To mPayrollTotal, 1 To PAYROLL_COLUMN_TOTAL)
+    ReDim mPayrollText(1 To mPayrollTotal, 1 To PAYROLL_COLUMN_TOTAL)
+    For r = 1 To mPayrollTotal
+        For c = 1 To PAYROLL_COLUMN_TOTAL
+            mPayrollKind(r, c) = EngineInputs_Kind(b, r, c)
+            mPayrollNumber(r, c) = 0
+            mPayrollText(r, c) = ""
+            If mPayrollKind(r, c) = ENGINE_CELL_NUMBER Then
+                mPayrollNumber(r, c) = EngineInputs_Number(b, r, c)
+            ElseIf mPayrollKind(r, c) = ENGINE_CELL_TEXT Then
+                mPayrollText(r, c) = EngineInputs_Text(b, r, c)
+            ElseIf mPayrollKind(r, c) = ENGINE_CELL_FLAG Then
+                If EngineInputs_Flag(b, r, c) Then mPayrollNumber(r, c) = 1
+            End If
+        Next c
+        If r > 1 Then
+            If PayrollWholeAt(r, PAYROLL_COLUMN_YEAR) <= PayrollWholeAt(r - 1, PAYROLL_COLUMN_YEAR) Then
+                Refuse "The Payroll block must list its years in order, no year twice."
+            End If
+        End If
+    Next r
+End Sub
+
+' Load the input blocks of the typed store into the plan's arrays (engine_fixture.load_blocks).
 Public Sub EnginePlan_Load()
     Dim b As Long
     mLoaded = False
@@ -194,6 +242,7 @@ Public Sub EnginePlan_Load()
     If EngineInputs_RowTotal(b) < MARKET_FIXED_ROWS Then Refuse "The Market block must hold its 13 settings."
     b = BlockAt(BLOCK_VIEW, "View")
     LoadSamples
+    LoadPayroll
     mLoaded = True
 End Sub
 
@@ -299,6 +348,58 @@ End Function
 Public Function EnginePlan_Sample(ByVal k As Long) As Double
     NeedLoaded
     EnginePlan_Sample = mSample(k)
+End Function
+
+' How many confirmed years the Payroll block holds: zero for a plan without the block.
+' Python: len(confirmed_payroll), and None for zero.
+Public Function EnginePlan_PayrollTotal() As Long
+    NeedLoaded
+    EnginePlan_PayrollTotal = mPayrollTotal
+End Function
+
+' Port of "value is not None" for one cell of a payroll row: True when the cell is not blank.
+Public Function EnginePlan_PayrollHas(ByVal r As Long, ByVal c As Long) As Boolean
+    NeedLoaded
+    EnginePlan_PayrollHas = (mPayrollKind(r, c) <> ENGINE_CELL_BLANK)
+End Function
+
+' A payroll cell that must hold whole cents (or a year, or an age) of fewer than 16 digits; a zero
+' is the plain zero. Python: the int of a receipt, which engine_fixture._payroll_cell holds to the same.
+Private Function PayrollWholeAt(ByVal r As Long, ByVal c As Long) As Double
+    Dim x As Double
+    Dim limit As Double
+    If mPayrollKind(r, c) <> ENGINE_CELL_NUMBER Then Refuse "A payroll amount that must be a number is not one."
+    x = mPayrollNumber(r, c)
+    limit = 1000000
+    limit = limit * 1000000
+    limit = limit * 1000
+    If EnginePlan_Whole(x) <> x Then Refuse "A payroll amount must be whole cents below 10^15."
+    If Abs(x) >= limit Then Refuse "A payroll amount must be whole cents below 10^15."
+    PayrollWholeAt = EnginePlan_Whole(x)
+End Function
+
+' The whole number in one cell of a payroll row (see PayrollWholeAt); any other content is refused.
+' Python: one int of the receipt AnnualPay.from_quote reads.
+Public Function EnginePlan_PayrollWhole(ByVal r As Long, ByVal c As Long) As Double
+    NeedLoaded
+    EnginePlan_PayrollWhole = PayrollWholeAt(r, c)
+End Function
+
+' A payroll cell that says whether something is there: a logical value, or the cell is refused.
+' Python: "quote.spouse is not None", "earner.workplace is not None" and "earner.hsa is not None".
+Public Function EnginePlan_PayrollFlag(ByVal r As Long, ByVal c As Long) As Boolean
+    NeedLoaded
+    If mPayrollKind(r, c) <> ENGINE_CELL_FLAG Then Refuse "A payroll cell that must be a logical value is not one."
+    EnginePlan_PayrollFlag = (mPayrollNumber(r, c) = 1)
+End Function
+
+' Port of "text == content" for a payroll cell: True only for a text cell equal to it, by binary comparison.
+Public Function EnginePlan_PayrollIsText(ByVal r As Long, ByVal c As Long, ByVal content As String) As Boolean
+    NeedLoaded
+    EnginePlan_PayrollIsText = False
+    If mPayrollKind(r, c) = ENGINE_CELL_TEXT Then
+        EnginePlan_PayrollIsText = (StrComp(mPayrollText(r, c), content, BINARY_COMPARE) = 0)
+    End If
 End Function
 
 ' Port of Python's int() on a number: Fix rounds toward zero. A zero result is the plain zero,

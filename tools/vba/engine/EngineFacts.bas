@@ -26,9 +26,19 @@ Option Explicit
 ' coverage choice that is not a whole number from 0 to 4 is refused here and in Python. A
 ' plan whose selected life-expectancy divisor is blank is refused, as in Python; an
 ' unselected divisor cell that is blank is not, where Python's table lookup would refuse it.
+'
+' Confirmed payroll (the last section) ports tools/risk_engine/annual_payroll.py and the
+' binding of AnnualModel._bind: a plan with a Payroll block must confirm every working year
+' and no other, each receipt is checked as AnnualPay.from_quote checks it, with Python's
+' reasons in Python's order, and a confirmed year has the PAY values of EngineFactFields.
+' Amounts are whole cents below 10^15, so every sum of cents is exact and cents / 100 is the
+' one correctly rounded division Python makes. A plan without the block has no confirmed
+' payroll. An empty mapping (confirmed, for no year) has no block: Python refuses it for a
+' plan with a working year, and here it cannot be told from no payroll.
 
 Private Const BASE_YEAR As Long = 2026
 Private Const FIRST_PUBLISHED_YEAR As Long = 2027
+Private Const FIXED_POSTING_YEAR As Long = 2027
 Private Const PROFILE_ROW As Long = 137
 Private Const HISTORY_FIRST_STATUS_ROW As Long = 138
 Private Const HISTORY_SECOND_STATUS_ROW As Long = 139
@@ -97,6 +107,8 @@ Private mAssume(1 To 13) As Double
 Private mFact() As Double
 Private mCell(1 To 35) As Double
 Private mBudgetHeld As Boolean
+Private mPayHeld() As Boolean
+Private mPay() As Double
 
 ' Stop with the engine's error number and a plain reason.
 ' Python: the ValueError facts raises.
@@ -1020,6 +1032,7 @@ Public Sub EngineFacts_Build(ByVal onSamples As Boolean)
         YearCells k
         YearFacts k
     Next k
+    BindPayroll
 End Sub
 
 ' How many plan years the facts hold.
@@ -1045,4 +1058,228 @@ End Function
 ' Python: the fields of facts.Assumptions.
 Public Function EngineFacts_Assume(ByVal place As Long) As Double
     EngineFacts_Assume = mAssume(place)
+End Function
+
+' ---- Confirmed payroll: tools/risk_engine/annual_payroll.py ----
+
+' Whole cents as dollars: one division by 100, as each amount of AnnualPay.from_quote is made.
+Private Function Dollars(ByVal cents As Double) As Double
+    Dollars = cents / 100
+End Function
+
+' Port of annual_payroll._cents for a wage below WAGE_LIMIT: Decimal(str(x)) rounded half up
+' at two places. str(x) is the shortest decimal text that reads back as x, so it is at or past a
+' half-cent bound (2c + 1) / 200 exactly when x is at or past the double nearest that bound: the
+' bound has at most 15 digits, so it is the shortest text of its own double, and the shortest
+' text rises with x. The cents are therefore the first c whose upper bound is above |x|. The
+' search starts one below Int(|x| * 100), which the product's rounding cannot push past the
+' answer. A negative wage rounds away from zero, and a zero result is the plain zero, as int() gives.
+Private Function WageCents(ByVal x As Double) As Double
+    Dim size As Double
+    Dim c As Double
+    size = Abs(x)
+    c = MaxOf(0, Int(size * 100) - 1)
+    Do While size >= (2 * c + 1) / 200
+        c = c + 1
+    Loop
+    If x < 0 Then
+        If c > 0 Then c = -c
+    End If
+    WageCents = c
+End Function
+
+' The payroll column of one owner: the primary's, or the spouse's PAYROLL_OWNER_COLUMNS further on.
+' Python: the attribute of quote.primary or quote.spouse.
+Private Function OwnerColumn(ByVal owner As Long, ByVal primaryColumn As Long) As Long
+    OwnerColumn = primaryColumn
+    If owner = 2 Then OwnerColumn = primaryColumn + PAYROLL_OWNER_COLUMNS
+End Function
+
+' One whole amount of one owner's receipt in payroll row r.
+' Python: an int attribute of a PayrollEarnerQuote or of its workplace or hsa quote.
+Private Function OwnerCents(ByVal r As Long, ByVal owner As Long, ByVal primaryColumn As Long) As Double
+    OwnerCents = EnginePlan_PayrollWhole(r, OwnerColumn(owner, primaryColumn))
+End Function
+
+' Whether one owner of payroll row r has a workplace plan, or a health savings account.
+' Python: "earner.workplace is not None" and "earner.hsa is not None".
+Private Function OwnerHas(ByVal r As Long, ByVal owner As Long, ByVal primaryColumn As Long) As Boolean
+    OwnerHas = EnginePlan_PayrollFlag(r, OwnerColumn(owner, primaryColumn))
+End Function
+
+' Port of AnnualPay.from_quote: check the receipt in payroll row r against plan year k, then
+' compute the year's payroll values. Each refusal has Python's reason and comes in Python's order.
+Private Sub YearPay(ByVal k As Long, ByVal r As Long)
+    Dim california As Boolean
+    Dim joint As Boolean
+    Dim hasFixed As Boolean
+    Dim unverified As Boolean
+    Dim owners As Long
+    Dim owner As Long
+    Dim quoteYear As Double
+    Dim limit As Double
+    Dim wage(1 To 2) As Double
+    Dim observed(1 To 2) As Double
+    Dim federal As Double
+    Dim ordinary As Double
+    Dim stateWages As Double
+    Dim payroll As Double
+    Dim sdi As Double
+    Dim traditional As Double
+    Dim match As Double
+    Dim hsa As Double
+    california = EnginePlan_PayrollIsText(r, PAYROLL_COLUMN_STATE, "CA")
+    If Not california Then
+        If Not EnginePlan_PayrollIsText(r, PAYROLL_COLUMN_STATE, "FL") Then
+            If Not EnginePlan_PayrollIsText(r, PAYROLL_COLUMN_STATE, "KS") Then
+                If Not EnginePlan_PayrollIsText(r, PAYROLL_COLUMN_STATE, "TX") Then
+                    Refuse "The annual payroll adapter requires a reviewed state."
+                End If
+            End If
+        End If
+    End If
+    joint = (mFact(k, FACT_FILING_STATUS) = CODE_FILING_STATUS_MFJ)
+    quoteYear = EnginePlan_PayrollWhole(r, PAYROLL_COLUMN_QUOTE_YEAR)
+    If quoteYear <> mFact(k, FACT_YEAR) Then Refuse "Payroll must match the annual return year, filing status and state."
+    If joint Then
+        If Not EnginePlan_PayrollIsText(r, PAYROLL_COLUMN_FILING_STATUS, "MFJ") Then
+            Refuse "Payroll must match the annual return year, filing status and state."
+        End If
+    ElseIf Not EnginePlan_PayrollIsText(r, PAYROLL_COLUMN_FILING_STATUS, "Single") Then
+        Refuse "Payroll must match the annual return year, filing status and state."
+    End If
+    If EnginePlan_PayrollHas(r, PAYROLL_COLUMN_PRIMARY_CALIFORNIA_WAGES) <> california Then
+        Refuse "Payroll must match the annual return year, filing status and state."
+    End If
+    owners = 1
+    If EnginePlan_PayrollFlag(r, PAYROLL_COLUMN_SPOUSE) Then owners = 2
+    If (owners = 2) <> joint Then Refuse "Payroll must match the confirmed year-end ages for each active owner."
+    For owner = 1 To owners
+        If Not EnginePlan_PayrollHas(r, OwnerColumn(owner, PAYROLL_COLUMN_PRIMARY_AGE)) Then
+            Refuse "Payroll must match the confirmed year-end ages for each active owner."
+        End If
+    Next owner
+    If OwnerCents(r, 1, PAYROLL_COLUMN_PRIMARY_AGE) <> mFact(k, FACT_AGE) Then
+        Refuse "Payroll must match the confirmed year-end ages for each active owner."
+    End If
+    If joint Then
+        If OwnerCents(r, 2, PAYROLL_COLUMN_PRIMARY_AGE) <> mFact(k, FACT_SPOUSE_AGE) Then
+            Refuse "Payroll must match the confirmed year-end ages for each active owner."
+        End If
+    End If
+    wage(1) = mFact(k, FACT_PRIMARY_WAGES)
+    wage(2) = mFact(k, FACT_SPOUSE_WAGES)
+    limit = 1000000
+    limit = limit * 1000000
+    observed(2) = 0
+    For owner = 1 To 2
+        If Not (Abs(wage(owner)) < limit) Then
+            Refuse "Payroll cannot be matched with projected wages of a trillion dollars or more."
+        End If
+        If owner <= owners Then observed(owner) = OwnerCents(r, owner, PAYROLL_COLUMN_PRIMARY_GROSS)
+    Next owner
+    If observed(1) <> WageCents(wage(1)) Then Refuse "Payroll must match the projected wages for each earner."
+    If observed(2) <> WageCents(wage(2)) Then Refuse "Payroll must match the projected wages for each earner."
+    hasFixed = False
+    unverified = (quoteYear <> FIXED_POSTING_YEAR Or california)
+    For owner = 1 To owners
+        If OwnerHas(r, owner, PAYROLL_COLUMN_PRIMARY_WORKPLACE) Then
+            If OwnerCents(r, owner, PAYROLL_COLUMN_PRIMARY_COMMITTED) <> 0 Then
+                Refuse "Payroll must classify existing committed contributions before posting them."
+            End If
+            If EnginePlan_PayrollHas(r, OwnerColumn(owner, PAYROLL_COLUMN_PRIMARY_FIXED_EMPLOYER)) Then hasFixed = True
+            If OwnerCents(r, owner, PAYROLL_COLUMN_PRIMARY_ROTH) <> 0 Then unverified = True
+        End If
+        If OwnerHas(r, owner, PAYROLL_COLUMN_PRIMARY_HSA) Then unverified = True
+    Next owner
+    If hasFixed And unverified Then Refuse "Confirmed fixed employer deposits require a verified annual posting."
+    federal = 0
+    stateWages = 0
+    traditional = 0
+    match = 0
+    hsa = 0
+    For owner = 1 To owners
+        federal = federal + OwnerCents(r, owner, PAYROLL_COLUMN_PRIMARY_FEDERAL_WAGES)
+        If california Then
+            If EnginePlan_PayrollHas(r, OwnerColumn(owner, PAYROLL_COLUMN_PRIMARY_CALIFORNIA_WAGES)) Then
+                stateWages = stateWages + OwnerCents(r, owner, PAYROLL_COLUMN_PRIMARY_CALIFORNIA_WAGES)
+            End If
+        End If
+        If OwnerHas(r, owner, PAYROLL_COLUMN_PRIMARY_WORKPLACE) Then
+            traditional = traditional + OwnerCents(r, owner, PAYROLL_COLUMN_PRIMARY_TRADITIONAL)
+            match = match + OwnerCents(r, owner, PAYROLL_COLUMN_PRIMARY_MATCH)
+            mPay(k, PAY_WORKPLACE_ROTH_PRIMARY + owner - 1) = Dollars(OwnerCents(r, owner, PAYROLL_COLUMN_PRIMARY_ROTH))
+            If hasFixed Then
+                If EnginePlan_PayrollHas(r, OwnerColumn(owner, PAYROLL_COLUMN_PRIMARY_FIXED_EMPLOYER)) Then
+                    mPay(k, PAY_FIXED_EMPLOYER_CENTS_BY_OWNER_PRIMARY + owner - 1) = _
+                        OwnerCents(r, owner, PAYROLL_COLUMN_PRIMARY_FIXED_EMPLOYER)
+                End If
+            End If
+        End If
+        If OwnerHas(r, owner, PAYROLL_COLUMN_PRIMARY_HSA) Then
+            hsa = hsa + OwnerCents(r, owner, PAYROLL_COLUMN_PRIMARY_HSA_DEPOSIT)
+        End If
+    Next owner
+    ordinary = federal - EnginePlan_PayrollWhole(r, PAYROLL_COLUMN_DIRECT_HSA)
+    payroll = EnginePlan_PayrollWhole(r, PAYROLL_COLUMN_SOCIAL_SECURITY) + EnginePlan_PayrollWhole(r, PAYROLL_COLUMN_MEDICARE) _
+        + EnginePlan_PayrollWhole(r, PAYROLL_COLUMN_ADDITIONAL_MEDICARE)
+    sdi = EnginePlan_PayrollWhole(r, PAYROLL_COLUMN_SDI)
+    mPay(k, PAY_PRE_TAX_CASH) = Dollars(EnginePlan_PayrollWhole(r, PAYROLL_COLUMN_NET_CASH) + payroll + sdi)
+    mPay(k, PAY_FEDERAL_INCOME) = Dollars(ordinary)
+    mPay(k, PAY_FEDERAL_COMPENSATION) = Dollars(federal)
+    If california Then mPay(k, PAY_CALIFORNIA_ADDBACK) = Dollars(stateWages - ordinary)
+    mPay(k, PAY_FEDERAL_PAYROLL_TAX) = Dollars(payroll)
+    mPay(k, PAY_SDI) = Dollars(sdi)
+    mPay(k, PAY_TRADITIONAL_DEFERRAL) = Dollars(traditional)
+    mPay(k, PAY_EMPLOYER_MATCH) = Dollars(match)
+    mPay(k, PAY_HSA_DEPOSIT) = Dollars(hsa)
+    mPay(k, PAY_FIXED_EMPLOYER_CENTS_BY_OWNER_PRESENT) = OneIf(hasFixed)
+    mPayHeld(k) = True
+End Sub
+
+' Port of the payroll part of AnnualModel._bind: with a Payroll block, every working year has
+' its row and every row its working year, then each receipt is bound in year order.
+Private Sub BindPayroll()
+    Dim k As Long
+    Dim r As Long
+    Dim total As Long
+    Dim bound As Long
+    If mYearTotal < 1 Then Exit Sub
+    ReDim mPayHeld(1 To mYearTotal)
+    ReDim mPay(1 To mYearTotal, 1 To PAY_TOTAL)
+    total = EnginePlan_PayrollTotal()
+    If total = 0 Then Exit Sub
+    bound = 0
+    For k = 1 To mYearTotal
+        If mFact(k, FACT_WORKING) = 1 Then
+            bound = bound + 1
+            If bound > total Then Refuse "Confirm dated payroll for every working year."
+            If EnginePlan_PayrollWhole(bound, PAYROLL_COLUMN_YEAR) <> mFact(k, FACT_YEAR) Then
+                Refuse "Confirm dated payroll for every working year."
+            End If
+        End If
+    Next k
+    If bound <> total Then Refuse "Confirm dated payroll for every working year."
+    r = 0
+    For k = 1 To mYearTotal
+        If mFact(k, FACT_WORKING) = 1 Then
+            r = r + 1
+            YearPay k, r
+        End If
+    Next k
+End Sub
+
+' True when plan year k has confirmed payroll.
+' Python: "year in AnnualModel.confirmed_payroll", the test of AnnualModel._payroll_for_period.
+Public Function EngineFacts_PayConfirmed(ByVal k As Long) As Boolean
+    If k < 1 Or k > mYearTotal Then Refuse "No such plan year."
+    EngineFacts_PayConfirmed = mPayHeld(k)
+End Function
+
+' One payroll value of a confirmed plan year k by its place, PAY_PRE_TAX_CASH to PAY_FIXED_EMPLOYER_CENTS_BY_OWNER_SPOUSE.
+' Python: the fields of annual_payroll.AnnualPay, as engine_fixture.payroll_values writes them. The fixed
+' employer deposits are a present flag and one amount an owner, zero for an owner with none.
+Public Function EngineFacts_Pay(ByVal k As Long, ByVal place As Long) As Double
+    If Not EngineFacts_PayConfirmed(k) Then Refuse "The plan year has no confirmed payroll."
+    EngineFacts_Pay = mPay(k, place)
 End Function

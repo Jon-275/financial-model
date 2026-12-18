@@ -18,6 +18,7 @@ Option Explicit
 '              expected_facts.txt is: "path 0 year field" and the number in the exact
 '              transport. Year facts and policy values go under the calendar year; the
 '              opening facts, the assumptions and the computed law cells under year 0.
+'              A year with confirmed payroll also has its payroll values.
 '              The field is the group's FACTS_BASE constant plus the value's own.
 '
 ' A household whose facts stop with a run-time error (an overflow in Excel, or a refusal)
@@ -53,6 +54,12 @@ Private Sub WritePath(ByVal f As Integer, ByVal pathIndex As Long)
             Print #f, ParityCodec_LedgerLine(pathIndex, 0, calendarYear, FACTS_BASE_POLICY + place, _
                 EnginePolicy_Value(k, place))
         Next place
+        If EngineFacts_PayConfirmed(k) Then
+            For place = 1 To PAY_TOTAL
+                Print #f, ParityCodec_LedgerLine(pathIndex, 0, calendarYear, FACTS_BASE_PAYROLL + place, _
+                    EngineFacts_Pay(k, place))
+            Next place
+        End If
     Next k
     For place = 1 To OPENING_TOTAL
         Print #f, ParityCodec_LedgerLine(pathIndex, 0, 0, FACTS_BASE_OPENING + place, EngineFacts_Opening(place))
