@@ -112,8 +112,19 @@ class Counters:
 
     def add(self, other: Counters) -> None:
         """Add another pass's counters to these, field by field."""
-        for name in self.__dataclass_fields__:
-            setattr(self, name, getattr(self, name) + getattr(other, name))
+        self.local_quotes += other.local_quotes
+        self.plain_quotes += other.plain_quotes
+        self.pieces += other.pieces
+        self.near_ties += other.near_ties
+        self.moves_down += other.moves_down
+        self.between_dollars += other.between_dollars
+        self.edges += other.edges
+        self.edges_on_a_cent += other.edges_on_a_cent
+        self.constant_tax += other.constant_tax
+        self.paid_inside_the_allowance += other.paid_inside_the_allowance
+        self.staircase_runs += other.staircase_runs
+        self.bisection_steps += other.bisection_steps
+        self.cent_searches += other.cent_searches
 
     local_quotes: int = 0
     plain_quotes: int = 0

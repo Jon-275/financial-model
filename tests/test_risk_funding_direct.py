@@ -698,6 +698,15 @@ PATHS_INSIDE_THE_ALLOWANCE = ('x-or-single-loss-late-open 5%.2033',)
 class CounterTests(TestCase):
     """The walk's counters reach each year's result and add up per population; none is hidden (plan 4.5)."""
 
+    def test_adding_counters_adds_every_field(self) -> None:
+        """Each field of one pass's counters is added, none left out."""
+        names = tuple(funding_direct.Counters.__dataclass_fields__)
+        one = funding_direct.Counters(**{name: number for number, name in enumerate(names, 1)})
+        total = funding_direct.Counters()
+        total.add(one)
+        total.add(one)
+        self.assertEqual(vars(total), {name: 2 * number for number, name in enumerate(names, 1)})
+
     def test_the_counters_of_every_recorded_year_by_state(self) -> None:
         """Every recorded year's result carries its passes' counters; their totals and the quotes by state are pinned."""
         total = funding_direct.Counters()
