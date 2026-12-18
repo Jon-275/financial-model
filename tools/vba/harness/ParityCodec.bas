@@ -173,10 +173,12 @@ Public Function ParityCodec_FromTokens(ByRef tokens() As String, ByVal first As 
         ParityCodec_Whole(tokens(first + 3)))
 End Function
 
-' Every line of a text file, whatever its line ends. Excel's Line Input stops only at CR
-' (a CRLF counts as one end), so in Excel a file with LF ends comes back as one piece
-' holding every LF; LibreOffice stops at LF too. Each piece is split again at LF by
-' ParityCodec_PieceLines, so LF and CRLF files read alike on both hosts.
+' Every line of a text file whose lines end with LF or CRLF. In Excel for Mac 16.118
+' Line Input ends a piece at LF and keeps a CR before it, and a CR alone ends no piece
+' (docs/development/excel-digits.md, "Line ends"); LibreOffice ends a piece at LF too.
+' Each piece is split again at LF by ParityCodec_PieceLines, which drops a CR before it,
+' so LF and CRLF files read alike on both hosts. A line ended by CR alone is not split:
+' a named limit, since no writer of the files the harness reads ends a line that way.
 ' Fills lines(1 To n) and returns n. The lines gather in a local array whose size is held in
 ' its own variable: in LibreOffice, a ReDim Preserve sized from the array's own UBound lost
 ' every line written to it.

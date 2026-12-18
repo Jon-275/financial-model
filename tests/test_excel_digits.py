@@ -19,7 +19,7 @@ from pathlib import Path
 from shutil import copytree
 from tempfile import TemporaryDirectory
 from typing import Any
-from unittest import TestCase, expectedFailure, main
+from unittest import TestCase, main
 from unittest.mock import patch
 from urllib.parse import quote
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -550,16 +550,19 @@ class Route(TestCase):
                                  for word in ('For Input', 'Line Input', 'For Binary')))
         self.assertEqual([name for name in readers if not name.startswith('harness/')], [], readers)
 
-    @expectedFailure
     def test_the_codec_and_the_decision_record_say_what_line_input_does_in_excel_for_mac(self) -> None:
-        # Follow-up for K-3 (the owner of ParityCodec.bas and of the decision record): Excel for Mac 16.118 ends a
-        # Line Input piece at LF only and keeps a CR before it (docs/development/excel-digits.md, "Line ends").
-        # Both texts say it "stops only at CR", and the codec says it reads a file "whatever its line ends".
-        # Remove @expectedFailure when the two texts are corrected.
-        codec = (ROOT / 'tools' / 'vba' / 'harness' / 'ParityCodec.bas').read_text(encoding='ascii')
-        decision = (ROOT / 'docs' / 'decisions' / 'engine-architecture.md').read_text(encoding='utf-8')
-        self.assertEqual((codec.count('stops only at CR'), codec.count('whatever its line ends'),
-                          decision.count('stops only at CR')), (0, 0, 0))
+        # Excel for Mac 16.118 ends a Line Input piece at LF and keeps a CR before it; a CR alone ends no piece
+        # (docs/development/excel-digits.md, "Line ends"). Every text that describes the reader says so; none
+        # keeps the design's model, under which Line Input stopped only at CR.
+        said = 'Line Input ends a piece at LF and keeps a CR before it'
+        paths = ('tools/vba/harness/ParityCodec.bas', 'docs/decisions/engine-architecture.md',
+                 'tests/test_engine_parity.py', 'tests/README.md')
+        texts = {path: (ROOT / path).read_text(encoding='utf-8') for path in paths}
+        wrong = {path: phrase for path, text in texts.items()
+                 for phrase in ('stops only at CR', 'whatever its line ends') if phrase in text}
+        self.assertEqual(wrong, {})
+        flat = {path: ' '.join(text.translate(str.maketrans("'#`", '   ')).split()) for path, text in texts.items()}
+        self.assertEqual([path for path in paths[:3] if said not in flat[path]], [])
 
     def test_a_receipt_of_an_earlier_commit_verifies_only_when_the_host_ran_the_files_of_this_one(self) -> None:
         now = digits.source_hashes(digits.CORE_SOURCES)

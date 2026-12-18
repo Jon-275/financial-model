@@ -47,7 +47,7 @@ binary value rounds half-even to another cent or another dollar.
 
 Measured in Excel for Mac 16.118.26121439 on macOS 26.7.3 (Darwin Kernel Version 25.6.0: Mon Oct 12 00:41:41 PDT 2026; root:xnu-12377.161.15.701.48~2/RELEASE_ARM64_T6050) (arm64), user locale `en_US`, at commit `51981fa4cb3a6099b35483314c1e8207f37787cc`. The figures hold for this build. The probe of the edge doubles: opened. Set precision as displayed: PrecisionAsDisplayed 0. Block writes Excel refused and that were then written cell by cell: 0. The receipt was verified at commit `f6beb9eb88901a770e9ce384f26ad28d8a575dd9`, where of the files the receipt pins only the scoring may differ from the run's (`tests/excel_digits.py` 1fe2e9157613): every figure here is recomputed by it from the files the run saved.
 
-The receipt is kept at `private/v18-evidence/excel-digits-mac-20261217-222445/receipt.json` (in the main checkout; `private/` is not tracked), SHA-256 `8b52868ad670e26a213767eacad9724a1f19236d732f4ff7bd37f2666efa9bff`. It verifies at this commit.
+The receipt is kept at `private/v18-evidence/excel-digits-mac-20261217-222445/receipt.json` (in the main checkout; `private/` is not tracked), SHA-256 `8b52868ad670e26a213767eacad9724a1f19236d732f4ff7bd37f2666efa9bff`. It does not verify after the correction of the comment above `ParityCodec_ReadLines` (the K-3 follow-up, the commit after `6ad0b0d1`); it verified at `db54ab19`, `0ced6e2b`, `f58d306c`, `f6beb9eb` and `6ad0b0d1`: `--verify` says "The workbook does not hold the module ParityCodec as this commit writes it." The figures are those of the run and are not in doubt, but the workbook Excel ran holds the old text, so the record is stale here until Excel runs again (see "How to run it again").
 
 | Channel | Class | Values | Exact | Moved | Refused | Cent flips | Dollar flips | Largest move (ulp) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -222,7 +222,7 @@ Here `Line Input` ended a piece at LF and did not end one at a CR alone. The fil
 
 The run failed the designed M6 gate (all five files) at its own commit, `51981fa4`: `ReadLines` did not return the eight lines of `ends-cr.txt` and `ends-mixed.txt` (2 of 5 files), and the run ended with exit 1. The gate was narrowed afterwards, at `db54ab19`, to the three files whose lines end with LF or CRLF and to `Print #`. The lead ruling of 2026-12-17 23:30 accepted the narrowing as a named limit, because no product module reads a text file and Python never writes a line ended by CR alone. The receipt verifies only under the narrowed gate.
 
-`Print #` ends a line with LF, and Python's ledger reader returned the line unchanged. The raw pieces differ for lf, cr, crlf, mixed, nofinal from the ones the design expected, which took `Line Input` to end a piece at CR only (R-lines): the harness relies on `ReadLines` only, so no figure changes; the comment in `ParityCodec.bas` and the decision record state that expectation and are to be corrected.
+`Print #` ends a line with LF, and Python's ledger reader returned the line unchanged. The raw pieces differ for lf, cr, crlf, mixed, nofinal from the ones the design expected, which took `Line Input` to end a piece at CR only (R-lines): the harness relies on `ReadLines` only, so no figure changes. The comment in `ParityCodec.bas` and the decision record stated that expectation; both were corrected after the run (the K-3 follow-up), and that correction changed the module the run's workbook holds (see where the receipt is kept, above).
 
 ### Time
 

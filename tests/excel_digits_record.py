@@ -51,7 +51,10 @@ RECEIPT = 'private/v18-evidence/excel-digits-mac-20261217-222445/receipt.json'
 RECEIPT_SHA256 = '8b52868ad670e26a213767eacad9724a1f19236d732f4ff7bd37f2666efa9bff'
 # None while the kept receipt verifies at this commit; otherwise the change after which it does not, and the
 # problem `--verify` prints for it.
-STALE: Mapping[str, str] | None = None
+STALE: Mapping[str, str] | None = {
+    'since': 'the correction of the comment above `ParityCodec_ReadLines` (the K-3 follow-up, the commit after '
+             '`6ad0b0d1`); it verified at `db54ab19`, `0ced6e2b`, `f58d306c`, `f6beb9eb` and `6ad0b0d1`',
+    'problem': 'The workbook does not hold the module ParityCodec as this commit writes it.'}
 # What the first run did to the designed M6 gate, and why the gate is narrower now (lead ruling, 2026-12-17 23:30).
 GATE_HISTORY = (
     'The run failed the designed M6 gate (all five files) at its own commit, `51981fa4`: `ReadLines` did not return '
@@ -407,8 +410,9 @@ def render(evidence: Mapping[str, Any]) -> str:
                  + ('The raw pieces are the expected ones (R-lines holds as stated).' if not differing else
                     f'The raw pieces differ for {", ".join(differing)} from the ones the design expected, which '
                     'took `Line Input` to end a piece at CR only (R-lines): the harness relies on `ReadLines` only, '
-                    'so no figure changes; the comment in `ParityCodec.bas` and the decision record state that '
-                    'expectation and are to be corrected.'),
+                    'so no figure changes. The comment in `ParityCodec.bas` and the decision record stated that '
+                    'expectation; both were corrected after the run (the K-3 follow-up), and that correction changed '
+                    'the module the run\'s workbook holds (see where the receipt is kept, above).'),
                  '', '### Time', '', '| Phase | Seconds | Budget |', '| --- | ---: | ---: |',
                  *(f'| {phase["name"]} | {phase["seconds"]} | {phase["budget"]} |' for phase in evidence['phases']),
                  '', '### Moved and refused values', '', *listed(evidence), '', '## What it means', '',

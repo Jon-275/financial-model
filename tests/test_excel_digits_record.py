@@ -305,6 +305,8 @@ class Record(TestCase):
                       'and read every saved text back as the double it names.', text)
         self.assertIn('`tools/vba/harness/ParityCodec.bas` is compared, through the workbook', text)
         self.assertNotIn('shown, not compared: later work may change them', text)
+        self.assertNotIn('are to be corrected', text)
+        self.assertIn('both were corrected after the run (the K-3 follow-up)', text)
 
     def test_the_command_refuses_evidence_that_does_not_verify(self) -> None:
         with TemporaryDirectory() as scratch:

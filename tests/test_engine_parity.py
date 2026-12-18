@@ -159,9 +159,9 @@ LINE_CASES: dict[str, tuple[bytes, list[str]]] = {
     'single': (b'\n', ['']),
     'empty': (b'', []),
 }
-# Excel's Line Input stops only at CR, so for an LF file it returns pieces that hold LFs; each
-# piece here is one such return, with the lines the reader must make of it. LibreOffice never
-# returns such a piece, so these are given to ParityCodec_PieceLines directly.
+# In Excel for Mac 16.118 Line Input ends a piece at LF and keeps a CR before it, and a CR alone
+# ends no piece (docs/development/excel-digits.md). Each piece here is a return the reader may get,
+# with the lines it must make of it; the cases are given to ParityCodec_PieceLines directly.
 PIECE_CASES: tuple[tuple[str, list[str]], ...] = (
     ('mode codec\nfields_digest ab\n', ['mode codec', 'fields_digest ab']),
     ('a\n\nb', ['a', '', 'b']),
@@ -494,8 +494,8 @@ class Profile(TestCase):
             self.assertRegex(sources['ParityHarness'], rf'(?m)^Public Sub {entry}\(')
 
     def test_no_harness_module_reads_a_file_by_line_input(self) -> None:
-        # Excel's Line Input stops only at CR, and the fixture files end their lines with LF:
-        # every file is read by ParityCodec_ReadLines, which splits each piece again at LF (ParityCodec_PieceLines).
+        # In Excel for Mac 16.118 Line Input ends a piece at LF and keeps a CR before it, so every file is read
+        # by ParityCodec_ReadLines, which splits each piece again at LF and drops that CR (ParityCodec_PieceLines).
         from vba_modules import HARNESS, sources
 
         for name, source in sources(HARNESS).items():
