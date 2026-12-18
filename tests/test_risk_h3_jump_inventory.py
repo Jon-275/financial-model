@@ -32,19 +32,21 @@ from __future__ import annotations
 
 import random
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from functools import cache
 from hashlib import sha256
 from math import ceil, floor, ulp
+from types import SimpleNamespace
 from typing import Any
-from unittest import TestCase
+from unittest import TestCase, mock
 
 import jump_inventory as inventory
 import schedule_cases
 from reference import cent_oracle
 from reference.legal_requests import Edge, cent_jumps, draw_owner, edge_cents, exhaustion_points, is_legal, legal_set
-from risk_engine import allocation, schedule_rules
+from risk_engine import allocation, schedule, schedule_rules
 from risk_engine.funding import solve_funding
 from risk_engine.quote import QuoteFacts, quote_cash
 from risk_engine.state_schedules import year_schedules
@@ -54,13 +56,18 @@ from test_risk_state_schedules import california_variants
 SEED = 20261216
 WINDOWS, WIDTH = 2, 300
 # Pinned: declared jumps with no step in the margin, by rule (J4).
-# The probe counts 1,820: these 1,811 and the 9 owner-share ends of UNDEFINED, which it counts as share jumps with no step.
+# The probe counts 1,820: 1,811 of these and the 9 owner-share ends of UNDEFINED, which it counts as share jumps with no
+# step; the probe stops before capacity, so it does not count the one at capacity below.
 # Counted moves, all in mo-joint: Missouri owner-share ends with no step were 1,593 at stage S2 (mo-joint 560, with
 # 8 undefined), 1,594 on stage S3's opening states (one state form moves the piece ends by a few units in the last
 # place: mo-joint 2054 and 2055 leave UNDEFINED and 2056 joins it; mo-joint 561, with 7 undefined) and are 1,592 on
 # stage S4's (the walk's whole-dollar draws; mo-joint 559, with 9 undefined). The 1,820 the probe prints never changes.
-NO_STEP = {'MissouriFederalDeductionTier': 191, 'MissouriOwnerShare': 1592, 'OregonCapTier': 14, 'MarketplaceBands': 14}
-# Pinned: the same 1,811 named by rule and household; NO_STEP_DIGEST is the SHA-256 of their sorted list, one line
+# Counted move (fix/cp2-walk-w1-w2): ``jump_inventory.walk`` declares a jump at capacity, as the walk lists its cents
+# (PR 476). One is reached: audit-control-smaller 2027 meets the Oregon exemption cutoff at its $750 capacity, owned
+# by the left side, so the margin takes no step inside the range: OregonExemptionCutoff 0 -> 1, 1,811 -> 1,812.
+NO_STEP = {'MissouriFederalDeductionTier': 191, 'MissouriOwnerShare': 1592, 'OregonCapTier': 14, 'MarketplaceBands': 14,
+           'OregonExemptionCutoff': 1}
+# Pinned: the same 1,812 named by rule and household; NO_STEP_DIGEST is the SHA-256 of their sorted list, one line
 # (household, year, pass, rule, piece end) each, as ``no_step_named`` builds it.
 NO_STEP_BY_HOUSEHOLD = {
     'MarketplaceBands': {'c-small-premium': 2, 'x-mo-joint-o2-conv-aca': 12},
@@ -68,8 +75,13 @@ NO_STEP_BY_HOUSEHOLD = {
                                      'x-mo-joint-survivor-sales': 34},
     'MissouriOwnerShare': {'mo-joint': 559, 'x-mo-joint-o2-conv-aca': 725, 'x-mo-joint-survivor-sales': 308},
     'OregonCapTier': {'x-or-joint-o2-conv': 3, 'x-or-single-loss-late-open': 11},
+    'OregonExemptionCutoff': {'audit-control-smaller': 1},
 }
-NO_STEP_DIGEST = '443220bbc8613e2a68b21c8a620308b84be174151b7559a19cd897309c72a2ee'
+# Counted move: the list adds one line, 'audit-control-smaller 2027 convert=False OregonExemptionCutoff
+# 0x1.7700000000000p+9'; without it the list hashes to the old digest 443220bbc861... by test.
+NO_STEP_DIGEST = 'f5ab1da191265c5aeadb1962c407447c388ee887f82d13ad1f550dd9d15a9415'
+NO_STEP_DIGEST_BEFORE = '443220bbc8613e2a68b21c8a620308b84be174151b7559a19cd897309c72a2ee'
+NO_STEP_ADDED = (('audit-control-smaller 2027 convert=False', 'OregonExemptionCutoff', '0x1.7700000000000p+9'),)
 # Pinned: owner-share jumps declared where the return's AGI is within a dollar of zero, so the share is undefined.
 # Counted moves: 8 on the H3-1 branch's opening states, 7 on stage S3's, 9 on stage S4's (mo-joint ends).
 UNDEFINED = 9
@@ -83,8 +95,18 @@ REPORT: list[str] = []
 LEVEL = 'stepped ends on a level measure (measure-side owner kept)'
 
 
+# The side-before reads (E3) when the module starts, so its own are printed.
+SIDE_START: Counter[str] = Counter()
+
+
+def setUpModule() -> None:
+    """Note the side-before reads made before this module runs."""
+    SIDE_START.update(inventory.SIDE_BEFORE)
+
+
 def tearDownModule() -> None:
     """Print what was compared and everything counted but not compared."""
+    REPORT.append(inventory.side_before_line(SIDE_START))
     print('\njump inventory: ' + '; '.join(REPORT))
 
 
@@ -212,7 +234,10 @@ def _edges(found: TwoWay, where: str, facts: QuoteFacts, convert: bool, pieces: 
     """J5 and J6 at one stepped end: the adjacent cents show the jump between the legal set's two edge cents.
 
     The rule's owner is on its measure's side; it is turned round for a measure that falls as
-    the draw rises (``draw_owner``), so the pair is right whichever way the measure runs.
+    the draw rises (``draw_owner``), so the pair is right whichever way the measure runs. The
+    piece end is the knot as the local quote reports it, and ``edge_cents`` reads it by the exact
+    rule, not the walk's I13: a knot a rounding error off its cent would be listed as unseen
+    (red), never passed. None is met in the recorded years.
     """
     piece = pieces[0]
     limit = threshold(facts)
@@ -448,6 +473,8 @@ class TwoWayTests(TestCase):
         self.assertEqual(found.unexplained, [], found.unexplained[:5])
         self.assertEqual(dict(found.flat), NO_STEP)
         self.assertEqual(no_step_named(found), (NO_STEP_BY_HOUSEHOLD, NO_STEP_DIGEST))
+        before = replace(found, flat_at=[row for row in found.flat_at if row not in NO_STEP_ADDED])
+        self.assertEqual(no_step_named(before)[1], NO_STEP_DIGEST_BEFORE, 'old list + the named added line = new list')
         self.assertEqual(len(found.undefined), UNDEFINED, found.undefined)
         self.assertEqual(len(found.unread), found.counted['piece ends where a listed rule was not read'])
         self.assertEqual(found.counted[LEVEL], 0)
@@ -554,6 +581,57 @@ class MeasureDirectionTests(TestCase):
         self.assertIs(rising((piece(87.5, 87.5), piece(87.5, 90.0)), jump), True)
         self.assertIsNone(rising((piece(87.5, 87.5), piece(87.5, 87.5)), jump))
         self.assertEqual(draw_owner(jump.owner, rising=False), 'left')
+
+
+class SideBeforeTests(TestCase):
+    """E3: a state measure is read on the piece before only for a ratio's denominator just before a split knot."""
+
+    def test_the_piece_before_is_read_only_just_before_a_split_knot(self) -> None:
+        """A denominator refusal just ahead of a knot reads the piece before, counting every rule read there.
+
+        The same refusal far from a knot, and any other refusal just ahead of one, are raised.
+        """
+
+        class Refusing:
+            """Measures whose piece after every draw needs review; the piece before reads two rules."""
+
+            def __init__(self, reason: str = 'a ratio needs a positive denominator.') -> None:
+                """Keep the reason the piece after is refused."""
+                self.reason = reason
+
+            @contextmanager
+            def active(self) -> Iterator[Refusing]:
+                """Record nothing."""
+                yield self
+
+            def at(self, facts: Any, draw: float, convert: bool,
+                   side: int = 1) -> tuple[None, dict[str, tuple[float, ...]]]:
+                """Refuse the piece after; give the piece before's measures."""
+                if side == 1:
+                    raise schedule.NeedsReview(f'Fictional: {self.reason}')
+                return None, {'Fictional': (0.5,), 'Other': (7.0,)}
+        facts: Any = SimpleNamespace(allocation=SimpleNamespace(), cash=None)
+        knot = 2_600_000.0
+        draw = 2_599_999.999998999  # 1.0012e-6 short of the knot: past one probe offset, within two (seed v4-10405)
+        with mock.patch.object(inventory, 'split_knots', lambda allocation, convert: (knot,)):
+            memo: dict[float, Any] = {}
+            refusing: Any = Refusing()
+            fictional = inventory._reader(facts, False, 'Fictional', 'fictional', refusing, memo)
+            other = inventory._reader(facts, False, 'Other', 'other', refusing, memo)
+            before = Counter(inventory.SIDE_BEFORE)
+            priced: Any = SimpleNamespace(draw=draw)
+            self.assertEqual((fictional(priced), other(priced), fictional(priced)), (0.5, 7.0, 0.5))
+            self.assertEqual(inventory.SIDE_BEFORE - before, Counter({'Fictional': 1, 'Other': 1}))  # once per draw
+            far: Any = SimpleNamespace(draw=2_599_999.999997)  # 3e-6 short: past two probe offsets
+            with self.assertRaises(schedule.NeedsReview):
+                fictional(far)
+            cubic: Any = Refusing('a cubic term.')
+            other_reason = inventory._reader(facts, False, 'Fictional', 'fictional', cubic, {})
+            with self.assertRaises(schedule.NeedsReview):
+                other_reason(priced)
+        self.assertIn('2 (draw, rule) reads, Fictional 1, Other 1', inventory.side_before_line(before))
+        inventory.SIDE_BEFORE.clear()
+        inventory.SIDE_BEFORE.update(before)  # the fictional reads are not figures of the run
 
 
 class _Fixed(random.Random):
