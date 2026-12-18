@@ -59,8 +59,8 @@ def acceptance_modules(command: str) -> list[str]:
 
 
 def module_exists(name: str) -> bool:
-    """Say whether `name` resolves on the acceptance path `tools:tests`."""
-    return any((ROOT / folder / f"{name}.py").is_file() for folder in ("tests", "tools"))
+    """Say whether `name` is a test module in `tests/`, so a tools module cannot pass as one."""
+    return (ROOT / "tests" / f"{name}.py").is_file()
 
 
 class AcceptanceModuleTests(unittest.TestCase):
@@ -82,6 +82,12 @@ class AcceptanceModuleTests(unittest.TestCase):
         """Read the modules after `-m unittest` and skip options such as `-v`."""
         command = "PYTHONPATH=tools:tests python -m unittest test_a -v test_b"
         self.assertEqual(acceptance_modules(command), ["test_a", "test_b"])
+
+    def test_a_tools_module_is_not_a_test_module(self) -> None:
+        """Count only `tests/` modules, so a tools module such as `engine_fields` cannot pass."""
+        self.assertTrue((ROOT / "tools" / "engine_fields.py").is_file())
+        self.assertFalse(module_exists("engine_fields"))
+        self.assertTrue(module_exists("test_devloop_tasks"))
 
 
 if __name__ == "__main__":
