@@ -208,12 +208,12 @@ class Synthetic(TestCase):
         with TemporaryDirectory() as scratch, patch.object(mac, 'current_fixture_digest', exported):
             out = Path(scratch) / 'run'
             copytree(Run.out, out)
-            for label, change, code in (('exact', {}, 0), ('short', {'households': 61}, 1)):
+            for label, change, code in (('exact', {}, 0), ('short', {'households': 64}, 1)):
                 path = out / f'{label}.json'
                 path.write_text(json.dumps({**self.stand_in(), **change}), encoding='utf-8')
                 with redirect_stdout(StringIO()) as said:
                     self.assertEqual(mac.main(['--verify', str(path)]), code, label)
-                self.assertIn('62 households' if code == 0 else '61 households', said.getvalue())
+                self.assertIn('65 households' if code == 0 else '64 households', said.getvalue())
 
 
 class Evidence(TestCase):

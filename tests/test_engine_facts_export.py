@@ -72,14 +72,18 @@ from vba_lint import lint_module
 import vba_modules
 
 # The counts the exporter computes for the fixture set. A changed household, plan length or registry moves them.
-HOUSEHOLDS, RECORDED, OLDER, CONSTRUCTED = 62, 52, 3, 7
-YEARS = 2547
-CELLS = 150_359
-FACT_VALUES = 269_590      # 2 paths x (2,547 years x 51 + 62 households x 79)
-POLICY_VALUES = 275_076    # 2 paths x 2,547 years x 54
-VALUES = 544_666
+HOUSEHOLDS, RECORDED, OLDER, CONSTRUCTED, PAYROLL = 65, 52, 3, 7, 3
+YEARS = 2710
+CONFIRMED_YEARS = 30       # 24, 5 and 1 working years of the three payroll households
+CELLS = 158_724
+FACT_VALUES = 286_690      # 2 paths x (2,710 years x 51 + 65 households x 79)
+POLICY_VALUES = 292_680    # 2 paths x 2,710 years x 54
+PAYROLL_VALUES = 840       # 2 paths x 30 confirmed years x 14
+VALUES = 580_210
 # SHA-256 of one ``name years values`` line a household, in order: the count of values of each household.
-HOUSEHOLD_COUNTS_DIGEST = '88921b9bc61becbf0940aa7cda92c449d6e79e2a104d466d60519760c68725bf'
+HOUSEHOLD_COUNTS_DIGEST = '8ae2bf13f9123718989fe3655f247c8e1b0456c4f2f8dc54afef27b121b1a969'
+# The same over the 62 households that have no confirmed payroll: the digest they had before the payroll group.
+UNCONFIRMED_COUNTS_DIGEST = '88921b9bc61becbf0940aa7cda92c449d6e79e2a104d466d60519760c68725bf'
 # Fields that hold one number in every fixture, and why. Any other field must vary.
 CONSTANT_FIELDS: dict[str, str] = {
     'Policy!ordinary_floor_1': 'a bracket table starts at zero',
@@ -238,6 +242,12 @@ def tearDownModule() -> None:
     Fixture.scratch.cleanup()
 
 
+def expected(name: str, inputs: Any, path: Any = None, *, payroll: bool = True) -> dict[fixture.Key, float]:
+    """A household's expected values on its own price path, with its confirmed payroll unless told not to."""
+    return fixture.expected_facts(inputs, fixture.price_path(name, inputs) if path is None else path,
+                                  fixture.confirmed_payroll(name, inputs) if payroll else None)
+
+
 def all_bits(rows: dict[fixture.Key, float]) -> list[tuple[fixture.Key, int]]:
     """Every value of a facts file as its key and bits, in file order."""
     return [(key, fixture.bits(value)) for key, value in rows.items()]
@@ -268,19 +278,23 @@ class Registry(TestCase):
         for group, owner in (('year', facts.YearFacts), ('opening', facts.OpeningFacts), ('assumptions', facts.Assumptions)):
             self.assertEqual([field.name for field in registry.group(group).fields], [field.name for field in fields(owner)])
         self.assertEqual({group.name: (len(group.fields), len(group.values())) for group in registry.groups},
-                         {'year': (43, 51), 'policy': (28, 54), 'opening': (14, 22), 'assumptions': (5, 13), 'law': (44, 44)})
-        self.assertEqual(Counter(registry.kinds().values()), {'number': 163, 'whole': 12, 'flag': 7, 'code': 2})
-        self.assertEqual(len(registry.field_list()), 184)
-        self.assertEqual(registry.bases(), {'year': 0, 'policy': 51, 'opening': 105, 'assumptions': 127, 'law': 140})
+                         {'year': (43, 51), 'policy': (28, 54), 'opening': (14, 22), 'assumptions': (5, 13), 'law': (44, 44),
+                          'payroll': (11, 14)})
+        self.assertEqual(Counter(registry.kinds().values()), {'number': 174, 'whole': 14, 'flag': 8, 'code': 2})
+        self.assertEqual(len(registry.field_list()), 198)
+        # The payroll group is last, so no older value moved in the field list.
+        self.assertEqual(registry.bases(), {'year': 0, 'policy': 51, 'opening': 105, 'assumptions': 127, 'law': 140,
+                                            'payroll': 184})
         self.assertEqual([name for name, kind in registry.kinds().items() if kind == 'code'],
                          ['Year!household', 'Year!filing_status'])
         self.assertEqual([name for name, kind in registry.kinds().items() if kind == 'flag'],
                          ['Year!working', 'Year!survivor', 'Year!has_spouse', 'Year!surcharge_qualifies', 'Year!irmaa_single',
-                          'Year!roth_phaseout_present', 'Year!sepp_window'])
+                          'Year!roth_phaseout_present', 'Year!sepp_window', 'Pay!fixed_employer_cents_by_owner_present'])
         self.assertEqual([name for name, kind in registry.kinds().items() if kind == 'whole'],
                          ['Year!year', 'Year!step', 'Year!age', 'Year!spouse_age', 'Year!owner_age', 'Year!medicare_count',
                           'Year!legacy_irmaa_count', 'Policy!senior_deduction_count', 'Opening!year',
-                          'Opening!first_ira_year_primary', 'Opening!first_ira_year_spouse', 'Assume!years'])
+                          'Opening!first_ira_year_primary', 'Opening!first_ira_year_spouse', 'Assume!years',
+                          'Pay!fixed_employer_cents_by_owner_primary', 'Pay!fixed_employer_cents_by_owner_spouse'])
         # The coverage a person enters is a choice 0 to 4; the engine's own table gives each its text.
         self.assertEqual(facts.COVERAGE, ('None', 'Marketplace', 'Other', 'COBRA', 'Marketplace'))
         self.assertLessEqual(set(facts.COVERAGE), set(registry.codes['coverage']))
@@ -325,6 +339,12 @@ class Registry(TestCase):
         self.assertIn('code table household: a lower snake case name and codes numbered from 1 with no gap',
                       engine_fields.problems(gap))
         self.assertIn('the blocks must be', engine_fields.problems(replace(registry, blocks=registry.blocks[::-1]))[0])
+        payroll = dict(registry.blocks[-1])
+        payroll['layout'] = [name for name in payroll['layout'] if name != 'spouse_hsa']
+        self.assertIn('the Payroll block must give the spouse the columns of the primary, in the same order',
+                      engine_fields.problems(replace(registry, blocks=(*registry.blocks[:-1], payroll))))
+        self.assertIn('group payroll must list the 11 fields of AnnualPay in order',
+                      changed('payroll', lambda found: found[:-1]))
         self.assertIn('the groups must be', engine_fields.problems(replace(registry, groups=registry.groups[::-1]))[0])
 
     def test_the_committed_constants_are_a_fresh_write_of_the_registry(self) -> None:
@@ -361,10 +381,10 @@ class Registry(TestCase):
                  for text, code in names.items()}
         bases = {f'FACTS_BASE_{group.upper()}': base for group, base in fact_fields.BASES.items()}
         self.assertEqual(constants, {**python, **codes, **bases, 'FACTS_FIELD_TOTAL': len(fact_fields.FIELDS)})
-        self.assertEqual(len(constants), 246)
+        self.assertEqual(len(constants), 287)
         # A constant is a value's place in its group, and the base of the group finds it in the harness list.
         for group, prefix in (('year', 'FACT'), ('policy', 'POLICY'), ('opening', 'OPENING'), ('assumptions', 'ASSUME'),
-                              ('law', 'LAW')):
+                              ('law', 'LAW'), ('payroll', 'PAY')):
             for place, name in enumerate(fact_fields.VALUES[group], start=1):
                 self.assertEqual(constants[engine_fields.constant(prefix, name)], place)
                 self.assertEqual(parity_fields.FACT_FIELDS[fact_fields.BASES[group] + place - 1],
@@ -382,7 +402,7 @@ class Registry(TestCase):
         self.assertEqual(places.pop('TOTAL'), len(fact_fields.BLOCKS))
         self.assertEqual(sorted(named), sorted(places))
         self.assertEqual([named[constant] for constant in sorted(places, key=places.__getitem__)],
-                         list(fact_fields.BLOCKS))
+                         [*fact_fields.BLOCKS, *fact_fields.OPTIONAL_BLOCKS])
 
     def test_every_test_this_module_names_exists(self) -> None:
         cited = set(re.findall(r'``(test_\w+)``', __doc__ or ''))
@@ -401,31 +421,36 @@ class Export(TestCase):
         import python_baseline as baseline
 
         names = list(Fixture.households)
-        self.assertEqual(names, [*(household.name for household in baseline.households()), *older.PLANS, *fixture.CONSTRUCTED])
+        self.assertEqual(names, [*(household.name for household in baseline.households()), *older.PLANS, *fixture.CONSTRUCTED,
+                                 *fixture.PAYROLL])
         self.assertEqual((len(baseline.households()), len(older.PLANS), len(names)), (RECORDED, OLDER, HOUSEHOLDS))
-        self.assertEqual(RECORDED + OLDER + CONSTRUCTED, HOUSEHOLDS)
+        self.assertEqual(RECORDED + OLDER + CONSTRUCTED + PAYROLL, HOUSEHOLDS)
         self.assertEqual(dict(Fixture.manifest.counts), {
             'households': HOUSEHOLDS, 'years': YEARS, 'cells': CELLS, 'fact_values': FACT_VALUES,
-            'policy_values': POLICY_VALUES, 'values': VALUES})
-        self.assertEqual((FACT_VALUES, POLICY_VALUES, FACT_VALUES + POLICY_VALUES),
-                         (2 * (YEARS * 51 + HOUSEHOLDS * 79), 2 * YEARS * 54, VALUES))
+            'policy_values': POLICY_VALUES, 'payroll_values': PAYROLL_VALUES, 'values': VALUES})
+        self.assertEqual((FACT_VALUES, POLICY_VALUES, PAYROLL_VALUES, FACT_VALUES + POLICY_VALUES + PAYROLL_VALUES),
+                         (2 * (YEARS * 51 + HOUSEHOLDS * 79), 2 * YEARS * 54, 2 * CONFIRMED_YEARS * 14, VALUES))
         self.assertEqual(fixture.read_manifest(Fixture.folder, parity_fields.FACT_FIELDS), Fixture.manifest)
         self.assertEqual((Fixture.folder / 'households.txt').read_text(encoding='ascii').splitlines(), names)
         table = []
         for name, inputs in Fixture.households.items():
             years = len(facts.plan_facts(inputs).years)
-            counts = fixture.value_counts(inputs, fixture.price_path(name, inputs))
+            confirmed = len(fixture.confirmed_payroll(name, inputs) or ())
+            counts = fixture.value_counts(inputs, fixture.price_path(name, inputs), confirmed)
             # The exporter's count, the file's count and the count the plan's length gives are one number.
-            self.assertEqual((counts['years'], counts['fact_values'] + counts['policy_values'], len(Fixture.rows[name])),
-                             (years, 2 * (years * 105 + 79), 2 * (years * 105 + 79)), name)
+            self.assertEqual((counts['years'], sum(counts[key] for key in counts if key != 'years'), len(Fixture.rows[name])),
+                             (years, 2 * (years * 105 + 79 + confirmed * 14), 2 * (years * 105 + 79 + confirmed * 14)), name)
+            self.assertEqual(confirmed > 0, name in fixture.PAYROLL, name)
             self.assertEqual(sorted(path.name for path in (Fixture.folder / name).iterdir()),
                              ['expected_facts.txt', 'identity.txt', 'inputs.txt'])
             table.append(f'{name} {years} {len(Fixture.rows[name])}\n')
         self.assertEqual(sum(len(rows) for rows in Fixture.rows.values()), VALUES)
         self.assertEqual(sha256(''.join(table).encode('ascii')).hexdigest(), HOUSEHOLD_COUNTS_DIGEST, ''.join(table))
+        self.assertEqual(sha256(''.join(table[:-PAYROLL]).encode('ascii')).hexdigest(), UNCONFIRMED_COUNTS_DIGEST)
         print(f'\nfacts fixture: {HOUSEHOLDS} households ({RECORDED} recorded, {OLDER} older-layout by '
-              f'{fixture.OLDER_PLANS_ROUTE}, {CONSTRUCTED} constructed), {YEARS} plan years, {CELLS} input cells, '
-              f'{FACT_VALUES} fact values and {POLICY_VALUES} policy values: {VALUES} expected values')
+              f'{fixture.OLDER_PLANS_ROUTE}, {CONSTRUCTED} constructed, {PAYROLL} with confirmed payroll), {YEARS} plan '
+              f'years ({CONFIRMED_YEARS} confirmed), {CELLS} input cells, {FACT_VALUES} fact values, {POLICY_VALUES} '
+              f'policy values and {PAYROLL_VALUES} payroll values: {VALUES} expected values')
 
     def test_the_reloaded_fixture_gives_the_same_inputs_and_the_same_facts(self) -> None:
         compared = 0
@@ -437,21 +462,25 @@ class Export(TestCase):
                 self.assertEqual(path, fixture.price_path(name, inputs))
                 # Every number comes back with its bits: the blocks written again are the same blocks.
                 sent = fixture.read_blocks(Fixture.folder / name / 'inputs.txt')
-                self.assertEqual({block: [[repr(cell) for cell in row] for row in rows] for block, rows in sent.items()},
+                self.assertEqual({block: [[repr(cell) for cell in row] for row in rows] for block, rows in sent.items()
+                                  if block != 'Payroll'},
                                  {block: [[repr(cell) for cell in row] for row in rows]
                                   for block, rows in fixture.plan_blocks(inputs, path).items()})
-                direct = all_bits(fixture.expected_facts(inputs, fixture.price_path(name, inputs)))
+                self.assertEqual('Payroll' in sent, name in fixture.PAYROLL)
+                direct = all_bits(expected(name, inputs))
                 self.assertEqual(all_bits(Fixture.rows[name]), direct)
                 # From the files alone, and from the eight blocks alone as the VBA engine has them: the
                 # same facts and the same federal policy values, although the state policy is not carried.
-                self.assertEqual(all_bits(fixture.expected_facts(back, path)), direct)
+                # test_engine_payroll_facts recomputes the payroll values from the ninth block alone.
+                self.assertEqual(all_bits(expected(name, back, path)), direct)
                 alone, _ = fixture.load_household(Fixture.folder / name, identity=False)
-                self.assertEqual(all_bits(fixture.expected_facts(alone, path)), direct)
+                unconfirmed = all_bits(expected(name, inputs, payroll=False))
+                self.assertEqual(all_bits(fixture.expected_facts(alone, path)), unconfirmed)
                 self.assertEqual((alone.state_policy.jurisdiction, alone.digest), ('FL', ''))
-                compared += len(direct)
-        self.assertEqual(compared, VALUES)
+                compared += len(unconfirmed)
+        self.assertEqual(compared, VALUES - PAYROLL_VALUES)
         self.assertEqual(Counter(inputs.state_policy.jurisdiction for inputs in Fixture.households.values()),
-                         {'TX': 29, 'OR': 10, 'CA': 8, 'FL': 4, 'KS': 6, 'MO': 5})
+                         {'TX': 29, 'OR': 10, 'CA': 9, 'FL': 5, 'KS': 7, 'MO': 5})
 
     def test_a_changed_cell_in_a_file_changes_the_recomputed_facts(self) -> None:
         # The check above is shown failing: one unit in the last place of one cell of one file.
@@ -515,7 +544,7 @@ class Export(TestCase):
         self.assertEqual(sorted(seen), list(range(1, len(parity_fields.FACT_FIELDS) + 1)))
         constant = [parity_fields.FACT_FIELDS[index - 1] for index, values in sorted(seen.items()) if len(values) == 1]
         self.assertEqual(constant, list(CONSTANT_FIELDS))
-        self.assertEqual((len(constant), len(seen) - len(constant)), (10, 174))
+        self.assertEqual((len(constant), len(seen) - len(constant)), (10, 188))
         self.assertTrue(all(len(reason) > 20 for reason in CONSTANT_FIELDS.values()))
         # Without the constructed household 76 more fields would hold one number: one tax table serves every record.
         others: dict[int, set[int]] = {}
@@ -524,7 +553,7 @@ class Export(TestCase):
                 for key, value in rows.items():
                     others.setdefault(key[3], set()).add(fixture.bits(value))
         self.assertEqual(sum(len(values) == 1 for values in others.values()), 86)
-        print(f'\nfacts fixture: 174 of 184 fields vary; 10 are constant and named: {", ".join(CONSTANT_FIELDS)}')
+        print(f'\nfacts fixture: 188 of 198 fields vary; 10 are constant and named: {", ".join(CONSTANT_FIELDS)}')
 
     def test_each_kind_holds_its_python_type(self) -> None:
         types: dict[str, set[type]] = {}
@@ -556,7 +585,7 @@ class Export(TestCase):
         self.assertEqual(set(blank_rows), set(rows))
         dated = [name for name, inputs in Fixture.households.items() if rows[0] in inputs.values]
         self.assertEqual((len(dated), [name for name in Fixture.households if name not in dated]),
-                         (59, ['older-joint-survivor', 'older-joint-both-living', 'older-single-profile']))
+                         (62, ['older-joint-survivor', 'older-joint-both-living', 'older-single-profile']))
         told: dict[str, Counter[str]] = {}
         for name, inputs in Fixture.households.items():
             values, computed = dict(inputs.values), facts.plan_facts(inputs)
@@ -831,7 +860,9 @@ CARE = fixture.CARE_AND_FIXED
 KS_SURVIVOR = 'x-ks-joint-survivor-health'
 LATE_OPEN = 'x-tx-single-late-open'
 MUTANT_HOUSEHOLDS = ('texas-example', fixture.ABSENT_ROWS, fixture.SIGNED_ZERO, KS_SURVIVOR, fixture.LATE_MARKETPLACE,
-                     'older-joint-survivor', LATE_OPEN, 'x-fl-joint-hsa-limit-aca', 'older-single-profile', CARE)
+                     'older-joint-survivor', LATE_OPEN, 'x-fl-joint-hsa-limit-aca', 'older-single-profile', CARE,
+                     *fixture.PAYROLL)
+PAY_CA, PAY_KS, PAY_FIXED = fixture.PAYROLL
 MEDICAL_SUM = ('        medical = 0\n        medical = medical + mCell(H_OWN)\n        medical = medical + mCell(H_PARTNER)\n'
                '        medical = medical + mCell(H_DENTAL)\n        medical = medical + mCell(H_PARTNER_DENTAL)\n'
                '        medical = medical + mCell(H_OUT_OF_POCKET)\n        medical = medical + mCell(H_CARE)\n')
@@ -908,6 +939,45 @@ MUTANTS: dict[str, tuple[str, str, str, dict[str, list[str]]]] = {
         'EngineFacts', '        ElseIf choice = 4 Then\n            Coverage = CODE_COVERAGE_MARKETPLACE',
         '        ElseIf choice = 4 Then\n            Coverage = CODE_COVERAGE_OTHER',
         {fixture.LATE_MARKETPLACE: ['Year!aca_actual', 'Year!aca_benchmark']}),
+    # Confirmed payroll (K-3p): one for each amount AnnualPay.from_quote computes. A change that breaks a
+    # check stops the household instead: test_engine_payroll_facts.STOPPING_MUTANTS.
+    'the direct health savings deduction left in ordinary wages': (
+        'EngineFacts', 'ordinary = federal - EnginePlan_PayrollWhole(r, PAYROLL_COLUMN_DIRECT_HSA)', 'ordinary = federal',
+        {PAY_CA: ['Pay!california_addback', 'Pay!federal_income']}),
+    'payroll tax without the additional Medicare tax': (
+        'EngineFacts', 'EnginePlan_PayrollWhole(r, PAYROLL_COLUMN_MEDICARE) _\n        '
+        '+ EnginePlan_PayrollWhole(r, PAYROLL_COLUMN_ADDITIONAL_MEDICARE)',
+        'EnginePlan_PayrollWhole(r, PAYROLL_COLUMN_MEDICARE)',
+        {name: ['Pay!federal_payroll_tax', 'Pay!pre_tax_cash'] for name in (PAY_CA, PAY_KS)}),
+    'the state disability charge left out of pre-tax cash': (
+        'EngineFacts', '+ payroll + sdi)', '+ payroll)', {PAY_CA: ['Pay!pre_tax_cash']}),
+    'the California add-back computed outside California': (
+        'EngineFacts', 'If california Then mPay(k, PAY_CALIFORNIA_ADDBACK)', 'If True Then mPay(k, PAY_CALIFORNIA_ADDBACK)',
+        {name: ['Pay!california_addback'] for name in (PAY_KS, PAY_FIXED)}),
+    "the spouse's Roth deferral stored as the primary's": (
+        'EngineFacts', 'mPay(k, PAY_WORKPLACE_ROTH_PRIMARY + owner - 1) = ', 'mPay(k, PAY_WORKPLACE_ROTH_PRIMARY) = ',
+        {PAY_KS: ['Pay!workplace_roth_primary', 'Pay!workplace_roth_spouse']}),
+    "the spouse's fixed deposit stored as the primary's": (
+        'EngineFacts', 'mPay(k, PAY_FIXED_EMPLOYER_CENTS_BY_OWNER_PRIMARY + owner - 1) = _',
+        'mPay(k, PAY_FIXED_EMPLOYER_CENTS_BY_OWNER_PRIMARY) = _',
+        {PAY_FIXED: ['Pay!fixed_employer_cents_by_owner_primary', 'Pay!fixed_employer_cents_by_owner_spouse']}),
+    'the fixed-deposit flag never set': (
+        'EngineFacts', 'mPay(k, PAY_FIXED_EMPLOYER_CENTS_BY_OWNER_PRESENT) = OneIf(hasFixed)',
+        'mPay(k, PAY_FIXED_EMPLOYER_CENTS_BY_OWNER_PRESENT) = 0', {PAY_FIXED: ['Pay!fixed_employer_cents_by_owner_present']}),
+    'cents passed on as dollars': (
+        'EngineFacts', 'Dollars = cents / 100', 'Dollars = cents',
+        {name: ['Pay!federal_compensation', 'Pay!pre_tax_cash'] for name in fixture.PAYROLL}),
+    'the employer match added to the deferral': (
+        'EngineFacts', 'match = match + OwnerCents(r, owner, PAYROLL_COLUMN_PRIMARY_MATCH)',
+        'traditional = traditional + OwnerCents(r, owner, PAYROLL_COLUMN_PRIMARY_MATCH)',
+        {name: ['Pay!employer_match', 'Pay!traditional_deferral'] for name in (PAY_CA, PAY_KS)}),
+    "only the primary's health savings deposit counted": (
+        'EngineFacts', 'hsa = hsa + OwnerCents(r, owner, PAYROLL_COLUMN_PRIMARY_HSA_DEPOSIT)',
+        'hsa = hsa + OwnerCents(r, 1, PAYROLL_COLUMN_PRIMARY_HSA_DEPOSIT)', {PAY_KS: ['Pay!hsa_deposit']}),
+    "only the primary's federal wages counted": (
+        'EngineFacts', 'federal = federal + OwnerCents(r, owner, PAYROLL_COLUMN_PRIMARY_FEDERAL_WAGES)',
+        'federal = federal + OwnerCents(r, 1, PAYROLL_COLUMN_PRIMARY_FEDERAL_WAGES)',
+        {name: ['Pay!federal_compensation', 'Pay!federal_income'] for name in (PAY_KS, PAY_FIXED)}),
 }
 # A price index compounded one year short moves the indexes of every household.
 SHORT_INDEX = ('EngineFacts', '    For k = 1 To times\n        result = result * factor',

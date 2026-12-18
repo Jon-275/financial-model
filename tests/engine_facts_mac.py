@@ -67,8 +67,8 @@ import engine_state_mac
 from engine_state_mac import commit, digest, macos_build, module_hashes
 
 # The fixture this commit compares: test_engine_facts_export pins the same counts.
-HOUSEHOLDS = 62
-VALUES = 544_666
+HOUSEHOLDS = 65
+VALUES = 580_210
 EXCEL = 'Excel for Mac'
 WORKBOOK = 'engine-facts.xlsm'
 FIXTURE = 'fixture'
