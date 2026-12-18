@@ -82,7 +82,7 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
             printf '%s\n' 'route=full' >> "$GITHUB_OUTPUT"
           elif [[ "$GITHUB_BASE_REF" == integration/* ]]; then
-            # Integration PRs run five core jobs; the integration-to-main PR runs all 7.
+            # Integration PRs run six core jobs; the integration-to-main PR runs all 8.
             # A documentation-only PR, as judged by the base branch's classifier, runs the
             # documentation checks instead. Any other answer, or a classifier that cannot be
             # read or exits with an error whatever it printed, keeps the core jobs.
@@ -169,7 +169,6 @@ jobs:
           python tools/ledger_fields.py --check
           python tools/ledger_fields.py --census
           python -m unittest discover -s tests -p 'test_python_baseline.py'
-          python -m unittest discover -s tests -p 'test_risk_*.py'
           python -m unittest discover -s tests -p 'test_native_*.py'
           python -m unittest discover -s tests -p 'test_shared_state_mac.py'
           python -m unittest discover -s tests -p 'test_macro_runner_contract.py'
@@ -182,6 +181,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_reference_tables.py'
           env -u PYTHONPATH python -I -m unittest discover -s tests/reference -p 'test_*.py'
           python -m unittest discover -s tests -p 'test_docs_and_glossary.py'
+          python -m unittest discover -s tests -p 'test_devloop_tasks.py'
           python -m unittest discover -s tests -p 'test_workbook_ci_scope.py'
           python -m unittest discover -s tests -p 'test_workbook_ci_receipt.py'
           python -m unittest discover -s tests -p 'test_workbook_protection.py'
@@ -210,6 +210,29 @@ jobs:
           python -m unittest discover -s tests -p 'test_engine_state_mac.py'
           python -m unittest discover -s tests -p 'test_engine_facts_mac.py'
           python -m unittest discover -s tests -p 'test_nightly_parity_workflow.py'
+
+  risk_tests:
+    needs: [scope, fresh_workbooks]
+    if: ${{ contains(fromJSON('["full", "integration"]'), needs.scope.outputs.route) }}
+    name: Market risk tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.scope.outputs.tested_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - name: Install Python dependencies
+        run: python -m pip install --require-hashes -r tools/requirements-test.txt
+      - *download_fresh_workbooks
+      - *use_fresh_workbooks
+      - name: Run the market risk tests
+        # Its own job since PR 476: these tests take about 42 hosted minutes, and beside the rest of
+        # structure_and_reports they ran the job past its 90-minute limit.
+        run: python -m unittest discover -s tests -p 'test_risk_*.py'
 
   fresh_workbooks:
     needs: scope
@@ -574,6 +597,7 @@ jobs:
       - scope
       - fresh_workbooks
       - structure_and_reports
+      - risk_tests
       - published_workbook_calc
       - engine_facts_calc
       - release_workbook
@@ -612,7 +636,7 @@ jobs:
               and (if $event == "pull_request" then
                      (.scope.outputs.base_sha | is_sha) and (.scope.outputs.head_sha | is_sha)
                    else $event == "workflow_dispatch" and $route == "full" end)
-              and ($jobs | length) == 7
+              and ($jobs | length) == 8
               and if $route == "docs" then ($source.focused_check // "") == ""
                         and all($jobs[]; .result == "skipped")
                   elif $route == "matrix-tools" or $route == "gate-migration" then
@@ -624,7 +648,8 @@ jobs:
                         and ($source.focused_check // "") == ""
                         and all($jobs | to_entries[];
                               if .key == "fresh_workbooks" or .key == "structure_and_reports"
-                                 or .key == "published_workbook_calc" or .key == "engine_facts_calc"
+                                 or .key == "risk_tests" or .key == "published_workbook_calc"
+                                 or .key == "engine_facts_calc"
                                  or .key == "release_workbook"
                               then .value.result == "success" else .value.result == "skipped" end)
                   else false end

@@ -231,6 +231,13 @@ class Synthetic(TestCase):
         self.assertEqual(self.problems(old), [f'The receipt holds None refusal cases with 0 answered differently, not '
                                               f'the pinned {mac.REFUSALS} with none.'])
 
+    def test_verify_exports_the_fixture_when_it_runs(self) -> None:
+        """A fresh export is the fixture the run kept, and ``verify`` looks up the export when it is called."""
+        self.assertEqual(mac.current_fixture_digest(), exported())
+        with patch.object(mac, 'current_fixture_digest', lambda: '0' * 64):
+            self.assertEqual(mac.verify(self.stand_in()),
+                             ['The fixture files differ from the ones this commit exports.'])
+
     def test_the_command_exits_by_the_receipt(self) -> None:
         with TemporaryDirectory() as scratch, patch.object(mac, 'current_fixture_digest', exported):
             out = Path(scratch) / 'run'
@@ -371,6 +378,18 @@ class ExcelSteps(TestCase):
 
 class RouteInLibreOffice(TestCase):
     """The whole route with headless LibreOffice in Excel's place."""
+
+    def setUp(self) -> None:
+        """Settle a missing ``soffice`` by the fail-not-skip rule before a test builds, packages or exports.
+
+        LibreOffice could not start after that work either, so the outcome is the same.
+        """
+        if parity.SOFFICE is None:
+            missing = parity.Outcome('missing', 0.0, 'soffice was not found (set SOFFICE_BIN).')
+            verdict, reason = parity.settle(missing, required=parity.calc_required())
+            if verdict == 'fail':
+                self.fail(reason)
+            self.skipTest(reason)
 
     def route(self, out: Path, **options: Any) -> dict[str, Any]:
         """Run the route on LibreOffice; a run that cannot start or finish is settled by the fail-not-skip rule."""

@@ -198,18 +198,21 @@ class _CashSettlement:
 
 
 class YearNeedsReview(WalkNeedsReview):
-    """A year the funding walk sent to review: the years before it are written, the later ones withheld.
+    """A year the funding walk sent to review: the run stops there, holding the years before it.
 
-    ``written`` holds the rows of the years before it (owner decision of 2026-12-17, item 4).
-    The run stops here; no later year is computed, so none can be shown.
+    ``written`` holds the computed rows of the years before it, so an output can show them as
+    the owner decided on 2026-12-17 (item 4: earlier years shown, later ones withheld with a
+    message). No production output shows them yet: ``run_risk`` stops and saves nothing, which
+    keeps any prior report. The workbook's base-plan runner (unit K-6, not yet built) will show
+    them. No later year is computed.
     """
 
     def __init__(self, cause: WalkNeedsReview, year: int, written: tuple[YearResult, ...]) -> None:
         """Keep the walk's review, its year and the years before it."""
         super().__init__(cause.rule, cause.piece, cause.convert, cause.detail)
         self.year, self.written = year, written
-        self.args = (f'{year} needs review: {cause}; the {len(written)} years before it are written and the '
-                     f'later years withheld.',)
+        self.args = (f'{year} needs review: {cause}. The run stops at that year, after computing the '
+                     f'{len(written)} years before it. No year of this run is shown or saved.',)
 
 
 class RequestRuleEnded(ValueError):
