@@ -23,6 +23,7 @@ from typing import Any
 
 from .funding import FundingInputs, FundingResult, solve_funding_counted
 from .funding_direct import Counters, WalkNeedsReview
+from .money_cap import check_money
 from .tax import TaxInputs, YearTax
 
 GRID_STEPS = 50  # v1.7 Conversion Detail rows 5 to 55: the $0 row and 50 steps
@@ -40,7 +41,11 @@ class ConversionYearRefused(ValueError):
 
 
 class ConversionRequestRefused(ValueError):
-    """A request or display limit that is not a nonnegative finite amount ("Enter a nonnegative amount")."""
+    """A request or display limit that is not a nonnegative finite amount ("Enter a nonnegative amount").
+
+    A finite amount above the money cap is refused as ``money_cap.InputAboveCap`` instead: the
+    request (``Income_Targeting!B21``) and the display limit (``B36``) are typed money inputs.
+    """
 
 
 @dataclass(frozen=True, slots=True)
@@ -130,19 +135,27 @@ def question_digest(year_tax: YearTax, income: TaxInputs, cash: FundingInputs) -
 
 
 def excel_round(value: float, *, down: bool = False) -> float:
-    """Round to the cent as Excel's ROUND (half away from zero) or ROUNDDOWN does, on the shortest decimal form.
+    """Round to the cent as the sheet's ROUND (half away from zero) or ROUNDDOWN does: on 15 significant digits.
 
-    ``Decimal(repr(value))`` is the shortest decimal that reads back as ``value``, so ROUND(2.675, 2)
-    is 2.68 here as in Excel (Python's ``round`` gives 2.67). A named convention K-8 ports.
+    The value is first written to 15 significant digits, then rounded to the cent, as LibreOffice
+    Calc does (measured: ROUND(45*142500.05/50, 2) is 128250.05 although the double is
+    128250.04499999998, and ROUNDDOWN(176074.99999999997, 2) is 176075). Python's ``round`` gives
+    2.67 for ROUND(2.675, 2); the sheet and this give 2.68. A named convention K-8 ports; Excel's
+    own answer is measured separately.
     """
-    exact = Decimal(repr(value)).quantize(Decimal('0.01'), rounding=ROUND_DOWN if down else ROUND_HALF_UP)
+    exact = Decimal(f'{value:.15g}').quantize(Decimal('0.01'), rounding=ROUND_DOWN if down else ROUND_HALF_UP)
     return float(exact)
 
 
-def _amount(value: float, what: str) -> float:
-    """Refuse a request or limit that is not a nonnegative finite amount, in the sheet's own words."""
-    if not isinstance(value, (int, float)) or not isfinite(value) or value < 0:
+def _amount(value: float, what: str, cell: str) -> float:
+    """Refuse a request or limit that is not a nonnegative finite amount, in the sheet's own words, or one above the cap.
+
+    A truth value is not an amount. A finite amount above ``MONEY_CAP`` is ``InputAboveCap``,
+    naming the cell (owner ruling of 2026-12-16, round 3, item 2).
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(value) or value < 0:
         raise ConversionRequestRefused(f'Enter a nonnegative amount for the {what}: {value!r}.')
+    check_money(f'Income_Targeting!{cell} ({what})', value)
     return float(value)
 
 
@@ -160,7 +173,7 @@ def grid_requests(bound: float, *, display_limit: float = DISPLAY_LIMIT) -> tupl
 
     ``L = 0`` gives the $0 row alone and ``L < 0.50`` gives 0 and ``L``.
     """
-    largest = excel_round(min(bound, _amount(display_limit, 'display limit')), down=True)
+    largest = excel_round(min(bound, _amount(display_limit, 'display limit', 'B36')), down=True)
     if largest == 0:
         return (0,)
     if largest < 0.5:
@@ -168,28 +181,35 @@ def grid_requests(bound: float, *, display_limit: float = DISPLAY_LIMIT) -> tupl
     return (0, *(excel_round(step * largest / GRID_STEPS) for step in range(1, GRID_STEPS + 1)))
 
 
+def _period(model: Any, age: int) -> Any:
+    """Return the plan's period whose primary age is ``age``."""
+    return next(period for period in model.periods if period.age == age)
+
+
 def opening_of(model: Any, *, age: int | float = 0, returns: Any = None) -> Opening:
     """Run the active plan and return the funding question it asked in the selected year.
 
     ``age`` 0 selects the first retirement year, ``max(opening age + 1, retirement age)``; any
-    other age must be whole and lie from that year to the plan's last age. ``returns`` is the
-    active plan's path (default: the plan's baseline returns). Owned-brokerage plans, the
-    Missouri preview included, are refused by name.
+    other age must be a whole, finite number (not a truth value) from that year to the plan's
+    last age. ``returns`` is the active plan's path (default: the plan's baseline returns).
+    Owned-brokerage plans, the Missouri preview included, are refused by name. The opening's
+    year and age are the selected period's own.
     """
     scenario = model.scenario
     if scenario.brokerage_ownership is not None or scenario.missouri_at_par is not None:
         raise ConversionYearRefused('The conversion comparison does not cover owned brokerage accounts.')
     first = max(model.opening_age + 1, model.retirement_age)
     chosen = first if age == 0 else age
-    if not isinstance(chosen, (int, float)) or chosen != int(chosen) or not first <= chosen <= model.ages[-1]:
+    if (isinstance(chosen, bool) or not isinstance(chosen, (int, float)) or not isfinite(chosen)
+            or chosen != int(chosen) or not first <= chosen <= model.ages[-1]):
         raise ConversionYearRefused(f'Choose a retirement age from {first} to {model.ages[-1]}: {age!r}.')
-    period = next(period for period in model.periods if period.age == chosen)
+    period = _period(model, int(chosen))
     base, asked, income, cash, active = model.asked_in(period.sheet.year,
                                                        model.baseline_returns if returns is None else returns)
     audit = next(row.audit for row in base.years if row.year == period.sheet.year)
     # The audit row's own keys, as the run writes them: projection.sepp_72t_payment and
     # healthcare.gross_healthcare_cost.
-    return Opening(period.sheet.year, int(chosen), asked.year_tax, income, cash, asked.working,
+    return Opening(period.sheet.year, period.age, asked.year_tax, income, cash, asked.working,
                    audit['Projection']['R'], audit['Healthcare']['P'], active)
 
 
@@ -210,7 +230,7 @@ def status(result: FundingResult, request: float) -> str:
 
 def candidate(opening: Opening, request: float) -> Row:
     """Price one request alone from the opening, with the conversion policy and no retry; post nothing."""
-    request = _amount(request, 'conversion to test')
+    request = _amount(request, 'conversion to test', 'B21')
     cash = candidate_inputs(opening, request)
     # I9a: the question asked, with the two replaced fields put back, must be the opening's.
     digest = question_digest(opening.year_tax, opening.income, replace(
@@ -262,14 +282,18 @@ def _derived(rows: tuple[Row, ...]) -> tuple[Row, ...]:
 
 
 def _summary(opening: Opening, custom: Row) -> tuple[tuple[str, float, float | None, float | None], ...]:
-    """Return ``Income_Targeting`` rows 24 to 29: the active plan, the custom request and the change when both are Funded."""
+    """Return ``Income_Targeting`` rows 24 to 29: the active plan, the custom request and the change when both are Funded.
+
+    The active plan's net healthcare is the run's own, gross healthcare less the credit and never
+    below zero; the custom row's is gross healthcare less its credit, as the comparison sheet writes it.
+    """
     active = opening.active
     credit = active.premium_credit
     lines = (
         ('Modeled Roth conversion', active.conversion, custom.modeled),
         ('Current-year tax', float(active.total_tax), custom.current_tax),
         ('ACA premium credit', credit, custom.premium_credit),
-        ('Tax and net healthcare', float(active.total_tax) + opening.gross_healthcare - credit,
+        ('Tax and net healthcare', float(active.total_tax) + max(0.0, opening.gross_healthcare - credit),
          None if custom.current_tax is None else custom.current_tax + opening.gross_healthcare - custom.premium_credit),
         ('Required cash shortfall', max(0.0, -float(active.margin)), custom.shortfall),
         ('Total portfolio withdrawals', active.taxable_draw + active.traditional_draw + active.roth_draw,
