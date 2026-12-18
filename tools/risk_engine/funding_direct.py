@@ -38,6 +38,13 @@ Invariants (``test_risk_funding_direct`` holds each one):
        at it (past a falling root). On a rising piece the candidate sits on the root and its
        margin rounds just below the paying line: a near tie (``near_ties``), and the walk
        prices the next legal request.
+    I13 A knot on a cent is on the cent: a jump's knot within ``near`` (the reprice threshold,
+       as a distance) of a whole cent ``k / 100`` is on that cent, whatever its double; the
+       cent is priced and the side whose prediction it matches owns it, so the two listed
+       cents are the last cent before the jump and the first after it. A knot farther from
+       every cent lies between the two cents around it. (W3: the Marketplace band step on
+       $27,442.00 arrived at $27,442.000000000007 and the walk listed $27,442.00/.01, passing
+       the paying $27,441.99.)
     I4 Needs review, never a fallback: a repriced margin more than ``reprice_threshold``
        from the predicted one (a failing candidate, a paying candidate, or a best-failed
        candidate inside its piece), a request below the chosen one that pays by more than
@@ -251,13 +258,25 @@ def legal_below(r: float, legal: Legal) -> float | None:
     return found
 
 
-def edge_pair(at: float, left_owns: bool) -> tuple[float, float]:
-    """Return the two whole cents either side of a jump at ``at``; on a cent, the side that owns it decides."""
+def cent_of(at: float, near: float) -> int | None:
+    """Return the whole cent (in hundredths) a knot sits on: the nearest one, if the knot is within ``near`` of it exactly.
+
+    A knot the rules put on a whole cent can arrive a rounding error off it (the local quote's
+    distance is a difference of doubles), and most cents have no double at all, so the test is
+    against the exact cent ``k / 100``, not the double. ``None``: the knot lies between cents.
+    """
     hundredths = Fraction(at) * 100
-    below = floor(hundredths)
-    if hundredths != below:
+    cent = round(hundredths)
+    return cent if abs(Fraction(at) - Fraction(cent, 100)) <= Fraction(near) else None
+
+
+def edge_pair(at: float, left_owns: bool, near: float = 0.0) -> tuple[float, float]:
+    """Return the two whole cents either side of a jump at ``at``; on a cent (within ``near``), the owning side decides."""
+    cent = cent_of(at, near)
+    if cent is None:
+        below = floor(Fraction(at) * 100)
         return below / 100, (below + 1) / 100
-    return (below / 100, (below + 1) / 100) if left_owns else ((below - 1) / 100, below / 100)
+    return (cent / 100, (cent + 1) / 100) if left_owns else ((cent - 1) / 100, cent / 100)
 
 
 class _Pass:
@@ -390,7 +409,7 @@ class _Pass:
     def next_request(self, x: float) -> float | None:
         """Return the first legal request at or above ``x``, judging a pending jump first if its cents could come first."""
         r = next_legal_request(x, self.legal)
-        if self.pending is not None and r is not None and r >= edge_pair(self.pending[0], False)[0]:
+        if self.pending is not None and r is not None and r >= edge_pair(self.pending[0], False, self.near)[0]:
             self.settle()
             r = next_legal_request(x, self.legal)
         return r
@@ -401,14 +420,19 @@ class _Pass:
             raise self.review('MissedKnot', f'{r!r} reprices to {margin!r}, predicted {predicted!r}')
 
     def edges(self, end: float, piece: tuple[float, float, float], pos: float) -> None:
-        """List the two whole cents either side of a jump at ``end``; on a cent, price it to see which side owns it."""
-        hundredths = Fraction(end) * 100
+        """List the two whole cents either side of a jump at ``end``; on a cent, price it to see which side owns it (I13).
+
+        A knot within ``near`` of a whole cent is on that cent: the cent's plain margin is held to
+        the ending piece's prediction at the cent, and the side it falls on owns it.
+        """
         left_owns = True
-        if hundredths == floor(hundredths):
-            left_owns = abs(self.margin_at(end, 'edge') - self.at_end(end, pos, piece)) <= self.threshold
+        cent = cent_of(end, self.near)
+        if cent is not None:
+            at = cent / 100
+            left_owns = abs(self.margin_at(at, 'edge') - self.at_end(at, pos, piece)) <= self.threshold
             self.counters.edges_on_a_cent += 1
-        for cent in edge_pair(end, left_owns):
-            self.legal.add(cent)
+        for listed in edge_pair(end, left_owns, self.near):
+            self.legal.add(listed)
         self.counters.edges += 1
 
     def first_paying(self, pos: float, end: float, piece: tuple[float, float, float]) -> Selection | None:

@@ -38,7 +38,9 @@ class Margin:
     ``pieces[i]`` holds ``(a, b, c)`` on the stretch after ``knots[i - 1]``. ``owners[i]`` is
     ``'left'`` or ``'right'``: the piece that owns ``knots[i]`` itself. ``jumps[i]`` says the
     knot is declared a jump. The year's accounts are ``cash`` (brokerage, traditional and Roth
-    access, the forced distribution) and ``access`` its Roth layers.
+    access, the forced distribution) and ``access`` its Roth layers. ``reported`` holds the knots
+    as the local quote reports them when a rounding error puts them off the true ones (W3, seed
+    v4-6916); empty, the local quote reports the true knots.
     """
 
     knots: tuple[float, ...]
@@ -47,6 +49,7 @@ class Margin:
     jumps: tuple[bool, ...]
     cash: FundingInputs
     access: tuple[float, ...] = ()
+    reported: tuple[float, ...] = ()
 
     @property
     def allocation(self) -> AllocationFacts:
@@ -95,7 +98,9 @@ def facts(margin: Margin) -> Any:
 
 def local(year: Any, pos: float, convert: bool, side: int = 1) -> LocalQuote:
     """Describe the margin just after ``pos``: the piece, the distance to the next knot and that knot's kind."""
-    margin: Margin = year.margin
+    true: Margin = year.margin
+    # The local quote sees the knots where it reports them; the plain quote keeps the true ones.
+    margin = replace(true, knots=true.reported) if true.reported else true
     index = margin.index(pos + T0)
     a, b, c = margin.pieces[index]
     piece = (a + b * pos + c * pos * pos, b + 2 * c * pos, c)
@@ -105,7 +110,7 @@ def local(year: Any, pos: float, convert: bool, side: int = 1) -> LocalQuote:
                         in zip(margin.knots, margin.jumps, margin.owners) if knot == margin.knots[index])
     else:
         distance, changes = BIG, ()
-    return LocalQuote(margin.value(pos), piece, distance, changes, c != 0.0)
+    return LocalQuote(true.value(pos), piece, distance, changes, c != 0.0)
 
 
 def cash(year: Any, draw: float, convert: bool) -> _Cash:

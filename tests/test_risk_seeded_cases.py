@@ -22,7 +22,8 @@ C9  (I1) the posted request is legal with its jumps judged from the quote.
 A point paying only inside the -1e-9 allowance before the strict cent oracle's ``c`` is the
 named difference of the two rules: counted and printed, not a problem.
 
-Runs: ``RISK_SEEDED_CASES`` seeds (1,000 by default; the nightly run sets 10,000), after the
+Runs: ``RISK_SEEDED_CASES`` seeds (1,000 by default; the nightly run sets 10,000) from seed
+``RISK_SEEDED_FIRST`` (0 by default; another start is a distinct batch), after the
 kept seeds of ``reference/walk_seeds.json``. Seeds take their strata from the pinned table
 (``seeded_cases.STRATA``, nightly design N8), whose 38 empty strata are pinned by name and
 recomputed from the pool. Every stratum must get at least 2 built cases (25 at 10,000); a seed
@@ -39,13 +40,16 @@ import os
 import time
 from collections import Counter, defaultdict
 from pathlib import Path
-from unittest import TestCase, expectedFailure, mock
+from unittest import TestCase, mock
 
+import jump_inventory
 import seeded_cases as seeded
 from risk_engine import funding_direct
 
 SEEDS = Path(__file__).resolve().parent / 'reference' / 'walk_seeds.json'
 COUNT = int(os.environ.get('RISK_SEEDED_CASES', '1000'))
+# The first seed of the seeded run: 0 by default; another start gives a distinct batch of the same generator.
+FIRST = int(os.environ.get('RISK_SEEDED_FIRST', '0'))
 MINIMUM = 25 if COUNT >= 10_000 else 2
 PLANT_SEEDS = 250
 REPORT: list[str] = []
@@ -54,16 +58,17 @@ REPORT: list[str] = []
 # Fixed by fix/cp2-walk-w1-w2, so emptied: W1 (1 seed: 3927), W2 (28 seeds: 64, 320, 501, 1671, 2031, 2210,
 # 2661, 2840, 3110, 3470, 3561, 3921, 4731, 5180, 5450, 5451, 5540, 5810, 5914, 7341, 8420, 8515, 8705,
 # 8961, 9320, 9681, 9860, 9950), E1 (3 seeds: 6711, 7790, 7791) and E2 (1 seed: 8425; fixed with W2,
-# since the enumerator now lists cents only where the margin jumps). W3 is open.
+# since the enumerator now lists cents only where the margin jumps). W3 (1 seed: 6916) is fixed by I13 (a knot
+# within a rounding error of a whole cent is on that cent).
 PINNED = {
     'W1': frozenset(),
     'W2': frozenset(),
-    'W3': frozenset({6916}),
+    'W3': frozenset(),
     'E1': frozenset(),
     'E2': frozenset(),
 }
 # Classes fixed since their kept seed was written: the kept seed must now show no class at all.
-FIXED = frozenset({'W1', 'W2', 'E1', 'E2'})
+FIXED = frozenset({'W1', 'W2', 'W3', 'E1', 'E2', 'E3'})
 
 
 def tearDownModule() -> None:
@@ -91,6 +96,15 @@ def red(seed: int, checked: seeded.Checked) -> list[str]:
     """Return what makes a seeded case red: its problems, and each named class it falls in that is not pinned to it."""
     return checked.problems + [f'{name[:2]} on seed {seed}, which is not pinned to it' for name in sorted(classes(checked))
                                if seed not in PINNED[name[:2]]]
+
+
+def checked_case(seed: int, case: seeded.Case) -> tuple[seeded.Checked | None, list[str]]:
+    """Check one seeded case; a check that raises is a problem named with the seed and its recipe, and the run goes on."""
+    try:
+        return seeded.check(case, probe=True), []
+    except Exception as raised:  # noqa: BLE001 - any exception of one case is reported, not allowed to end the run
+        return None, [f'seed {seed}: the check raised {type(raised).__name__}: {raised}; '
+                      f'recipe {json.dumps(case.recipe.as_json())}']
 
 
 def coverage(cells: Counter[tuple[str, str, bool]], minimum: int) -> list[str]:
@@ -143,7 +157,7 @@ class KnownClassTests(TestCase):
 
     W1, W2 and W3 are defects of the walk (``tools/risk_engine/funding_direct.py`` and its local
     quote). E1 and E2 are defects of the H3-1 test-side enumerator. W2 is a class only in its own
-    shape (``seeded_cases.check``). W1, W2, E1 and E2 are fixed (fix/cp2-walk-w1-w2); W3 is open.
+    shape (``seeded_cases.check``). W1, W2, W3, E1 and E2 are fixed (fix/cp2-walk-w1-w2).
     """
 
     def test_w1_a_fundable_year_is_not_sent_to_review(self) -> None:
@@ -163,11 +177,16 @@ class KnownClassTests(TestCase):
         checked = seeded.check(kept_case('v2-54'))
         self.assertEqual((classes(checked), checked.problems, checked.draw), (set(), [], 77_625.0))
 
-    @expectedFailure
     def test_w3_the_edge_cents_of_a_jump_on_a_whole_cent(self) -> None:
-        """W3: a Marketplace band step on $27,442.00; the walk lists $27,442.00/.01, passes $27,441.99 and funds $27,683."""
+        """W3: a Marketplace band step on $27,442.00, reported at $27,442.000000000007; was $27,683, now $27,441.99 (I13).
+
+        The walk read the knot as lying between $27,442.00 and $27,442.01, listed those two and
+        passed the paying edge cent $27,441.99. A knot within a rounding error of a whole cent is
+        now on that cent, and pricing the cent shows the right side owns it.
+        """
         checked = seeded.check(kept_case('v4-6916'))
-        self.assertNotIn(seeded.W3, classes(checked))
+        self.assertEqual((classes(checked), checked.problems, checked.outcome, checked.draw),
+                         (set(), [], 'funded', 27_441.99))
 
     def test_e1_the_enumerator_sees_every_stepping_crossing(self) -> None:
         """E1: the enumerator missed the second crossing of Missouri's spouse chart floor at $356,331.58/.59.
@@ -182,6 +201,20 @@ class KnownClassTests(TestCase):
         """E2: the enumerator posted $234.61 at a Missouri owner-share edge the margin does not take; now $234.62."""
         checked = seeded.check(kept_case('v4-8425'))
         self.assertEqual((classes(checked), checked.problems, checked.draw), (set(), [], 234.62))
+
+    def test_e3_the_enumerator_reads_a_measure_it_halves_to_just_before_a_knot(self) -> None:
+        """E3: the enumerator stopped in review at $2,599,999.999998999, under T0 before the brokerage exhaustion point.
+
+        Found in the second 10,000-seed batch (seeds 10,000 to 19,999; also seeds 14,271 and 16,705). The
+        Missouri owner share's denominator rises from zero at the full sale, so the piece after
+        that draw cannot be described; the measure at the draw is read on the piece before, and
+        the enumerator agrees with the walk's $3,200,001.
+        """
+        before = Counter(jump_inventory.SIDE_BEFORE)
+        checked = seeded.check(kept_case('v4-10405'))
+        self.assertEqual((classes(checked), checked.problems, checked.outcome, checked.draw),
+                         (set(), [], 'funded', 3_200_001.0))
+        self.assertGreater(jump_inventory.SIDE_BEFORE['MissouriOwnerShare'], before['MissouriOwnerShare'])
 
     def test_w2_does_not_absorb_another_defect(self) -> None:
         """Planted on v2-54: the walk lists the flat edge cents and posts Unfunded at $77,624.82. Not W2: all problems.
@@ -245,6 +278,15 @@ class StratumTests(TestCase):
         self.assertEqual(coverage(cells, MINIMUM), [])
         del cells[('Missouri', 'knot', False)]
         self.assertEqual(coverage(cells, MINIMUM), [f"{('Missouri', 'knot', False)} has 0 cases"])
+
+    def test_a_check_that_raises_is_a_named_problem(self) -> None:
+        """Planted: the check raises on one case. The seed and its recipe are named, and nothing else stops."""
+        case = seeded.generate(7)
+        assert case is not None
+        with mock.patch.object(seeded, 'check', side_effect=seeded.NeedsReview('planted')):
+            found, raised = checked_case(7, case)
+        self.assertIsNone(found)
+        self.assertEqual([text[:61] for text in raised], ['seed 7: the check raised NeedsReview: planted; recipe {"seed"'])
 
     def test_a_try_that_needs_review_is_a_problem(self) -> None:
         """Planted: every aim needs review. The seed is unbuilt for that reason, and each try is named."""
@@ -334,14 +376,17 @@ class SeededCaseTests(TestCase):
         unbuilt: dict[str, list[int]] = defaultdict(list)
         tries: Counter[str] = Counter()
         swept, worst = 0, 0.0
-        for seed in range(COUNT):
+        for seed in range(FIRST, FIRST + COUNT):
             attempt = seeded.attempt(seed)
             tries.update(attempt.tries)
             problems += unbuilt_problems(attempt)
             if attempt.case is None:
                 unbuilt[attempt.reason].append(seed)
                 continue
-            checked = seeded.check(attempt.case, probe=True)
+            checked, raised = checked_case(seed, attempt.case)
+            if checked is None:
+                problems += raised
+                continue
             state, target, yielding, outcome = checked.stratum
             cells[(state, target, yielding)] += 1
             outcomes[(state, target, yielding)][outcome] += 1
@@ -354,7 +399,7 @@ class SeededCaseTests(TestCase):
             swept += checked.swept_cents
             worst = max(worst, checked.probe_gap)
         total = Counter(outcome for counts in outcomes.values() for outcome in counts.elements())
-        REPORT.append(f'{COUNT:,} seeds in {time.perf_counter() - started:.0f} s: {sum(cells.values()):,} cases; '
+        REPORT.append(f'{COUNT:,} seeds from {FIRST:,} in {time.perf_counter() - started:.0f} s: {sum(cells.values()):,} cases; '
                       f'outcomes {dict(sorted(total.items()))}')
         REPORT.append(f'unbuilt seeds {sum(map(len, unbuilt.values()))}: ' + '; '.join(
             f'{reason} {len(unbuilt[reason])}' for reason in seeded.UNBUILT) + f'; tries {dict(sorted(tries.items()))}')

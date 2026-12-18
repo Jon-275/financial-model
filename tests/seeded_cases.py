@@ -53,9 +53,9 @@ from risk_engine.schedule import NeedsReview
 
 # Named classes of disagreement found by the seeded cases, each with the seed that first showed it.
 # A case in a named class is counted and named, never passed silently; an expected-failure test
-# in ``test_risk_seeded_cases`` holds each class's seed until the class is fixed. W1, W2, E1 and E2
-# are fixed (fix/cp2-walk-w1-w2): their classes stay, so a case that falls in one again is named,
-# and red, because no seed is pinned to them any more. W3 is open.
+# in ``test_risk_seeded_cases`` holds each class's seed until the class is fixed. W1, W2, W3, E1 and
+# E2 are fixed (fix/cp2-walk-w1-w2): their classes stay, so a case that falls in one again is named,
+# and red, because no seed is pinned to them any more.
 W1 = ('W1 the walk sends a fundable year to review: the root sits on a legal request whose margin rounds just below '
       'the paying line, and the walk reads the paying window as closed')
 NEAR_TIE = 1e-8

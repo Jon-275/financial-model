@@ -11,8 +11,9 @@ Invariants checked here (design CP2 part 3, section 2):
   exhaustion point exact (``LegalSetTests``);
 - I1 and I2 by hand (the $75,000 tiered check with its intermediate balances, the quadratic
   $50/$150/$100 check, a one-dollar tangency), I11 (a declared jump the margin does not take
-  lists no cents) and I12 (a root that rounds just below paying on a rising piece is a near
-  tie), and on small constructed domains against the test-side legal set, every request priced
+  lists no cents), I12 (a root that rounds just below paying on a rising piece is a near
+  tie) and I13 (a knot within a rounding error of a whole cent is on that cent, W3), and on
+  small constructed domains against the test-side legal set, every request priced
   (``SmallDomainTests``);
 - I4: a missed knot, a piece that does not advance, a next legal request that does not
   advance (``NoProgress``) and the step budget each end in review;
@@ -27,7 +28,8 @@ Invariants checked here (design CP2 part 3, section 2):
   dropped jump, an exhaustion point rounded to the dollar, no Roth layers, a dropped kink,
   a margin assumed to rise, Roth layer ends built wrong in ``allocation``, the latest of
   equal margins, no move-down check, one dollar late, a fallback on review, a rising root read
-  as a closed window (W1) and a declared jump given cents where the margin does not jump (W2).
+  as a closed window (W1), a declared jump given cents where the margin does not jump (W2) and
+  a knot read on a cent only when its double is the cent exactly (W3).
   Not planted:
   a skipped stair, because no staircase is built (each California step is its own jump).
 
@@ -43,7 +45,7 @@ import statistics
 from collections import Counter
 from contextlib import ExitStack
 from dataclasses import replace
-from math import floor
+from math import floor, inf, nextafter
 from pathlib import Path
 from typing import Any
 from unittest import SkipTest, TestCase, TestResult, mock
@@ -76,7 +78,8 @@ KEPT = {'controls': ('tx-single', 'ca-joint', 'or-joint', 'mo-joint', 'ks-joint'
                   ('v3-61', 'f0c936a9d5b2ba4ff6ce13cabd824fbdf6ab59f9afe23b4949fc0435b41bb2bf'),
                   ('v3-6104', 'a23ce8bc44a4526a91e971527f89645d309303533d3418459a347745c754b35e'),
                   ('v4-6916', '9cc85463358abb1808db2165dbac6add1ccc5ebdb62301455945aa7363400e7d'),
-                  ('v4-8425', '344048eaab6ae7479282555d233ee793a67d5f072f2ec69b2f893378115be493'))}
+                  ('v4-8425', '344048eaab6ae7479282555d233ee793a67d5f072f2ec69b2f893378115be493'),
+                  ('v4-10405', 'a957a5afe4caf86e01a5ce46aaad88f02e4965a411880d717055bb628659c663'))}
 # Quotes (local and plain) per year that draws, by household: median and largest. Pinned; they may only fall.
 QUOTES = {'tx-single': (5, 5), 'ca-joint': (5, 6), 'or-joint': (4, 4), 'mo-joint': (5, 5), 'ks-joint': (5.5, 6)}
 
@@ -153,6 +156,27 @@ def cliff() -> Margin:
                   jumps=(True,), cash=with_capacity(3_000.0))
 
 
+def rounded_knot() -> Margin:
+    """W3 (seed v4-6916): a credit lost at exactly $1,000.00, owned by the right, reported two last places late.
+
+    The margin pays from $999.40 until the loss, so $999.99 pays by $0.59 and $1,000.00 fails.
+    The local quote puts the knot at $1,000.0000000000002, a rounding error past the cent, as
+    the Marketplace band step of v4-6916 ($27,442.00, reported $27,442.000000000007).
+    """
+    return Margin(knots=(1_000.0,), pieces=((-999.4, 1.0, 0.0), (-2_000.0, 1.0, 0.0)), owners=('right',),
+                  jumps=(True,), cash=with_capacity(3_000.0), reported=(nextafter(nextafter(1_000.0, inf), inf),))
+
+
+def cent_knot() -> Margin:
+    """A credit lost just after $1,000.29, owned by the left: the knot is the double nearest $1,000.29, a cent no double holds.
+
+    The margin pays from $1,000.20, so $1,000.28 pays but is no request; $1,000.29 is the last
+    cent before the jump and the first legal request that pays.
+    """
+    return Margin(knots=(1_000.29,), pieces=((-1_000.2, 1.0, 0.0), (-2_000.0, 1.0, 0.0)), owners=('left',),
+                  jumps=(True,), cash=with_capacity(3_000.0))
+
+
 class AppendOnlySeedFileTests(TestCase):
     """The seed file exists, is append-only, and names the controls the end-state test runs (first by name, so first)."""
 
@@ -214,6 +238,20 @@ class LegalSetTests(TestCase):
         self.assertEqual(edge_pair(1_000.5, True), (1_000.5, 1_000.51))
         self.assertEqual(edge_pair(1_000.5, False), (1_000.49, 1_000.5))
         self.assertEqual(edge_pair(0.1 + 0.2, True), (0.3, 0.31))
+
+    def test_a_knot_within_a_rounding_error_of_a_cent_is_on_the_cent(self) -> None:
+        """I13: within ``near`` of a whole cent the knot is on it, and the owner decides; farther off, the cents around it."""
+        late = nextafter(nextafter(27_442.0, inf), inf)
+        self.assertEqual(funding_direct.cent_of(late, 1e-6), 2_744_200)
+        self.assertEqual(edge_pair(late, False, 1e-6), (27_441.99, 27_442.0))
+        self.assertEqual(edge_pair(late, True, 1e-6), (27_442.0, 27_442.01))
+        self.assertEqual(edge_pair(late, False), (27_442.0, 27_442.01))
+        self.assertEqual(edge_pair(1_000.29, True, 1e-6), (1_000.29, 1_000.3))
+        self.assertEqual(edge_pair(1_000.29, False, 1e-6), (1_000.28, 1_000.29))
+        self.assertEqual(edge_pair(1_000.29, True), (1_000.28, 1_000.29))
+        self.assertIsNone(funding_direct.cent_of(1_000.004, 1e-6))
+        self.assertEqual(edge_pair(1_000.004, False, 1e-6), (1_000.0, 1_000.01))
+        self.assertEqual(edge_pair(1_000.0000011, False, 1e-6), (1_000.0, 1_000.01))
 
     def test_the_paying_rule_is_minus_one_billionth_inclusive(self) -> None:
         """-1e-9 pays; the next double below it does not."""
@@ -333,6 +371,37 @@ class HandPricedTests(TestCase):
         margin = cliff()
         self.assertEqual(walked(margin), (1_000.5, True))
         self.assertEqual(reference(margin), (1_000.5, True))
+        SEEN['synthetic'] += 1
+
+    def test_a_jump_reported_a_rounding_error_past_a_cent_lists_the_cent_before_it(self) -> None:
+        """W3 (I13): the knot on $1,000.00 is reported two last places late; the walk prices the cent and funds $999.99."""
+        margin = rounded_knot()
+        self.assertEqual((pays(margin.value(999.99)), pays(margin.value(1_000.0))), (True, False))
+        with synthetic.patched():
+            found = funding_direct.walk(synthetic.facts(margin), False)
+        self.assertEqual((float(found.draw), found.funded), (999.99, True))
+        self.assertEqual((found.counters.edges, found.counters.edges_on_a_cent), (1, 1))
+        self.assertIn(1_000.0, found.points)
+        self.assertNotIn(1_000.01, found.points)
+        self.assertEqual(reference(margin), (999.99, True))
+        # A paying exhaustion point at $999.995, between the cent before the jump and the cent on it: the
+        # jump is judged before that point is taken, so $999.99 comes first.
+        exhausted = replace(margin, cash=with_capacity(3_000.0, taxable=999.995))
+        self.assertEqual((walked(exhausted), reference(exhausted)), ((999.99, True), (999.99, True)))
+        # Reported two last places early: the knot's own double is on the left, the cent on the right. The cent is
+        # priced, not the knot, so the right side owns it and $999.99 funds again.
+        early = replace(margin, reported=(nextafter(nextafter(1_000.0, 0.0), 0.0),))
+        self.assertEqual((walked(early), reference(early)), ((999.99, True), (999.99, True)))
+        SEEN['synthetic'] += 3
+
+    def test_a_jump_on_a_cent_no_double_holds_is_on_that_cent(self) -> None:
+        """I13: a left-owned knot at the double nearest $1,000.29: the cents are $1,000.29 and $1,000.30; $1,000.29 funds."""
+        margin = cent_knot()
+        with synthetic.patched():
+            found = funding_direct.walk(synthetic.facts(margin), False)
+        self.assertEqual((float(found.draw), found.funded), (1_000.29, True))
+        self.assertEqual((found.counters.edges, found.counters.edges_on_a_cent), (1, 1))
+        self.assertEqual(reference(margin), (1_000.29, True))
         SEEN['synthetic'] += 1
 
     def test_an_exhaustion_point_with_cents_is_taken_exactly(self) -> None:
@@ -504,6 +573,9 @@ def planted(name: str) -> ExitStack:
         stack.enter_context(mock.patch.object(funding_direct._Pass, 'rising', staticmethod(lambda r, pos, piece: False)))
     elif name == 'a flat jump given cents':
         stack.enter_context(mock.patch.object(funding_direct._Pass, 'jumps', lambda self, end, pos, piece, after: True))
+    elif name == 'a knot read on a cent only when exact':
+        original_cent = funding_direct.cent_of
+        stack.enter_context(mock.patch.object(funding_direct, 'cent_of', lambda at, near: original_cent(at, 0.0)))
     elif name == 'a fallback on review':
         original_walk = funding.walk
 
@@ -522,7 +594,8 @@ def planted(name: str) -> ExitStack:
 PLANTED = ('no -1e-9 rule', 'floor for ceiling', 'one quadratic root', 'a dropped jump',
            'an exhaustion point rounded to the dollar', 'no Roth layers', 'a dropped kink', 'a margin assumed to rise',
            'Roth layer ends built wrong in allocation', 'the latest of equal margins', 'no move-down check',
-           'one dollar late', 'a fallback on review', 'a rising root read as a closed window', 'a flat jump given cents')
+           'one dollar late', 'a fallback on review', 'a rising root read as a closed window', 'a flat jump given cents',
+           'a knot read on a cent only when exact')
 # The named tests a planted defect must turn red, beside the domains every plant runs on.
 REDDENS = {
     'no move-down check': ('ReviewTests', 'test_a_move_down_is_bounded_to_one_step_and_a_millionth'),
@@ -537,7 +610,7 @@ class PlantedDefectTests(TestCase):
     def test_each_planted_defect_is_red(self) -> None:
         """Run every constructed and hand-priced domain with the defect in place; at least one answer must differ."""
         margins = [*constructed(), tiered(), quadratic(), quadratic(26.0), cliff(), flat(), kinked(), dipping(),
-                   rounded_root(), flat_jump(),
+                   rounded_root(), flat_jump(), rounded_knot(), cent_knot(),
                    Margin(knots=(), pieces=((-100.0 - 5e-10, 1.0, 0.0),), owners=(), jumps=(), cash=with_capacity(300.0)),
                    Margin(knots=(), pieces=((-1_500.2, 1.0, 0.0),), owners=(), jumps=(),
                           cash=with_capacity(3_000.0, roth=2_000.0), access=(500.25, 1_499.75))]

@@ -24,7 +24,7 @@ Roth access by layer (``year_access``). All data in the tests is fictional.
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -265,6 +265,10 @@ class Measures:
         return local, {rule: tuple(values) for rule, values in self.seen.items()}
 
 
+# State measures read on the piece before a draw because the piece after it needs review, by rule (``_reader``).
+SIDE_BEFORE: Counter[str] = Counter()
+
+
 @dataclass(frozen=True)
 class _Priced:
     """A priced draw for the oracle: the cash quote, and the draw so a state cutoff can read its measure."""
@@ -305,10 +309,21 @@ def _reader(facts: QuoteFacts, convert: bool, rule: str, measure: str, measures:
         return lambda priced: priced.marketplace_magi / poverty
 
     def state(priced: _Priced) -> float:
-        """Read a state measure at the draw from the recorded local quote."""
+        """Read a state measure at the draw from the recorded local quote.
+
+        The measure is read at the draw itself, so either side's piece gives it. The piece after
+        is read first; a draw less than ``T0`` before a knot, which the enumerator's halving can
+        reach between two cents, may have no piece after it the schedules can describe (a
+        Missouri owner share whose denominator rises from zero at a full sale, seed v4-10405),
+        and is then read on the piece before (``SIDE_BEFORE`` counts these).
+        """
         if priced.draw not in memo:
             with measures.active():
-                memo[priced.draw] = measures.at(facts, priced.draw, convert)[1]
+                try:
+                    memo[priced.draw] = measures.at(facts, priced.draw, convert)[1]
+                except schedule.NeedsReview:
+                    SIDE_BEFORE[rule] += 1
+                    memo[priced.draw] = measures.at(facts, priced.draw, convert, -1)[1]
         return memo[priced.draw].get(rule, (0.0,))[0]
     return state
 
