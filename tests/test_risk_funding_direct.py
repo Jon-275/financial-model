@@ -727,7 +727,9 @@ QUOTES_BY_STATE = {'California forecast': (80, 6, 52), 'Kansas shared': (39, 7, 
 BASE_COUNTERS = {'local_quotes': 3_523, 'plain_quotes': 3_696, 'pieces': 3_523, 'near_ties': 0, 'moves_down': 0,
                  'between_dollars': 0, 'edges': 897, 'edges_on_a_cent': 11, 'constant_tax': 0,
                  'paid_inside_the_allowance': 0, 'staircase_runs': 0, 'bisection_steps': 0, 'cent_searches': 0}
-PATH_COUNTERS = {'local_quotes': 25_429, 'plain_quotes': 23_388, 'pieces': 25_429, 'near_ties': 0, 'moves_down': 0,
+# OR-1 (the Oregon Department of Revenue basis) moved the Oregon price paths' requests: local quotes and pieces
+# 25,429 -> 25,430 and plain quotes 23,388 -> 23,390; every other counter is unchanged.
+PATH_COUNTERS = {'local_quotes': 25_430, 'plain_quotes': 23_390, 'pieces': 25_430, 'near_ties': 0, 'moves_down': 0,
                  'between_dollars': 0, 'edges': 5_787, 'edges_on_a_cent': 55, 'constant_tax': 0,
                  'paid_inside_the_allowance': 1, 'staircase_runs': 0, 'bisection_steps': 0, 'cent_searches': 0}
 STRESS_COUNTERS = {'local_quotes': 995, 'plain_quotes': 3_121, 'pieces': 995, 'near_ties': 0, 'moves_down': 0,
@@ -836,10 +838,10 @@ class GateControlTests(TestCase):
     """
 
     def test_the_oregon_760_and_750_controls(self) -> None:
-        """Both audit cases, at $760 and $750 of capacity: $722 funds (+$0.485), $721 fails; $750 pays and $751 does not.
+        """Both audit cases, at $760 and $750 of capacity: $733 funds (+$0.3525), $732 fails; $750 pays and $751 does not.
 
-        Owner decision 2 of 2026-12-17 moves $722 to $733 with the Oregon indexing unit; this
-        control holds the frozen policy until then.
+        Owner decision 2 of 2026-12-17 moved $722 (+$0.485; $721 at -$0.2075) to $733 with the Oregon
+        indexing unit OR-1: the Department of Revenue basis (``tests/reference/cash.py`` basis 'dor').
         """
         for name in ('audit-other-oregon', 'audit-control-smaller'):
             for capacity in (760.0, 750.0):
@@ -847,10 +849,10 @@ class GateControlTests(TestCase):
                     year = oregon_year(name, capacity)
                     result = year.result
                     self.assertEqual((float(result.requested_draw), float(result.lower_draw), result.status),
-                                     (722.0, 721.0, 'Funded'))
-                    self.assertAlmostEqual(float(result.margin), 0.485, places=9)
+                                     (733.0, 732.0, 'Funded'))
+                    self.assertAlmostEqual(float(result.margin), 0.3525, places=9)
                     facts = year.facts
-                    self.assertAlmostEqual(float(funding.quote_cash(facts, 721.0, facts.conversion).margin), -0.2075,
+                    self.assertAlmostEqual(float(funding.quote_cash(facts, 732.0, facts.conversion).margin), -0.34,
                                            places=9)
                     self.assertTrue(pays(funding.quote_cash(facts, 750.0, facts.conversion).margin))
                     if capacity > 750:

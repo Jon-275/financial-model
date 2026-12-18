@@ -69,7 +69,9 @@ NO_STEP_BY_HOUSEHOLD = {
     'MissouriOwnerShare': {'mo-joint': 559, 'x-mo-joint-o2-conv-aca': 725, 'x-mo-joint-survivor-sales': 308},
     'OregonCapTier': {'x-or-joint-o2-conv': 3, 'x-or-single-loss-late-open': 11},
 }
-NO_STEP_DIGEST = '443220bbc8613e2a68b21c8a620308b84be174151b7559a19cd897309c72a2ee'
+# OR-1 moved the OregonCapTier piece ends (the indexed caps) of the 14 Oregon lines and no count: the digest was
+# 443220bbc8613e2a68b21c8a620308b84be174151b7559a19cd897309c72a2ee on the stage S4 Oregon amounts.
+NO_STEP_DIGEST = 'd49a7776d71b7c3533a112c4d5121510bd52f6ab445ee20fece296c4b528d79c'
 # Pinned: owner-share jumps declared where the return's AGI is within a dollar of zero, so the share is undefined.
 # Counted moves: 8 on the H3-1 branch's opening states, 7 on stage S3's, 9 on stage S4's (mo-joint ends).
 UNDEFINED = 9

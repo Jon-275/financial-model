@@ -110,7 +110,7 @@ class RecordTests(TestCase):
             self.assertEqual(precision_record.digest(record.GOLDEN / name), digest, name)
         self.assertEqual(found['counts']['market'], market_record.counts(record.read_market()))
         self.assertEqual(found['counts']['households']['plans'] + found['counts']['older_plans']['plans'], 55)
-        self.assertEqual(record.SECTIONS, moves.STAGES[-3:])
+        self.assertEqual(record.SECTIONS, moves.STAGES[moves.STAGES.index('S4a'):moves.STAGES.index('S4c') + 1])
 
     def test_the_s3_base_plans_with_the_s4_movement_are_the_record(self) -> None:
         """All 55 base plans, every number and every value, by hex."""
@@ -174,10 +174,14 @@ class MarketTests(TestCase):
         self.assertEqual(SEEN['paths'], 312)
 
     def test_the_engine_is_the_record(self) -> None:
-        """The engine as it is gives every base plan and the whole market part by hex."""
+        """The engine of stage S4 gives every base plan and the whole market part by hex.
+
+        Since OR-1 that engine is the one in this checkout with the v1.7.0 Oregon amounts put back
+        (``precision_moves.ENGINE['S4c']``); ``test_risk_or1_record`` holds the engine as it is.
+        """
         for population in moves.RECORDED:
             for name in moves.names(population):
-                with self.subTest(population=population, plan=name):
+                with self.subTest(population=population, plan=name), moves.ENGINE[record.SECTIONS[-1]]():
                     self.assertEqual(differences(record.read(population, name), moves.computed(population, name))[:12], [])
                     SEEN['engine_plans'] += 1
         self.assertEqual(market_record.measured(record.SECTIONS[-1]), record.read_market())

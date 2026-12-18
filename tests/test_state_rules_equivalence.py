@@ -7,7 +7,6 @@ amounts fill their own column, one amount per row, as on the funding sheets.
 
 from __future__ import annotations
 
-import math
 import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -19,7 +18,6 @@ from author_model import author
 import kansas_state_quote
 from risk_engine import kansas_shared_quote, oregon_shared_quote as oregon_twin
 from risk_engine.missouri_tax import _PRIVATE_PENSION_COMBINED_LIMIT, _PRIVATE_PENSION_SINGLE_LIMIT
-from risk_engine.oregon_indexed_forecast import _SINGLE_LOWER, _SINGLE_MIDDLE
 import missouri_state_quote
 import oregon_shared_quote
 import published_tax
@@ -275,17 +273,14 @@ class StateRulesEquivalenceTests(TestCase):
                 expected |= {y.DEDUCTION: quote.standard_deduction, y.EXEMPTION: quote.personal_exemption}
             elif state == 'OR':
                 aged = int(values['C'] >= oregon_twin.AGE) + int(joint and values.get('D', 0) >= oregon_twin.AGE)
-                scale = max(1.0, index * oregon_twin.BRACKET_FACTOR)
-                standard = oregon_twin.JOINT_DEDUCTION if joint else oregon_twin.SINGLE_DEDUCTION
+                year = oregon_twin.amounts(index)
+                standard = year.joint_deduction if joint else year.single_deduction
                 addition = oregon_twin.JOINT_AGE_ADDITION if joint else oregon_twin.SINGLE_AGE_ADDITION
-                expected |= {y.DEDUCTION: oregon_twin._floor(standard * index, 5) + addition * aged,
-                             y.UNIT: math.floor(oregon_twin.EXEMPTION_CREDIT * index + .5),
+                expected |= {y.DEDUCTION: standard + addition * aged, y.UNIT: year.exemption_credit,
                              y.CLIFF: oregon_twin.EXEMPTION_LIMIT * filers,
-                             f'{y.FLOOR} 2': oregon_twin._floor(_SINGLE_LOWER * scale, 50),
-                             f'{y.FLOOR} 3': oregon_twin._floor(_SINGLE_MIDDLE * scale, 50)}
+                             f'{y.FLOOR} 2': year.single_floors[0], f'{y.FLOOR} 3': year.single_floors[1]}
                 expected |= {f'{y.TIER_FLOOR} {n}': limit * filers for n, limit in enumerate(oregon_twin.CAP_TIERS, 2)}
-                expected |= {f'{y.CAP} {n}': oregon_twin._floor(step * oregon_twin.CAP_FACTOR * index, 50)
-                             for n, step in enumerate(oregon_twin.CAP_STEPS, 1)}
+                expected |= {f'{y.CAP} {n}': cap for n, cap in enumerate(year.caps, 1)}
             elif state == 'MO':
                 expected |= {y.FACTOR: index / (1 + INFLATION), y.DEDUCTION: values.get('AL', 0),
                              y.PENSION_LIMIT: _PRIVATE_PENSION_COMBINED_LIMIT if joint else _PRIVATE_PENSION_SINGLE_LIMIT}

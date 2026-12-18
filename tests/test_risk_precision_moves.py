@@ -54,7 +54,8 @@ from risk_engine import facts, market, native_annual
 from test_python_baseline import differences
 
 # Pinned so that any change to a counted move shows in review.
-SUMMARY_SHA256 = '74b479ae1afa9109cb7ae7cdf49c655087dffd24ab32f3b917e59a2221b3b738'
+# OR-1 added the OR1 stage; before it the summary was 74b479ae1afa9109cb7ae7cdf49c655087dffd24ab32f3b917e59a2221b3b738.
+SUMMARY_SHA256 = 'bf924821398674f877f9457c9c6a474901c0b717651b93c5a7f344ec891578de'
 TOOLS = Path(__file__).resolve().parents[1] / 'tools'
 # The scans of tools/ below must read at least this many files: there are 44 risk engine modules alone.
 SCANNED_AT_LEAST = 44
@@ -364,6 +365,27 @@ class FileTests(TestCase):
         self.assertEqual(market.stored()['inside_the_allowance'],
                          {'count': None, 'each': [], 'not_measured': moves.ALLOWANCE_NOT_MEASURED})
 
+    def test_a_move_outside_oregon_refuses_the_oregon_stage(self) -> None:
+        """OR1: a moved number in the Texas Example is a defect, named; the same move in or-joint is not.
+
+        The OR1 file names moves in the nine Oregon households alone (OR-1's measured result).
+        """
+        self.assertEqual(moves.oregon_plans(), (
+            'audit-control-smaller', 'audit-edge-oregon', 'audit-other-oregon', 'or-joint', 'or-single',
+            'x-or-joint-o2-conv', 'x-or-joint-retry', 'x-or-single-loss-late-open', 'x-or-single-o2-conv'))
+        for population in ('households', 'price_paths'):
+            self.assertLessEqual(set(moves.stage_file('OR1')[population]), set(moves.oregon_plans()), population)
+        for name, refused in ((baseline.EXAMPLE, 1), ('or-joint', 0)):
+            with self.subTest(name=name):
+                old = moves.at_stage('households', name, 'OR1')
+                place, value = next((place, value) for place, value in moves.flat(old)
+                                    if baseline.is_hex(value) and float.fromhex(value) > 1)
+                counts = moves.counts_for('OR1')
+                moves.compare(name, old, moves.placed(old, {place: nextafter(float.fromhex(value), inf).hex()}), counts)
+                self.assertEqual((counts.defects(), len(counts.moved_outside_oregon)), (refused, refused))
+                if refused:
+                    self.assertTrue(counts.moved_outside_oregon[0].startswith(f'{name} {place}'))
+
     def test_a_move_before_the_first_sale_or_an_earlier_shortfall_refuses_the_rule_stage(self) -> None:
         """A planted move in a year before the first sale with a yield, or an earlier first shortfall, is a defect of S2."""
         def first_of(name: str) -> int | None:
@@ -604,8 +626,9 @@ class EngineTests(TestCase):
             for population in ('stress_codes', moves.ENDINGS):
                 old, _ = moves.market_at(moves.previous(stage), population, baseline.EXAMPLE)
                 new, _ = moves.market_at(stage, population, baseline.EXAMPLE)
-                # The Example is a Texas plan: one state form moves none of it; the walk (S4c) moves nothing anywhere.
-                if stage in moves.STATE_STAGES or stage == moves.FUNDING_STAGES[-1]:
+                # The Example is a Texas plan: one state form and the Oregon basis (OR1) move none of it; the walk
+                # (S4c) moves nothing anywhere.
+                if stage in moves.STATE_STAGES + moves.OREGON_STAGES or stage == moves.FUNDING_STAGES[-1]:
                     self.assertEqual(old, new)
                 else:
                     self.assertNotEqual(old, new)

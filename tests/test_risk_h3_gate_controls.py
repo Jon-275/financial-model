@@ -27,6 +27,12 @@ G3. The combined case: at $25.00 Marketplace MAGI is $63,840, the credit $7,475.
 G4. The design's own figures do not reproduce, by a fixed amount per filing status: every
     margin it quotes is $0.50 below the engine's for Single and $0.25 above it for Joint. The
     offsets are pinned and printed (a named finding; the cause is not established here).
+The sweeps and the combined case price Oregon on v1.7.0's Oregon amounts, the Legislative
+Revenue Office figures its probes read (``or1_undone.undone``, entered for those two classes):
+they reproduce v1.7.0's figures. Unit OR-1 moved the Oregon basis; its controls on the
+Department of Revenue basis (733 and 64) are in ``test_oregon_dor_basis`` and
+``test_risk_funding_direct``.
+
 G5. Every supported matrix case resolves: the twelve state cases and the Texas example, base
     plan and each of their six price paths, end every year Funded or Unfunded, with no review.
 """
@@ -34,10 +40,12 @@ G5. Every supported matrix case resolves: the twelve state cases and the Texas e
 from __future__ import annotations
 
 from collections import Counter
+from contextlib import ExitStack
 from dataclasses import replace
 from functools import cache
 from unittest import TestCase
 
+import or1_undone
 import python_baseline
 import python_baseline_model
 from reference.legal_requests import Edge, cent_jumps, first_legal, legal_set, pays
@@ -121,12 +129,31 @@ def walked(tax: YearTax, income: TaxInputs, cash: FundingInputs) -> tuple[float,
     return float(result.requested_draw), float(result.lower_draw), result.status == 'Funded'
 
 
+class OnTheSavedOregonAmounts(TestCase):
+    """Run a class's tests on v1.7.0's Oregon amounts, which the probes priced."""
+
+    basis: ExitStack
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        """Put back the v1.7.0 Oregon amounts and drop every Oregon year built before."""
+        cls.basis = ExitStack()
+        cls.basis.enter_context(or1_undone.undone())
+        frozen_year.cache_clear()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        """Restore the engine's Oregon amounts."""
+        cls.basis.close()
+        frozen_year.cache_clear()
+
+
 def transitions(found: list[float]) -> list[int]:
     """Return each cent at which the margin changes between paying and failing."""
     return [count for count in range(1, len(found)) if pays(found[count]) != pays(found[count - 1])]
 
 
-class FiveDollarSweepTests(TestCase):
+class FiveDollarSweepTests(OnTheSavedOregonAmounts):
     """G1 and G2: the $5 California, Oregon and Missouri sweeps of the v1.7.0 audit, every cent."""
 
     def test_each_sweep_reproduces_the_v170_probe(self) -> None:
@@ -160,7 +187,7 @@ class FiveDollarSweepTests(TestCase):
                     self.assertEqual(funded, label == 'funded')
 
 
-class CombinedCaseTests(TestCase):
+class CombinedCaseTests(OnTheSavedOregonAmounts):
     """G3 and G4: the Marketplace and Oregon crossing at $25.00 and $25.01, and the design's own figures."""
 
     def witness(self, bills: float) -> tuple[YearTax, TaxInputs, FundingInputs]:

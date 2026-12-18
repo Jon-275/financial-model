@@ -47,6 +47,7 @@ from typing import Any
 from unittest import mock
 
 import h2_undone
+import or1_undone
 import v170_price_path
 from risk_engine import annual, facts, market
 from risk_engine.annual import AnnualModel
@@ -147,8 +148,11 @@ def tiers_of(inputs: PlanInputs, years: Sequence[YearFacts]) -> dict[int, tuple[
 
 @contextmanager
 def old_route() -> Iterator[None]:
-    """Run the engine with the v1.7.0 price route put back: stage S1b, for the length of the block."""
-    with mock.patch.object(market, 'priced_model', v170_price_path.priced_model):
+    """Run the engine with the v1.7.0 price route put back: stage S1b, for the length of the block.
+
+    The v1.7.0 Oregon amounts of the stages before OR1 are put back too (``or1_undone.undone``).
+    """
+    with mock.patch.object(market, 'priced_model', v170_price_path.priced_model), or1_undone.undone():
         forget_priced_plans()
         try:
             yield

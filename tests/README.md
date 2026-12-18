@@ -315,6 +315,17 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   counts pinned, and against planted defects. `tests/golden/python_s4/` is the record of the
   engine after stage `S4` (`tests/s4_record.py --write`); `tests/test_risk_s4_record.py`
   requires the `S3` record with `S4a`, `S4b` and `S4c` applied in order to equal it.
+  Stage `OR1` (unit OR-1) prices Oregon from the Department of Revenue's estimated 2026
+  figures, indexed by the plan's tax index with a guard of 1e-9 before each rounding
+  (`oregon_shared_quote.amounts`); `tests/or1_undone.py` puts the v1.7.0 Legislative Revenue
+  Office amounts back for every earlier stage's engine. Only the nine Oregon households may
+  move, and a move anywhere else refuses the stage (`moved_outside_oregon`).
+  `tests/golden/python_or1/` is the record after it (`tests/or1_record.py --write`);
+  `tests/test_risk_or1_record.py` requires the `S4` record with `OR1` applied to equal it.
+  `tests/test_oregon_dor_basis.py` holds the basis without LibreOffice: the 2026 anchors, the
+  rounding order, the credit's half-up tie, the guard against the exact decimal amount for
+  every typed rate from 0.00% to 10.00% and year to 2105, and the Department of Revenue
+  reference at index 1.
   Reconcile-to-first-sale (owner ruling of 2026-12-16): the workbook's formulas still tax
   brokerage income on the whole opening value, so `annual.reconcile` proves the engine equals
   the saved rows in every year before the first brokerage sale with a yield, read from the
@@ -482,9 +493,11 @@ cent-level comparison still runs.
   that record. It does not hash the source files: the saved downloads are not in the
   repository, so a test run cannot show that a hash matches its document. `tests/test_reference_tables.py` lists each
   difference between the fixtures and `Tax_Tables`: seven, of which the table's own rule
-  reconciles four. Three are expected and open. Two wait for the Oregon fix: the table
-  still prices the Legislative Revenue Office's deduction and exemption credit, and the owner
-  chose the Department of Revenue's. The third is the Oregon joint chart's base tax: the planner
+  reconciles four. Three are expected and open. Two wait for the release rebuild of the
+  saved workbook: its table still prices the Legislative Revenue Office's deduction and
+  exemption credit, and the owner chose the Department of Revenue's, which the table the
+  source writes holds since unit OR-1 (`tests/test_oregon_dor_basis.py` compares it with the
+  fixtures). The third is the Oregon joint chart's base tax: the planner
   prices 432.25 where the chart prints 432, and its fix is not yet modelled.
 
 The public example PDF is unchanged since v1.7.0: `docs/examples/retirement-plan-example.pdf`
