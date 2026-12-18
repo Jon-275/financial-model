@@ -6,10 +6,14 @@ copies the evidence to ``docs/development/excel-digits-evidence.json`` and write
 ``docs/development/excel-digits.md`` from it. Every figure of the record is printed from
 the evidence by ``render``; ``tests/test_excel_digits_record.py`` holds the two equal (D8).
 
-The record has two states. ``not measured``: the evidence says so and the record holds no
+The record has three states. ``not measured``: the evidence says so and the record holds no
 figure. ``measured``: the evidence is the summary of a receipt that verified, and the
 record gives every count by channel and class, each edge by itself, and the consequence
 each finding has for the engine work (one branch chosen for every measured channel).
+``measured, stale here``: as ``measured``, and ``STALE`` says why the kept receipt
+(``RECEIPT``) no longer verifies at this commit; the record says so until Excel runs again.
+``tests/test_excel_digits_record.py`` runs ``--verify`` on the kept receipt and requires the
+state to match what it finds.
 """
 
 from __future__ import annotations
@@ -42,6 +46,36 @@ BRANCHES = {'M2': CELL_BRANCHES, 'M3': CELL_BRANCHES,
             'A10': ('R-a10-exact-if-excel-saves-first', 'R-a10-exact-above-subnormal-if-excel-saves-first',
                     'R-a10-not-exact')}
 NAMED_AT_MOST = 50
+# The run's receipt, kept in the repository's ignored private/ folder (in the main checkout), and its SHA-256.
+RECEIPT = 'private/v18-evidence/excel-digits-mac-20261217-222445/receipt.json'
+RECEIPT_SHA256 = '8b52868ad670e26a213767eacad9724a1f19236d732f4ff7bd37f2666efa9bff'
+# None while the kept receipt verifies at this commit; otherwise the change after which it does not, and the
+# problem `--verify` prints for it.
+STALE: Mapping[str, str] | None = None
+# What the first run did to the designed M6 gate, and why the gate is narrower now (lead ruling, 2026-12-17 23:30).
+GATE_HISTORY = (
+    'The run failed the designed M6 gate (all five files) at its own commit, `51981fa4`: `ReadLines` did not return '
+    'the eight lines of `ends-cr.txt` and `ends-mixed.txt` (2 of 5 files), and the run ended with exit 1. The gate '
+    'was narrowed afterwards, at `db54ab19`, to the three files whose lines end with LF or CRLF and to `Print #`. '
+    'The lead ruling of 2026-12-17 23:30 accepted the narrowing as a named limit, because no product module reads a '
+    'text file and Python never writes a line ended by CR alone. The receipt verifies only under the narrowed gate.')
+# The design (r3/design-digits.md) has two outcomes for a cell channel; the lead ruling of 2026-12-17 23:30 amends it.
+AMENDMENT = (
+    'Design amendment. The design gives a cell channel two outcomes: R-cells-exact, or R-cells-move when any class or '
+    'named edge moved. This record adds a third, R-cells-exact-above-subnormal (with R-save-exact-above-subnormal and '
+    'R-a10-exact-above-subnormal-if-excel-saves-first), for a run whose only moved values are negative zero and the '
+    'subnormal numbers, each to 0, with no cent or dollar flip. Under the design\'s letter this run is R-cells-move. '
+    'The lead ruling of 2026-12-17 23:30 takes the figures as they are: it drops R-cells-move and R-save15 for this '
+    'run (shipped money cells are not rounded) and replaces R-sub with two rules that code enforces.')
+CELL_RULES = (
+    '- **R-sub, now the subnormal rule.** No shipped or compared value may be subnormal (0 < |x| < '
+    f'{sys.float_info.min!r}): `tools/cell_numbers.py` refuses one, naming its cell, in the Python writers '
+    '(`xlsx_values.write_values`, the risk snapshot, `cache_model.py`), and `engine_parity.compare_values` fails a '
+    'comparison of the two engines that holds one on either side (`tests/test_cell_numbers.py`).\n'
+    '- **Negative zero.** The same Python writers write -0 as 0 and count and name each such cell in their output; '
+    'the exact transport keeps -0. Not yet enforced in the VBA engine\'s writer (`EngineWriter_Commit`): there Excel '
+    'itself writes -0 as 0 and a subnormal number as 0 (M2), uncounted. That is a rule still to be built with the '
+    'VBA engine\'s writer, not a fact.')
 
 HEAD = """# Excel for Mac and 17-digit numbers
 
@@ -204,7 +238,7 @@ def consequences(evidence: Mapping[str, Any]) -> list[str]:
                          f'{sys.float_info.min!r}), which Excel holds as 0. {tiny_counts(evidence, names)}. Each '
                          'subnormal number is a value other than zero that became zero (a zero crossing), and the '
                          'negative zero lost its sign; none is a cent flip or a dollar flip. A reader may take a cell '
-                         'of any other value bit for bit.')
+                         'of any other sampled value bit for bit.')
         else:
             lines.append(f'- **{row}** (R-cells-move): cells moved {what}. A comparison across this step uses the '
                          'saved cell text (parity rule 8b), never the double in memory. '
@@ -290,6 +324,30 @@ def listed(evidence: Mapping[str, Any]) -> list[str]:
     return rows or ['- None: no value moved and none was refused.']
 
 
+def question_one(evidence: Mapping[str, Any]) -> str:
+    """The answer to question 1 from the saved text: how many digits Excel writes, and whether it reads them back."""
+    saved = [evidence['channels'][name] for name in ('M4-written', 'M4-scratch')]
+    reopened = [evidence['channels'][name]['own_text'] for name in ('M5-written', 'M5-scratch')]
+    most = max(int(shown) for channel in saved for shown in channel['digits'])
+    shortest = all(channel['shortest'] == channel['n'] for channel in saved)
+    back = all(own['read_as_float_of_text'] == own['cells'] for own in reopened)
+    return (f'Question 1: Excel wrote at most {most} significant digits, '
+            + ('always the shortest exact text' if shortest else 'not always the shortest exact text')
+            + (', and read every saved text back as the double it names.' if back else
+               ', and did not read every saved text back as the double it names.'))
+
+
+def receipt_lines() -> str:
+    """Where the run's receipt is kept, its SHA-256, and whether it verifies at this commit."""
+    line = (f'The receipt is kept at `{RECEIPT}` (in the main checkout; `private/` is not tracked), SHA-256 '
+            f'`{RECEIPT_SHA256}`.')
+    if STALE is None:
+        return line + ' It verifies at this commit.'
+    return (line + f' It does not verify after {STALE["since"]}: `--verify` says "{STALE["problem"]}" The figures '
+            'are those of the run and are not in doubt, but the workbook Excel ran holds the old text, so the record '
+            'is stale here until Excel runs again (see "How to run it again").')
+
+
 def render(evidence: Mapping[str, Any]) -> str:
     """The whole record for the evidence."""
     if evidence.get('state') != 'measured':
@@ -304,7 +362,7 @@ def render(evidence: Mapping[str, Any]) -> str:
             f'were then written cell by cell: {len(evidence["fallbacks"])}. The receipt was verified at commit '
             f'`{evidence["verified_at"]}`, where of the files the receipt pins only the scoring may differ from the '
             f'run\'s ({", ".join(f"`{path}` {sha[:12]}" for path, sha in evidence["scoring"].items())}): every figure '
-            'here is recomputed by it from the files the run saved.', '',
+            'here is recomputed by it from the files the run saved.', '', receipt_lines(), '',
             '| Channel | Class | Values | Exact | Moved | Refused | Cent flips | Dollar flips | Largest move (ulp) |',
             '| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |']
     for name in COUNTED:
@@ -323,6 +381,7 @@ def render(evidence: Mapping[str, Any]) -> str:
                  *(f'{name}: of {channels[name]["own_text"]["cells"]:,} numeric cells, '
                    f'{channels[name]["own_text"]["read_as_float_of_text"]:,} came back as the double their saved text '
                    'names.' for name in ('M5-written', 'M5-scratch')),
+                 question_one(evidence),
                  f'M11: `CDbl` and `Val` gave different results for {channels["M11"]["differs_from_val"]:,} values.',
                  '', '### Line ends', '', '| File | `ReadLines` returned the eight lines | Raw `Line Input` pieces | '
                  'Pieces expected |', '| --- | --- | ---: | ---: |'])
@@ -342,6 +401,7 @@ def render(evidence: Mapping[str, Any]) -> str:
                  'The files the harness reads are written by Python with LF line ends (CRLF from a text-mode write on '
                  'Windows), never with CR alone, and the modules of the product read no text file, so no route reads '
                  'a file that ends a line with CR alone.',
+                 '', GATE_HISTORY,
                  '', f'`Print #` ends a line with {lines["print_end"]}, and Python\'s ledger reader '
                  f'{"returned the line unchanged" if lines["print_line_read"] else "did not return the line"}. '
                  + ('The raw pieces are the expected ones (R-lines holds as stated).' if not differing else
@@ -352,13 +412,15 @@ def render(evidence: Mapping[str, Any]) -> str:
                  '', '### Time', '', '| Phase | Seconds | Budget |', '| --- | ---: | ---: |',
                  *(f'| {phase["name"]} | {phase["seconds"]} | {phase["budget"]} |' for phase in evidence['phases']),
                  '', '### Moved and refused values', '', *listed(evidence), '', '## What it means', '',
-                 *consequences(evidence), '', *decision(evidence),
-                 'Negative zero: a cell writer of either engine writes -0 as 0, as a named and counted '
-                 'normalisation; the transport keeps -0. Subnormal numbers and the largest double: see their rows '
-                 'under "Each edge"; the input cap does not bound a rate, a product of rates or a grown amount.', '',
+                 *consequences(evidence), '', AMENDMENT, '', *decision(evidence),
+                 '### The two cell rules (lead ruling, 2026-12-17 23:30)', '', CELL_RULES, '',
+                 'Subnormal numbers and the largest double: see their rows under "Each edge"; the input cap does not '
+                 'bound a rate, a product of rates or a grown amount.', '',
                  'Sources at the run: ' + ', '.join(f'`{path}` {sha[:12]}' for path, sha in
                                                     {**evidence['sources'], **evidence['shown']}.items())
-                 + '. The two `tools/` files are shown, not compared: later work may change them.', ''])
+                 + '. `tools/xlsx_values.py` is shown, not compared: it wrote the workbook, whose cells `--verify` '
+                 'checks. `tools/vba/harness/ParityCodec.bas` is compared, through the workbook: `--verify` requires '
+                 'the module the run\'s workbook holds to be the one this commit writes, comments included.', ''])
     return HEAD + '\n'.join(rows) + '\n' + RERUN
 
 

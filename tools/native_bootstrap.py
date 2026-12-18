@@ -552,7 +552,8 @@ def bootstrap(source: Path, destination: Path, executable: str, timeout: int,
             return
         changes = build_captures(model, settings, end_age, context, to_excel(datetime.now(), epoch), tape=tape)
         filled = work / 'captured.xlsx'
-        write_values(source, filled, changes, shared_strings=(context,))
+        numbers = write_values(source, filled, changes, shared_strings=(context,))
+        print(f'Captured results: {numbers.report()}', flush=True)
         cache_input = work / 'cache-input.xlsx'
         records = prepare_cache_copy(filled, cache_input, settings.count, context)
         print(f'Checked {records:,} complete assumption records before report recalculation.', flush=True)

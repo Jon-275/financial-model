@@ -8,6 +8,7 @@ from openpyxl.utils.cell import range_boundaries
 from openpyxl.utils.datetime import CALENDAR_MAC_1904, CALENDAR_WINDOWS_1900, to_excel
 from dashboard_package import dashboard_chart_data
 from plan_report import METRICS
+from cell_numbers import CellNumbers
 
 X='http://schemas.openxmlformats.org/spreadsheetml/2006/main'
 C='http://schemas.openxmlformats.org/drawingml/2006/chart'
@@ -24,6 +25,8 @@ assert isinstance(count,int) and count>0
 funding_status = calc[METRICS]['B25'] if METRICS in calc.sheetnames else calc['Summary']['N25']
 risk_count=count if funding_status.value=='YES' else 1
 updates={}
+# Every cached number follows the cell rules: -0 is written as 0 (named), a subnormal value is refused.
+numbers=CellNumbers()
 with zipfile.ZipFile(template) as src:
     wb=E.fromstring(src.read('xl/workbook.xml')); rr=E.fromstring(src.read('xl/_rels/workbook.xml.rels'))
     properties = wb.find(x('workbookPr'))
@@ -43,7 +46,7 @@ with zipfile.ZipFile(template) as src:
             if old is not None: el.remove(old)
             el.attrib.pop('t',None)
             if isinstance(v,bool): el.set('t','b'); E.SubElement(el,x('v')).text='1' if v else '0'
-            elif isinstance(v,(int,float)): assert math.isfinite(v); E.SubElement(el,x('v')).text=str(v)
+            elif isinstance(v,(int,float)): assert math.isfinite(v); E.SubElement(el,x('v')).text=numbers.text(f"{name}!{el.get('r')}",v)
             elif isinstance(v,str) or v is None:
                 el.set('t','str')
                 E.SubElement(el,x('v')).text=v or None
@@ -75,7 +78,8 @@ with zipfile.ZipFile(template) as src:
             for i,value in enumerate(data):
                 if value is None or value=='': continue
                 if ref.tag==c('numRef') and not isinstance(value,(int,float)): continue
-                E.SubElement(E.SubElement(cache,c('pt'),idx=str(i)),c('v')).text=str(value)
+                E.SubElement(E.SubElement(cache,c('pt'),idx=str(i)),c('v')).text=(
+                    numbers.text(f'{path} {fm} point {i}',value) if type(value) in (int,float) else f'{value}')
         updates[path]=pack(root)
     with zipfile.ZipFile(final,'w',zipfile.ZIP_DEFLATED,compresslevel=5) as out:
         for p in src.namelist(): out.writestr(p,updates[p] if p in updates else src.read(p))
@@ -98,4 +102,5 @@ with zipfile.ZipFile(final) as z:
             if data is None: continue
             pt_count=next(ref.iter(c('ptCount')),None)
             assert pt_count is not None and int(pt_count.get('val'))==len(data),path
+print(numbers.report(), file=sys.stderr)
 print(final.resolve())

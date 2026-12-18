@@ -78,6 +78,9 @@ from engine_fixture import (
 )
 from parity_fields import FACT_FIELDS, STUB_FIELDS
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+from cell_numbers import is_subnormal  # noqa: E402  (tools/ is on the path from here)
+
 SOFFICE = os.environ.get('SOFFICE_BIN') or which('soffice')
 REQUIRE_CALC = 'ENGINE_PARITY_REQUIRE_CALC'
 FOLDER_VARIABLE = 'ENGINE_PARITY_DIR'
@@ -144,11 +147,16 @@ class ParityReport:
     repeated: int = 0
     first_missing: list[str] = field(default_factory=list)
     first_extra: list[str] = field(default_factory=list)
+    subnormal: int = 0
+    subnormal_allowed: bool = False
+    first_subnormal: list[str] = field(default_factory=list)
 
     @property
     def complete(self) -> bool:
-        """True when at least one value was compared and every expected value is present exactly once."""
-        return self.compared > 0 and not (self.missing or self.extra or self.repeated)
+        """True when at least one value was compared, every expected value is present exactly once and no value
+        is subnormal (unless ``subnormal_allowed``: the transport's stub, whose values are the format edges)."""
+        return self.compared > 0 and not (self.missing or self.extra or self.repeated
+                                          or (self.subnormal and not self.subnormal_allowed))
 
     @property
     def exact(self) -> bool:
@@ -364,16 +372,27 @@ def _name(key: Key, fields: Sequence[str]) -> str:
 
 
 def compare_values(expected: Mapping[Key, float], actual: Mapping[Key, float], fields: Sequence[str], *,
-                   repeated: int = 0, not_gated: Sequence[str] = NOT_GATED_FIELDS) -> ParityReport:
+                   repeated: int = 0, not_gated: Sequence[str] = NOT_GATED_FIELDS,
+                   subnormal_allowed: bool = False) -> ParityReport:
     """Compare two ledgers bit for bit, in the order of the expected ledger.
 
     ``not_gated`` names the fields whose differences are reported and do not fail the gate.
-    A name that is not in ``fields`` is refused.
+    A name that is not in ``fields`` is refused. A subnormal value on either side is counted
+    and named, and fails the comparison: Excel holds it as 0 in a cell, so no compared value
+    may be subnormal (lead ruling of 2026-12-17 23:30). Only the transport's stub passes
+    ``subnormal_allowed``.
     """
     unknown = sorted(set(not_gated) - set(fields))
     if unknown:
         raise ValueError(f'{len(unknown)} not-gated fields are not in the field list: {", ".join(unknown)}.')
-    report = ParityReport(fields=tuple(fields), not_gated_fields=tuple(not_gated), repeated=repeated)
+    report = ParityReport(fields=tuple(fields), not_gated_fields=tuple(not_gated), repeated=repeated,
+                          subnormal_allowed=subnormal_allowed)
+    for side, ledger in (('expected', expected), ('actual', actual)):
+        for key, value in ledger.items():
+            if is_subnormal(value):
+                report.subnormal += 1
+                if len(report.first_subnormal) < FIRST_DIFFERENCES:
+                    report.first_subnormal.append(f'{_name(key, fields)} {side} {value.hex()}')
     for key, want in expected.items():
         name = fields[key[3] - 1]
         if key not in actual:
@@ -398,12 +417,12 @@ def compare_values(expected: Mapping[Key, float], actual: Mapping[Key, float], f
 
 
 def compare(expected: Path, actual: Path, fields: Sequence[str], *,
-            not_gated: Sequence[str] = NOT_GATED_FIELDS) -> ParityReport:
+            not_gated: Sequence[str] = NOT_GATED_FIELDS, subnormal_allowed: bool = False) -> ParityReport:
     """Compare two ledger files bit for bit. A key written twice in either file is counted."""
     want, repeated_expected = read_ledger(expected, fields)
     got, repeated_actual = read_ledger(actual, fields)
     return compare_values(want, got, fields, repeated=len(repeated_expected) + len(repeated_actual),
-                          not_gated=not_gated)
+                          not_gated=not_gated, subnormal_allowed=subnormal_allowed)
 
 
 def changed_values(sent: Sequence[float], back: Sequence[float]) -> int:
@@ -512,7 +531,9 @@ class FactsReport:
     def lines(self) -> list[str]:
         """Everything a reader needs to find a failure: the summary, then each named value."""
         refusals = [self.refusal_summary()] if self.refusal_cases or self.refusals else []
-        return [self.summary(), *self.differences(), *self.named, *refusals,
+        subnormal = [f'{name}: {report.subnormal} subnormal values (refused): {"; ".join(report.first_subnormal)}'
+                     for name, report in self.households.items() if report.subnormal]
+        return [self.summary(), *self.differences(), *self.named, *subnormal, *refusals,
                 *(f'refusal case: {line}' for line in self.refusals),
                 *(f'{name}: no actual_facts.txt' for name in self.absent),
                 *(f'{name}: has actual_facts.txt and is not a listed household' for name in self.unlisted)]
@@ -650,7 +671,8 @@ def run_transform(profile: Path, folder: Path, values: Sequence[float], *, entry
                         started=folder / 'started.txt', start_limit=start_limit)
     if outcome.status != 'done':
         return outcome, None
-    return outcome, compare(folder / 'expected.txt', folder / 'actual.txt', STUB_FIELDS)
+    # The stub's values are the sample's format edges, subnormal numbers included: the one comparison that allows them.
+    return outcome, compare(folder / 'expected.txt', folder / 'actual.txt', STUB_FIELDS, subnormal_allowed=True)
 
 
 def main(arguments: Sequence[str] | None = None) -> int:

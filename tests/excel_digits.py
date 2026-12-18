@@ -69,6 +69,7 @@ import engine_fixture
 import engine_parity as parity
 from engine_fixture import bits, in_repository
 from engine_state_mac import commit, digest, macos_build
+from exact_cells import ExactCells
 from xlsx_values import X, sheet_parts, write_values
 
 EXCEL = 'Excel for Mac'
@@ -92,7 +93,9 @@ MARKER = 'excel-digits-session.txt'
 WRITTEN, SCRATCH, MARKER_SHEET = 'Written', 'Scratch', 'Marker'
 MODULE = Path(__file__).with_name('ExcelDigits.bas')
 CORE_SOURCES = (MODULE, Path(__file__))
-# Recorded in a receipt and never compared later: later work may change them.
+# Recorded in a receipt by digest; neither digest is compared later. ParityCodec.bas is still compared, through the
+# workbook: check_packaged requires the module the run's workbook holds to be the one this commit writes, comments
+# included, so any edit to it makes the receipt stale until Excel runs again.
 SHOWN_SOURCES = (ROOT / 'tools' / 'xlsx_values.py', ROOT / 'tools' / 'vba' / 'harness' / 'ParityCodec.bas')
 LINES = tuple(f'line-{number}' for number in range(1, 9))
 LF, CR, CRLF = b'\n', b'\r', b'\r\n'
@@ -365,7 +368,8 @@ def package(folder: Path, rows: Sequence[Row], *, left_out: Collection[int] = ()
     book.close()
     shell = add_modules(folder / 'shell.xlsx', folder / 'shell.xlsm')
     write_values(shell, folder / WORKBOOK, {WRITTEN: {f'A{index}': value for index, (_, value)
-                                                      in enumerate(rows, start=1) if index not in left_out}})
+                                                      in enumerate(rows, start=1) if index not in left_out}},
+                 numbers=ExactCells())
     (folder / 'shell.xlsx').unlink()
     shell.unlink()
     return folder / WORKBOOK
@@ -381,7 +385,7 @@ def probe_workbook(folder: Path, rows: Sequence[Row]) -> Path:
     book.close()
     edges = edge_indexes(rows) or [1]
     write_values(folder / 'probe-shell.xlsx', folder / PROBE, {WRITTEN: {f'A{index}': rows[index - 1][1]
-                                                                          for index in edges}})
+                                                                          for index in edges}}, numbers=ExactCells())
     (folder / 'probe-shell.xlsx').unlink()
     return folder / PROBE
 

@@ -575,7 +575,9 @@ class Report(TestCase):
     FIELDS = ('Stub!a', 'Stub!b', 'Stub!c')
 
     def test_equal_ledgers_are_exact(self) -> None:
-        rows: dict[Key, float] = {(0, 0, 2027, 1): 0.1, (0, 0, 2027, 2): -0.0, (1, 1, 2030, 3): 5e-324}
+        # The smallest normal double: a subnormal value fails a comparison (test_cell_numbers).
+        rows: dict[Key, float] = {(0, 0, 2027, 1): 0.1, (0, 0, 2027, 2): -0.0,
+                                  (1, 1, 2030, 3): 2.2250738585072014e-308}
         report = parity.compare_values(rows, dict(rows), self.FIELDS)
         self.assertTrue(report.exact)
         self.assertTrue(report.passes)
@@ -704,7 +706,8 @@ class Report(TestCase):
         self.assertEqual(set(saved), {'exact', 'passes', 'fields', 'gated_fields', 'gated_compared', 'gated_differing',
                                       'not_gated_fields', 'not_gated_compared', 'not_gated_differing', 'compared',
                                       'differing', 'by_field', 'compared_by_field', 'first', 'missing', 'extra',
-                                      'repeated', 'first_missing', 'first_extra'})
+                                      'repeated', 'first_missing', 'first_extra', 'subnormal', 'subnormal_allowed',
+                                      'first_subnormal'})
         self.assertEqual(saved['fields'], list(self.FIELDS))
 
     def test_a_saved_difference_names_trial_policy_year_field_and_both_values(self) -> None:

@@ -15,6 +15,7 @@ from dashboard_package import rebind_dashboard_workbook
 from risk_presentation import DATA_SHEET, snapshot_address
 from risk_engine import __version__
 import investment_results
+from cell_numbers import CellNumbers
 from risk_engine.scenario import (
     ASSET_ROWS, CACHED_INPUT_ROWS, CORRELATION_HEADER_ROW, CORRELATION_ROWS, HSA_RETURN_ROWS,
     ONE_TIME_EXPENSE_ROWS, RISK_CONTROL_ROWS, RISK_RETURN_BASIS_ROW, RISK_STRESS_ROWS,
@@ -280,7 +281,8 @@ def _sheet_part(archive):
     return normpath(target.lstrip('/') if target.startswith('/') else join('xl', target))
 
 
-def _set_cell(node, data):
+def _set_cell(node, data, numbers: CellNumbers, where: str) -> None:
+    """Write one value into a cell node: a number through the cell rules, text inline, None or '' as empty."""
     if node.find(_X + 'f') is not None:
         raise ValueError('Risk results overlap a workbook formula.')
     for tag in ('is', 'v'):
@@ -291,7 +293,7 @@ def _set_cell(node, data):
     if data in (None, ''):
         return
     if type(data) in (int, float) and isfinite(data):
-        E.SubElement(node, _X + 'v').text = repr(data)
+        E.SubElement(node, _X + 'v').text = numbers.text(where, data)
     elif isinstance(data, str):
         node.set('t', 'inlineStr')
         text = E.SubElement(E.SubElement(node, _X + 'is'), _X + 't')
@@ -302,20 +304,21 @@ def _set_cell(node, data):
         raise ValueError('Risk results contain an unsupported cell value.')
 
 
-def _replace_snapshot(sheet, values):
+def _replace_snapshot(sheet, values, numbers: CellNumbers) -> None:
+    """Write the snapshot values into the risk sheet; ``numbers`` names every -0 written as 0."""
     sheet_data = sheet.find(_X + 'sheetData')
     rows = {int(node.get('r')): node for node in sheet_data.findall(_X + 'row')}
     cells = {node.get('r'): node for node in sheet_data.iter(_X + 'c')}
     for address, data in values.items():
         if address in cells:
-            _set_cell(cells[address], data)
+            _set_cell(cells[address], data, numbers, f'{SHEET}!{address}')
         elif data not in (None, ''):
             _, row = coordinate_from_string(address)
             if row not in rows:
                 rows[row] = E.SubElement(sheet_data, _X + 'row', r=str(row))
             node = E.SubElement(rows[row], _X + 'c', r=address)
             cells[address] = node
-            _set_cell(node, data)
+            _set_cell(node, data, numbers, f'{SHEET}!{address}')
             # Recalculate row spans for writers that originally saved this sheet in Excel.
             rows[row].attrib.pop('spans', None)
     for row in rows.values():
@@ -330,8 +333,13 @@ def _replace_snapshot(sheet, values):
         dimension.set('ref', f'A1:{furthest_col}{max(rows)}')
 
 
-def write_snapshot(source, destination, calculated_source, scenario, report, *, workbook_name=None, run_date=None):
-    """Update the risk sheet and local chart names in an unpublished copy of the source."""
+def write_snapshot(source, destination, calculated_source, scenario, report, *, workbook_name=None,
+                   run_date=None) -> CellNumbers:
+    """Update the risk sheet and local chart names in an unpublished copy of the source.
+
+    Returns the ``CellNumbers`` that names every cell where -0 was written as 0.
+    """
+    numbers = CellNumbers()
     try:
         with ZipFile(source) as original:
             # Validate the same open file used below. A calculated copy can hide
@@ -341,7 +349,7 @@ def write_snapshot(source, destination, calculated_source, scenario, report, *, 
             values.update(_assumption_values(calculated_source))
             part = _sheet_part(original)
             sheet = _parse(original.read(part))
-            _replace_snapshot(sheet, values)
+            _replace_snapshot(sheet, values, numbers)
             risk_xml = E.tostring(sheet, encoding='UTF-8', xml_declaration=True, standalone=True)
             with ZipFile(destination, 'x') as output:
                 for entry in original.infolist():
@@ -353,6 +361,7 @@ def write_snapshot(source, destination, calculated_source, scenario, report, *, 
                     output.writestr(entry, payload, compresslevel=6)
     except (BadZipFile, KeyError, StopIteration, E.XMLSyntaxError) as exc:
         raise ValueError('Could not write the risk snapshot into the workbook package.') from exc
+    return numbers
 
 
 def verify_snapshot(calculated_source, report):

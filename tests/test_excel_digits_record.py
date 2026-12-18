@@ -12,6 +12,11 @@ for the sources of this checkout, and every figure of the record is the evidence
 2. ``test_every_figure_in_the_record_equals_the_evidence``.
 3. ``test_every_moved_value_is_named_or_counted``.
 4. ``test_the_record_states_the_consequence_of_each_measured_channel``.
+5. ``test_the_kept_receipt_verifies_here_or_the_record_says_it_is_stale``: runs ``--verify``
+   on the kept receipt (``record.RECEIPT``) when this machine has it, and fails, not skips,
+   when the record says the receipt verifies and it does not (or the other way round).
+   Skipped by name when the receipt is absent. Its SHA-256 and the evidence's are pinned.
+6. ``test_the_record_says_how_the_m6_gate_changed_and_what_the_ruling_amends``.
 
 Tests 2 to 4 also run on the evidence of three stand-in runs: one exact, one whose saves
 keep 15 digits and one whose saves hold negative zero and the subnormal numbers as zero,
@@ -22,7 +27,9 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 import sys
+from hashlib import sha256
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
@@ -42,6 +49,8 @@ from test_excel_digits import SMALL, StandIn
 ROW = re.compile(r'^\| (M\d+(?:-\w+)?) \| `(\w+)` \| (\d+) \| (\d+) \| (\d+) \| (\d+) \| (\d+) \| (\d+) \| (\d+) \|$',
                  re.MULTILINE)
 FIELDS = ('n', 'exact', 'moved', 'refused', 'cent_flips', 'dollar_flips', 'max_ulp')
+# The SHA-256 of the committed evidence with `verified_at` left out (it names the commit that verified it).
+EVIDENCE_SHA256 = 'PENDING'
 PINNED = ('tests/ExcelDigits.bas', 'tests/excel_digits.py', 'tests/excel_digits_mac.applescript',
           'tests/excel_digits_mac.py')
 
@@ -55,6 +64,22 @@ def counts_of(evidence: dict[str, Any]) -> dict[tuple[str, str], tuple[int, ...]
     """The same figures from the evidence."""
     return {(name, label): tuple(count[field] for field in FIELDS) for name in record.COUNTED
             for label, count in evidence['channels'][name]['classes'].items()}
+
+
+def evidence_digest(evidence: dict[str, Any]) -> str:
+    """The SHA-256 of the evidence as canonical JSON, without ``verified_at``."""
+    kept = {key: value for key, value in evidence.items() if key != 'verified_at'}
+    return sha256(json.dumps(kept, sort_keys=True, separators=(',', ':')).encode('utf-8')).hexdigest()
+
+
+def kept_receipt() -> Path | None:
+    """The kept receipt in this checkout or, from a worktree, in the main checkout; None when neither has it."""
+    places = [ROOT]
+    found = subprocess.run(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'], cwd=ROOT,
+                           capture_output=True, text=True, check=False)
+    if found.returncode == 0 and found.stdout.strip():
+        places.append(Path(found.stdout.strip()).parent)
+    return next((place / record.RECEIPT for place in places if (place / record.RECEIPT).is_file()), None)
 
 
 def chosen(text: str) -> dict[str, str]:
@@ -238,6 +263,48 @@ class Record(TestCase):
         self.assertIn('counted 0 cent flips and 0 dollar flips, so shipped money cells keep full precision', text)
         self.assertIn('No value of 6 of the 8 classes moved or was refused on any of these channels: `dollars`, '
                       '`cents`, `engine17`, `grown`, `unit`, `tie` (134,000 values).', text)
+
+    def test_the_kept_receipt_verifies_here_or_the_record_says_it_is_stale(self) -> None:
+        if not self.measured():
+            self.skipTest('the record says "not measured": there is no receipt to verify')
+        text = record.RECORD.read_text(encoding='utf-8')
+        self.assertIn(f'The receipt is kept at `{record.RECEIPT}`', text)
+        self.assertIn(record.RECEIPT_SHA256, text)
+        self.assertEqual(evidence_digest(self.committed), EVIDENCE_SHA256,
+                         'The evidence changed without a new run: summarise the receipt again and pin its digest.')
+        receipt = kept_receipt()
+        if receipt is None:
+            self.skipTest(f'the kept receipt {record.RECEIPT} is not on this machine, so --verify cannot run here')
+        self.assertEqual(sha256(receipt.read_bytes()).hexdigest(), record.RECEIPT_SHA256)
+        problems = mac.checked(json.loads(receipt.read_text(encoding='utf-8')), receipt.parent, calc=False)
+        if record.STALE is None:
+            self.assertEqual(problems, [], 'The record says the receipt verifies here and it does not: name the '
+                                           'change in record.STALE and run Excel again.')
+            self.assertIn('It verifies at this commit.', text)
+        else:
+            self.assertEqual(problems, [record.STALE['problem']], 'The record names another reason than --verify.')
+            self.assertIn(f'It does not verify after {record.STALE["since"]}', text)
+
+    def test_the_record_says_how_the_m6_gate_changed_and_what_the_ruling_amends(self) -> None:
+        if not self.measured():
+            self.skipTest('the record says "not measured": the driver has not been run in Excel for Mac')
+        text = record.RECORD.read_text(encoding='utf-8')
+        self.assertIn('The run failed the designed M6 gate (all five files) at its own commit, `51981fa4`', text)
+        self.assertIn('narrowed afterwards, at `db54ab19`', text)
+        self.assertIn('The lead ruling of 2026-12-17 23:30 accepted the narrowing as a named limit, because no product '
+                      'module reads a text file and Python never writes a line ended by CR alone.', text)
+        self.assertIn('Design amendment.', text)
+        self.assertIn('drops R-cells-move and R-save15', text)
+        self.assertIn('`tests/test_cell_numbers.py`', text)
+        self.assertTrue((ROOT / 'tests' / 'test_cell_numbers.py').is_file())
+        self.assertIn('Not yet enforced in the VBA engine\'s writer', text)
+        # A sample shows what it shows: no claim about values it did not hold (design, F3).
+        self.assertNotIn('any other value bit for bit', text)
+        self.assertEqual(text.count('any other sampled value bit for bit'), 3)
+        self.assertIn('Question 1: Excel wrote at most 17 significant digits, not always the shortest exact text, '
+                      'and read every saved text back as the double it names.', text)
+        self.assertIn('`tools/vba/harness/ParityCodec.bas` is compared, through the workbook', text)
+        self.assertNotIn('shown, not compared: later work may change them', text)
 
     def test_the_command_refuses_evidence_that_does_not_verify(self) -> None:
         with TemporaryDirectory() as scratch:

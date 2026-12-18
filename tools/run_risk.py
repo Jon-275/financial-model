@@ -106,7 +106,8 @@ def _check_closed(source):
 
 def _updated_workbook(source, calculated, scenario, report, work_dir, office_bin, timeout, workbook_name):
     enriched = work_dir / 'risk-package.xlsx'
-    risk_workbook.write_snapshot(source, enriched, calculated, scenario, report, workbook_name=workbook_name)
+    numbers = risk_workbook.write_snapshot(source, enriched, calculated, scenario, report, workbook_name=workbook_name)
+    print(f'Risk results: {numbers.report()}', file=sys.stderr, flush=True)
     fresh, output = work_dir / 'recalculate-risk.xlsx', work_dir / 'risk-out'
     output.mkdir()
     clear_formula_results(enriched, fresh)
