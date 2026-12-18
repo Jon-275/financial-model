@@ -775,7 +775,7 @@ LibreOffice on the same host, and writes a receipt. The states and invariants ar
 that file, and `test_nightly_parity_workflow` checks them.
 
 Four suites are built: `codec` (100,000 doubles through the transport and the stub kernel), `facts`
-(every value of every fixture household), `run-states` (the run-state cases, and the sample numbers
+(every value of every fixture household, and the refusal cases), `run-states` (the run-state cases, and the sample numbers
 read through the sheet) and `kernel-red` (the four tests above, each pinned with the reason it
 fails). Seven are listed as not built, each with the plan unit that builds it. A suite that is not
 built is counted in the summary and is never a pass.
@@ -799,10 +799,16 @@ command fail as well. Nothing is retried.
 
 **Reading a receipt.** `receipt-SUITE-I-N.json` holds the state and its reasons, every count, the
 differences by field and by what a household would see (a status or request, the shortfall age or a
-failing trial, a displayed dollar, a displayed cent, less than a cent), the first 20 differences
-with both values in hexadecimal, the seconds against the limit, and the LibreOffice version, system
-and Python that ran it. `differences-SUITE-I-N.txt` lists the same differences as text. Every
-summary says that it covers LibreOffice only: the Excel for Mac receipts are separate.
+failing trial, a value that is not a dollar amount, a displayed dollar, a displayed cent, less than
+a cent), the first 20 differences, highest class first, with both values in hexadecimal, the seconds
+against the limit, and the LibreOffice version, system and Python that ran it. Only a money field is
+classed by its displayed dollar and cent. A rate, index, divisor, share, age, year, count, flag or
+code, by the facts contract's unit, or a field with no known unit, is classed as not a dollar amount:
+it feeds every later figure, whatever its size. A refusal case of the facts that VBA answers
+otherwise than Python is a failure no pin allows. A suite prints a measure it does not fill (near-zero
+years, refusals by code, years between two dollars) as not measured, never as zero.
+`differences-SUITE-I-N.txt` lists the same differences as text. Every summary says that it covers
+LibreOffice only: the Excel for Mac receipts are separate.
 
 **The Linux container.** CI runs Ubuntu 24.04 on x86-64. From a full clone (not a linked worktree),
 with a container runtime, this runs the same shards on the same Ubuntu release and LibreOffice

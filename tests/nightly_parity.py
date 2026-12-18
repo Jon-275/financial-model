@@ -36,7 +36,9 @@ N2  No silent skip: a timeout, a missing ``soffice``, a crash or an absent shard
 N3  Expected and actual values are made in the same shard. No expected file is committed or
     passed between jobs: a suite's function takes no path.
 N6  ``--all`` runs the same shards as ``--shard`` and writes the same receipts.
-N7  Every count is printed, and differences are sorted by what a household would see.
+N7  Every count is printed, and differences are sorted by what a household would see: the
+    differences a receipt lists are the highest impact classes first. A measure a suite does
+    not fill is printed as not measured, never as zero.
 N10 The target is the highest ``integration/<version>`` branch, and its runner must have this
     schema version.
 N11 An engine suite feeds VBA through the exact transport; a suite that reads through the sheet
@@ -75,8 +77,17 @@ SCHEMA_VERSION = 1
 REQUIRE = 'NIGHTLY_REQUIRE'
 HOST_RED = ('error', 'timeout', 'missing-host')
 RED = ('differ', 'read-changed', *HOST_RED)
-IMPACTS = ('status or request', 'shortfall age or failing trial', 'a displayed dollar', 'a displayed cent',
-           'less than a cent')
+IMPACTS = ('status or request', 'shortfall age or failing trial', 'not a dollar amount: feeds later figures',
+           'a displayed dollar', 'a displayed cent', 'less than a cent')
+# The money units and the size of one dollar in each; any other unit, or none, is not a dollar amount.
+MONEY: dict[str, int] = {'usd_nominal': 1, 'usd_cents': 100}
+# Fields outside the facts contract, with their unit. The stub kernel echoes doubles: read as dollars, by face value.
+UNITS: dict[str, str] = {'Stub!echo': 'usd_nominal'}
+IMPACT_RULE = ('money fields by the displayed dollar and cent; a rate, index, divisor, share, age, year, count, flag, '
+               'code or a field of unknown unit as not a dollar amount, because it feeds every later figure')
+# What a suite may measure beside its values. A suite names the ones it fills; the others print as not measured.
+MEASURES = ('near-zero years', 'refusals', 'years between two dollars')
+NOT_MEASURED = 'not measured by this suite'
 LIBREOFFICE_ONLY = 'LibreOffice only. Excel for Mac receipts are separate (see What LibreOffice cannot show).'
 NO_TARGET = 'no integration branch, 0 suites run'
 FIRST = 20
@@ -115,14 +126,15 @@ class Measured:
     not_gated_fields: list[str] = field(default_factory=list)
 
     def differ(self, path: str, year: int, name: str, expected: str, actual: str, impact: str | None = None) -> None:
-        """Count one difference by field and by impact class, and keep the first ones."""
+        """Count one difference by field and by impact class, and keep the first ``FIRST`` by class, then order."""
         impact = impact or impact_class(name, expected, actual)
         self.differing += 1
         self.by_field[name] = self.by_field.get(name, 0) + 1
         self.by_impact[impact] = self.by_impact.get(impact, 0) + 1
-        if len(self.first) < FIRST:
-            self.first.append({'path': path, 'year': str(year), 'field': name, 'impact': impact,
-                               'expected': expected, 'actual': actual})
+        self.first.append({'path': path, 'year': str(year), 'field': name, 'impact': impact,
+                           'expected': expected, 'actual': actual})
+        if len(self.first) > FIRST:
+            self.first = by_rank(self.first)[:FIRST]
 
 
 @dataclass(frozen=True)
@@ -140,6 +152,7 @@ class Suite:
     read_changes: tuple[str, ...] = ()
     limit_s: float = 5400.0
     needs_calc: bool = True
+    measures: frozenset[str] = frozenset()    # which of MEASURES the suite fills
 
     @property
     def built(self) -> bool:
@@ -175,22 +188,51 @@ def shown(value: float, digits: int) -> str:
         return str(Decimal(repr(value)).quantize(Decimal(1).scaleb(-digits)) + 0)
 
 
+def field_unit(name: str) -> str:
+    """The unit of a field: the facts contract's unit for a facts field, ``UNITS`` for others, else ``unknown``."""
+    from risk_engine import fact_fields
+
+    if name in UNITS:
+        return UNITS[name]
+    lists = {group: f'{fact_fields.LISTS[group]}!' for group in fact_fields.SPECS}
+    for group, specs in fact_fields.SPECS.items():
+        for spec_name, _, unit, parts, optional, _ in specs:
+            stem = lists[group] + spec_name
+            if name == stem and not parts:
+                return unit
+            if parts and name in {f'{stem}_{part}' for part in parts}:
+                return unit
+            if parts and optional and name == f'{stem}_present':
+                return 'flag'
+    return 'unknown'
+
+
 def impact_class(name: str, expected: str, actual: str) -> str:
     """What a household would see of one difference, given both values as ``float.hex()``.
 
     A field named for a status or a request is the first class and one named for the shortfall
-    age or the failing trials the second. Any other field is classed by the number alone: it
-    shows another dollar, another cent, or neither.
+    age or the failing trials the second. A field that is not money (a rate, an index, a
+    divisor, a share, an age, a year, a count, a flag, a code, or a field of unknown unit) is
+    the third: it feeds every later figure, whatever its size. Only a money field is classed by
+    the number: it shows another dollar, another cent, or neither.
     """
     lowered = name.lower()
     if 'status' in lowered or 'request' in lowered:
         return IMPACTS[0]
     if 'shortfall_age' in lowered or 'failing' in lowered:
         return IMPACTS[1]
-    want, got = float.fromhex(expected), float.fromhex(actual)
-    if shown(want, 0) != shown(got, 0):
+    dollar = MONEY.get(field_unit(name))
+    if dollar is None:
         return IMPACTS[2]
-    return IMPACTS[3] if shown(want, 2) != shown(got, 2) else IMPACTS[4]
+    want, got = float.fromhex(expected) / dollar, float.fromhex(actual) / dollar
+    if shown(want, 0) != shown(got, 0):
+        return IMPACTS[3]
+    return IMPACTS[4] if shown(want, 2) != shown(got, 2) else IMPACTS[5]
+
+
+def by_rank(differences: Sequence[Mapping[str, str]]) -> list[Mapping[str, str]]:
+    """Differences sorted by impact class, the highest first, and in the order found within a class."""
+    return sorted(differences, key=lambda one: IMPACTS.index(one['impact']))
 
 
 def from_outcome(outcome: Any) -> Measured:
@@ -282,6 +324,9 @@ def facts(shard: int, of: int, limit: float) -> Measured:
         found.extra += len(report.unlisted)
         found.named = [*(f'{name}: not a listed household' for name in report.unlisted), *found.named][:FIRST]
         found.counts['households'] = len(report.households) - len(report.absent)
+        # Each refusal case VBA answers otherwise than Python is a failure no pin allows.
+        found.counts['refusal_cases'] = report.refusal_cases
+        found.failures += [f'refusal {text}' for text in report.refusals]
         return found
 
 
@@ -365,8 +410,8 @@ _RED = 'Parity mode {} is not built yet'
 REGISTRY: tuple[Suite, ...] = (
     Suite('codec', 'ops-nightly-parity', '100,000 doubles through the transport and the stub kernel', 'transport',
           run=codec, pins={'compared': 362_745, 'doubles': CODEC_DOUBLES, 'doubles_changed': 0}, limit_s=3600.0),
-    Suite('facts', 'cp3-k3', 'the facts of every fixture household, every value', 'transport', run=facts,
-          pins={'compared': 544_666, 'households': 62}, limit_s=3600.0),
+    Suite('facts', 'cp3-k3', 'the facts of every fixture household, every value, and the refusal cases', 'transport',
+          run=facts, pins={'compared': 656_842, 'households': 71, 'refusal_cases': 29}, limit_s=3600.0),
     Suite('run-states', 'ops-nightly-parity', 'the run-state cases in Calc and the sample numbers read through the '
           'sheet', 'sheet', run=run_states, pins={'cases': 18, 'read': 2001},
           read_changes=('-0x0.0p+0 -> 0x0.0p+0', '0x1.0000000000001p+0 -> 0x1.0000000000000p+0'), limit_s=1800.0),
@@ -392,7 +437,8 @@ REGISTRY: tuple[Suite, ...] = (
 def registry_digest(registry: Sequence[Suite] = REGISTRY) -> str:
     """SHA-256 of what the registry pins: a receipt made under another registry is not this run's."""
     rows = [[suite.id, suite.unit, suite.built, suite.shards, sorted(suite.pins.items()), list(suite.known_failures),
-             list(suite.read_changes), suite.input_route, suite.limit_s, suite.needs_calc] for suite in registry]
+             list(suite.read_changes), suite.input_route, suite.limit_s, suite.needs_calc, sorted(suite.measures)]
+            for suite in registry]
     return hashlib.sha256(json.dumps(rows).encode('ascii')).hexdigest()
 
 
@@ -597,7 +643,7 @@ def summary_markdown(run: Run, receipts: Sequence[Receipt], registry: Sequence[S
                     for receipt in receipts})
     named = sorted({f'commit {receipt.get("commit")}, tree {receipt.get("tree")}' for receipt in receipts})
     rows = [f'# Nightly parity: {headline}', '', LIBREOFFICE_ONLY, '', *(f'- {row}' for row in (*named, *hosts)),
-            *(f'- {reason}' for reason in run.reasons)]
+            f'- impact classes: {IMPACT_RULE}', *(f'- {reason}' for reason in run.reasons)]
     near = []
     for suite in (suite for suite in registry if suite.id in run.suites):
         state, reasons = run.suites[suite.id]
@@ -610,21 +656,27 @@ def summary_markdown(run: Run, receipts: Sequence[Receipt], registry: Sequence[S
         seconds = sum(receipt['seconds'] for receipt in mine)
         if any(receipt['seconds'] > NEAR_LIMIT * suite.limit_s for receipt in mine):
             near.append(suite.id)
+        refused, between = (_sum(mine, 'refused_vba'), _sum(mine, 'refused_python')), _sum(mine, 'between_dollars')
+        # A measure the suite does not fill is named as not measured, unless a receipt holds a figure for it anyway.
+        fills = {name: name in suite.measures or bool(held) for name, held in
+                 zip(MEASURES, (vba or python, refused[0] or refused[1], between))}
         rows += ['', f'## {suite.id}: {state}', '', f'- {suite.what}; inputs by {suite.input_route}; unit {suite.unit}',
                  f'- values: {_pairs(count)}',
                  f'- pinned counts: {_pairs({name: sum(r["counts"].get(name, 0) for r in mine) for name in suite.pins})}',
                  f'- differing by field: {_pairs(_sum(mine, "by_field"))}',
                  f'- differing by impact: {_pairs({label: impact.get(label, 0) for label in IMPACTS})}',
-                 f'- near-zero years: {len(vba)} in VBA, {len(python)} in Python; in one engine only: '
-                 f'{", ".join(sorted(set(vba) ^ set(python))) or "none"}',
-                 f'- refusals in VBA: {_pairs(_sum(mine, "refused_vba"))}; in Python: {_pairs(_sum(mine, "refused_python"))}',
+                 (f'- near-zero years: {len(vba)} in VBA, {len(python)} in Python; in one engine only: '
+                  f'{", ".join(sorted(set(vba) ^ set(python))) or "none"}' if fills[MEASURES[0]]
+                  else f'- near-zero years: {NOT_MEASURED}'),
+                 (f'- refusals in VBA: {_pairs(refused[0])}; in Python: {_pairs(refused[1])}' if fills[MEASURES[1]]
+                  else f'- refusals: {NOT_MEASURED}'),
                  f'- changed on read: {len(changed)}{"".join(f"; {name}" for name in changed)}',
                  f'- known failures: {len(failed)}{"".join(f"; {name}" for name in failed)}',
-                 f'- years between two dollars, by state: {_pairs(_sum(mine, "between_dollars"))}',
+                 f'- years between two dollars, by state: {_pairs(between) if fills[MEASURES[2]] else NOT_MEASURED}',
                  f'- seconds: {seconds:.1f} against a limit of {suite.limit_s:.0f} a shard, {len(mine)} shards',
                  *(f'- reason: {reason}' for reason in reasons),
                  *(f'- stopped: {receipt["detail"]}' for receipt in mine if receipt['detail']),
-                 *(f'    - {difference_line(one)}' for receipt in mine for one in receipt['first'])]
+                 *(f'    - {difference_line(one)}' for one in by_rank([one for receipt in mine for one in receipt['first']]))]
     later = [suite for suite in registry if not suite.built]
     rows += ['', f'## Not built: {len(later)} suites, {sum(suite.shards for suite in later)} planned shards', '',
              *(f'- {suite.id} (unit {suite.unit}, {suite.shards} shards): {suite.what}' for suite in later),

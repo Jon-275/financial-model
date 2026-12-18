@@ -14,7 +14,9 @@ import io
 import json
 import os
 import re
+import subprocess
 import sys
+from collections import Counter
 from collections.abc import Callable
 from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import replace
@@ -57,7 +59,7 @@ def sheet(shard: int, of: int, limit: float) -> Measured:
 
 REGISTRY = (
     Suite('alpha', 'ops-nightly-parity', 'stand-in values', 'transport', run=values, shards=2, pins={'compared': 6},
-          limit_s=60.0, needs_calc=False),
+          limit_s=60.0, needs_calc=False, measures=frozenset(nightly.MEASURES)),
     Suite('beta', 'ops-nightly-parity', 'stand-in sheet', 'sheet', run=sheet, pins={'compared': 4, 'cases': 2},
           known_failures=('one|field|path', 'two|field|path'), read_changes=('-0 -> 0',), limit_s=60.0,
           needs_calc=False),
@@ -114,6 +116,9 @@ CHANGES: dict[str, tuple[str, Callable[[Receipt], object], str, str]] = {
                                 'path 8 year 2'),
     'near-zero counts equal but the year keys differ': ('alpha', lambda r: r.update(near_zero_vba=['path 9 year 1']),
                                                         'red', 'path 9 year 1'),
+    'a near-zero key repeated in one engine': ('alpha', lambda r: r['near_zero_vba'].append(KEY), 'red', 'a repeated key'),
+    'a refusal code in Python only': ('alpha', lambda r: r['refused_python'].update(MoneyAboveCap=1), 'red',
+                                      'MoneyAboveCap'),
     'one known failure replaced by another': ('beta', lambda r: r['failures'].__setitem__(0, 'three|field|path'),
                                               'red', 'not pinned: three'),
     'one known failure passes': ('beta', lambda r: r['failures'].pop(), 'red', 'did not fail: two'),
@@ -377,7 +382,10 @@ class Registry(TestCase):
         self.assertEqual(suites['codec'].pins['doubles'], nightly.CODEC_DOUBLES)
         self.assertEqual(suites['codec'].pins['compared'],
                          len(parity.transform_expected(parity.sample_values(nightly.CODEC_DOUBLES))))
-        self.assertEqual(dict(suites['facts'].pins), {'compared': facts.VALUES, 'households': facts.HOUSEHOLDS})
+        self.assertEqual(dict(suites['facts'].pins), {'compared': facts.VALUES, 'households': facts.HOUSEHOLDS,
+                                                      'refusal_cases': facts.REFUSALS})
+        self.assertEqual({suite.id: sorted(suite.measures) for suite in nightly.REGISTRY if suite.built},
+                         dict.fromkeys(BUILT, []))
         self.assertEqual((suites['run-states'].pins['cases'], suites['run-states'].pins['read']),
                          (len(CASES), SAMPLE_ROWS))
         self.assertEqual(suites['run-states'].read_changes, tuple(' -> '.join(pair) for pair in calc.VALUE2_CHANGES))
@@ -418,20 +426,59 @@ class Summary(TestCase):
     def test_a_difference_is_classed_by_what_a_household_would_see(self) -> None:
         cases = (('Year!status', 1.0, 2.0, 0), ('Funding!request', 1.0, 1.0000000000000002, 0),
                  ('Year!shortfall_age', 70.0, 71.0, 1), ('Trial!failing', 0.0, 1.0, 1),
-                 ('Year!tax', 100.49, 100.5, 2), ('Year!tax', 100.5, 100.50999, 3), ('Year!tax', 100.004, 100.005, 3),
-                 ('Year!tax', -0.0, 0.0, 4), ('Year!tax', 1.0, 1.0000000000000002, 4), ('Year!tax', 2.5, 3.5, 2),
-                 ('Year!tax', -0.5, -0.49999, 2), ('Year!tax', 1e300, float('inf'), 2), ('Year!tax', 0.125, 0.135, 3))
+                 ('Year!wages', 100.49, 100.5, 3), ('Year!wages', 100.5, 100.50999, 4), ('Year!wages', 100.004, 100.005, 4),
+                 ('Year!wages', -0.0, 0.0, 5), ('Year!wages', 1.0, 1.0000000000000002, 5), ('Year!wages', 2.5, 3.5, 3),
+                 ('Year!wages', -0.5, -0.49999, 3), ('Year!wages', 1e300, float('inf'), 3), ('Year!wages', 0.125, 0.135, 4),
+                 # A rate, an index, a divisor, an age, a share or a law cell feeds every later figure, whatever its size.
+                 ('Year!cpi', 1.03, 1.0301, 2), ('Policy!niit_rate', 0.038, 0.0381, 2),
+                 ('Assume!returns_retired_taxable', 0.05, 0.054, 2), ('Year!rmd_divisor', 26.5, 26.500000000000004, 2),
+                 ('Year!age', 64.0, 65.0, 2), ('Policy!aca_band_1_low', 0.021, 0.0211, 2), ('Law!D144', 0.1, 0.11, 2),
+                 # A field the registry holds no unit for is not taken to be a dollar amount.
+                 ('Kernel!unknown', 1.0, 1.0000000000000002, 2),
+                 # A whole number of cents shows another cent, or another dollar.
+                 ('Pay!fixed_employer_cents_by_owner_primary', 12348.0, 12349.0, 4),
+                 ('Pay!fixed_employer_cents_by_owner_primary', 12349.0, 12351.0, 3),
+                 # The stub kernel echoes doubles; each is read as a dollar amount, by face value.
+                 ('Stub!echo', 1.0, 1.0000000000000002, 5))
         for name, expected, actual, index in cases:
             with self.subTest(name, expected=expected, actual=actual):
                 self.assertEqual(nightly.impact_class(name, expected.hex(), actual.hex()), nightly.IMPACTS[index])
+        # Every facts field has the unit the facts contract gives it: 83 of the 198 are money.
+        units = Counter(nightly.field_unit(name) for name in parity.FACT_FIELDS)
+        self.assertEqual(units, Counter({'usd_nominal': 81, 'rate': 64, 'share': 25, 'flag': 8, 'count': 5, 'year': 4,
+                                         'age': 3, 'index': 3, 'code': 2, 'usd_cents': 2, 'years': 1}))
+        self.assertEqual(sum(units[unit] for unit in nightly.MONEY), 83)
         self.assertEqual((nightly.shown(2.5, 0), nightly.shown(-2.5, 0), nightly.shown(-0.001, 2), nightly.shown(1.005, 2)),
                          ('3', '-3', '0.00', '1.01'))
+
+    def test_the_differences_kept_are_the_highest_classes_first(self) -> None:
+        found = Measured()
+        for year in range(25):
+            found.differ('household a', year, 'Year!wages', (1.0).hex(), (1.0000000000000002).hex())
+        found.differ('household a', 30, 'Run!status', (1.0).hex(), (2.0).hex())
+        found.differ('household a', 31, 'Year!cpi', (1.0).hex(), (1.0000000000000002).hex())
+        self.assertEqual(found.by_impact, {'less than a cent': 25, 'status or request': 1, nightly.IMPACTS[2]: 1})
+        self.assertEqual(len(found.first), nightly.FIRST)
+        self.assertEqual([(one['field'], one['year']) for one in found.first[:3]],
+                         [('Run!status', '30'), ('Year!cpi', '31'), ('Year!wages', '0')])
+        self.assertEqual(found.first[-1]['year'], str(nightly.FIRST - 3))
+
+    def test_a_measure_a_suite_does_not_fill_is_named_not_shown_as_zero(self) -> None:
+        with TemporaryDirectory() as scratch:
+            found = receipts(Path(scratch))
+        text = nightly.summary_markdown(verdict(found), found, REGISTRY)
+        beta = text.split('## beta: pass\n')[1].split('\n## ')[0]
+        for row in ('- near-zero years: not measured by this suite', '- refusals: not measured by this suite',
+                    '- years between two dollars, by state: not measured by this suite'):
+            self.assertIn(row + '\n', beta)
+        self.assertNotIn('not measured', text.split('## alpha: pass\n')[1].split('\n## ')[0])
+        self.assertIn('- impact classes: money fields by the displayed dollar and cent;', text)
 
     def test_the_summary_prints_every_count(self) -> None:
         with TemporaryDirectory() as scratch:
             found = receipts(Path(scratch))
-        planted = (('Year!status', 1.0, 2.0), ('Year!shortfall_age', 70.0, 71.0), ('Year!tax', 100.49, 100.5),
-                   ('Year!tax', 100.004, 100.005), ('Year!tax', 1.0, 1.0000000000000002))
+        planted = (('Year!status', 1.0, 2.0), ('Year!shortfall_age', 70.0, 71.0), ('Year!wages', 100.49, 100.5),
+                   ('Year!wages', 100.004, 100.005), ('Year!wages', 1.0, 1.0000000000000002))
         for name, expected, actual in planted:
             differ(found[2], name, expected, actual)
         found[2]['seconds'] = 55.5
@@ -442,14 +489,12 @@ class Summary(TestCase):
         beta = text.split('## beta: differ\n')[1].split('\n## ')[0]
         for row in ('- values: compared 4, differing 5, missing 0, extra 0, repeated 0',
                     '- pinned counts: compared 4, cases 2',
-                    '- differing by field: Year!status 1, Year!shortfall_age 1, Year!tax 3',
-                    '- differing by impact: status or request 1, shortfall age or failing trial 1, a displayed dollar 1, '
-                    'a displayed cent 1, less than a cent 1',
-                    '- near-zero years: 0 in VBA, 0 in Python; in one engine only: none',
-                    '- refusals in VBA: none; in Python: none', '- changed on read: 1; -0 -> 0',
-                    '- known failures: 2; one|field|path; two|field|path', '- years between two dollars, by state: none',
+                    '- differing by field: Year!status 1, Year!shortfall_age 1, Year!wages 3',
+                    f'- differing by impact: status or request 1, shortfall age or failing trial 1, {nightly.IMPACTS[2]} 0, '
+                    'a displayed dollar 1, a displayed cent 1, less than a cent 1',
+                    '- changed on read: 1; -0 -> 0', '- known failures: 2; one|field|path; two|field|path',
                     '- seconds: 55.5 against a limit of 60 a shard, 1 shards', '- reason: shard 1: 5 values differing',
-                    '    - household path 1 year 3 Year!tax (less than a cent): expected 0x1.0000000000000p+0, '
+                    '    - household path 1 year 3 Year!wages (less than a cent): expected 0x1.0000000000000p+0, '
                     'got 0x1.0000000000001p+0'):
             self.assertIn(row + '\n', beta)
         alpha = text.split('## alpha: pass\n')[1].split('\n## ')[0]
@@ -495,7 +540,8 @@ class Adapters(TestCase):
         self.assertIn('without a decision: Stub!log', self.reasons(
             lambda *_: nightly.from_reports({'part': report(not_gated_fields=('Stub!log',))}), compared=1)[0])
         done = parity.Outcome('done', 0.0)
-        found = SimpleNamespace(households={'a': report(), 'b': report(missing=1)}, unlisted=['stray'], absent=['b'])
+        found = SimpleNamespace(households={'a': report(), 'b': report(missing=1)}, unlisted=['stray'], absent=['b'],
+                                refusal_cases=29, refusals=['case 7: VBA accepted, Python refused'])
         with patch.multiple(parity, create_profile=lambda *_: done, install_profile=lambda *_: None,
                             run_facts=lambda *_, **__: (done, found), run_codec=lambda *_, **__: (done, 1),
                             run_transform=lambda *_, **__: (done, report())), \
@@ -503,12 +549,48 @@ class Adapters(TestCase):
                 patch.object(workbook, 'build_fixture'), patch.object(calc, 'install'), \
                 patch.object(calc, 'run_case', return_value=(None, object())), \
                 patch.object(cases, 'judge', return_value=SimpleNamespace(cells_compared=1, failures=('B2',), result='no')):
-            self.assertEqual(self.reasons(nightly.facts, compared=2, households=2), [
-                'shard 1: 1 values missing', 'shard 1: 1 values extra', 'count households is 1, pinned 2'])
+            self.assertEqual(self.reasons(nightly.facts, compared=2, households=2, refusal_cases=28), [
+                'shard 1: 1 values missing', 'shard 1: 1 values extra', 'count households is 1, pinned 2',
+                'count refusal_cases is 29, pinned 28',
+                'a failure that is not pinned: refusal case 7: VBA accepted, Python refused'])
             self.assertEqual(self.reasons(partial(nightly.codec, count=3), compared=1, doubles=3, doubles_changed=0),
                              ['count doubles_changed is 1, pinned 0'])
             self.assertEqual(self.reasons(lambda *_: nightly.run_states(2, 2, 60.0), compared=9, cases=9),
                              ['shard 1: 9 values differing'])
+
+
+class Identity(TestCase):
+    """A receipt names the checkout's commit and tree, and a tree with an untracked file is not clean."""
+
+    def test_an_untracked_or_changed_file_makes_the_checkout_not_clean(self) -> None:
+        with TemporaryDirectory(prefix='nightly-identity-') as scratch:
+            root = Path(scratch)
+
+            def git(*arguments: str) -> str:
+                """Run git in the scratch repository with a fictional identity."""
+                return subprocess.run(['git', '-C', str(root), '-c', 'user.name=Pat Example', '-c',
+                                       'user.email=pat@example.com', *arguments], capture_output=True, text=True,
+                                      check=True).stdout.strip()
+
+            git('init', '-q')
+            (root / 'plan.txt').write_text('one\n', encoding='ascii')
+            git('add', 'plan.txt')
+            git('commit', '-q', '-m', 'one')
+            named = nightly.identity(root)
+            self.assertEqual(named, {'commit': git('rev-parse', 'HEAD'), 'tree': git('rev-parse', 'HEAD^{tree}'),
+                                     'clean': True})
+            for change in (lambda: (root / 'stray.txt').write_text('two\n', encoding='ascii'),
+                           lambda: ((root / 'stray.txt').unlink(), (root / 'plan.txt').write_text('two\n'))):
+                change()
+                self.assertFalse(nightly.identity(root)['clean'])
+                with TemporaryDirectory() as out:
+                    for suite in REGISTRY[:2]:
+                        for shard in range(1, suite.shards + 1):
+                            nightly.run_shard(suite, shard, Path(out), registry=REGISTRY,
+                                              named=nightly.identity(root), on=ON)
+                    run = nightly.verify(nightly.load(Path(out)), REGISTRY, commit=named['commit'], tree=named['tree'])
+                self.assertEqual(run.state, 'incomplete')
+                self.assertIn('clean is False, not True', '\n'.join(run.reasons))
 
 
 class PlantedChange(TestCase):
