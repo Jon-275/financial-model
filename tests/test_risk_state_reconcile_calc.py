@@ -37,10 +37,13 @@ from risk_engine.scenario import load_state_runtime_scenario
 # The audit cases whose base plan stage S3 moves.
 MOVED = ('edge/oregon', 'other/oregon', 'control/smaller')
 # The reconcile receipt fields S3 moves, per case, as (S2, S3). Only the largest difference from the workbook moves,
-# by float dust far under the cent tolerance; every year still reconciles and no count moves.
+# by float dust far under the cent tolerance; every year still reconciles and no count moves. Both sides are
+# stage engines (cent requests), so the run shown is the run held and the largest difference of the shown
+# run from the workbook (kept in the receipt until unit K-5) is the same figure and moves with it.
+DUST = {'edge/oregon': (4.547473508864641e-13, 7.275957614183426e-12),
+        'other/oregon': (5.002220859751105e-12, 7.275957614183426e-12)}
 CHANGES: dict[str, dict[str, tuple[Any, Any]]] = {
-    'edge/oregon': {'max_difference': (4.547473508864641e-13, 7.275957614183426e-12)},
-    'other/oregon': {'max_difference': (5.002220859751105e-12, 7.275957614183426e-12)},
+    **{case: {'max_difference': dust, 'shown_max_difference_from_workbook': dust} for case, dust in DUST.items()},
     'control/smaller': {},
 }
 # Audited engine values S3 moves on each case's own workbook plan (base returns), counted as S2 to S3 by hex.
