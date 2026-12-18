@@ -37,6 +37,20 @@ States of one run (``Outcome.status``), and the invariants each has a test for i
     python tests/engine_parity.py [--count N] [--report FILE]
 
 runs the codec round trip and the stub kernel, prints the timings and writes the report.
+
+The ``facts`` mode compares the facts the VBA engine computes with Python's, household by
+household (``compare_facts``, ``run_facts``). Its invariants, each with a test in
+``tests/test_engine_parity.py``:
+
+10. Every household the fixture lists must have its file of actual values, and no other
+    folder may have one. A household without its file counts every value as missing.
+11. The run passes only when every value of every household is equal bit for bit and the
+    count of values compared is the total the caller pins. A fixture that lost a
+    household, a year or a field therefore fails even when all that is left is equal.
+12. Every difference, and every missing, extra or repeated value, is named by household,
+    path, year and field.
+13. Until the facts modules are in the module list, ``run_facts`` starts no process and
+    answers ``failed`` with the reason ``NOT_WRITTEN``.
 """
 
 from __future__ import annotations
@@ -59,16 +73,21 @@ from shutil import which
 from tempfile import TemporaryDirectory
 
 from engine_fixture import (
-    CellValue, Key, Manifest, bits, export_values, read_ledger, read_manifest, read_values, write_blocks, write_ledger,
-    write_manifest,
+    REFUSALS, CellValue, Key, Manifest, bits, compare_refusals, export_values, read_ledger, read_manifest, read_values,
+    write_blocks, write_ledger, write_manifest,
 )
-from parity_fields import STUB_FIELDS
+from parity_fields import FACT_FIELDS, STUB_FIELDS
 
 SOFFICE = os.environ.get('SOFFICE_BIN') or which('soffice')
 REQUIRE_CALC = 'ENGINE_PARITY_REQUIRE_CALC'
 FOLDER_VARIABLE = 'ENGINE_PARITY_DIR'
 ENTRY = 'Standard.ParityHarness.Parity_Run'
 LOADER_ENTRY = 'Standard.ParityLoader.ParityLoader_Run'
+FACTS_ENTRY = 'Standard.ParityFacts.ParityFacts_Run'
+# The modules the facts mode needs beside the ones listed today: three of the kernel and one of the harness.
+FACTS_MODULES: tuple[str, ...] = ('EnginePlan', 'EngineFacts', 'EnginePolicy', 'ParityFacts')
+NOT_WRITTEN = 'the facts modules are not written'
+FACTS_LIMIT = 300.0
 # Fields a difference in which does not fail the run. Empty: adding a name is a decision that
 # the design record must hold, with the field and the cause (parity rule 5).
 NOT_GATED_FIELDS: tuple[str, ...] = ()
@@ -436,6 +455,131 @@ def transform_expected(values: Sequence[float]) -> dict[Key, float]:
             total = total + value
     rows[(0, 0, 0, 5)] = total
     return rows
+
+
+@dataclass
+class FactsReport:
+    """The comparison of every household's facts.
+
+    ``households`` holds one report a listed household, in fixture order. ``absent`` names
+    the listed households that have no file of actual values, ``unlisted`` the folders that
+    have one and are not listed, and ``named`` the first values that are missing, extra or
+    repeated, each with its household. ``expected_total`` is the count the caller pins.
+    ``refusal_cases`` counts the refusal cases the fixture holds, and ``refusals`` names
+    each answer of the host that is not Python's.
+    """
+
+    expected_total: int
+    households: dict[str, ParityReport] = field(default_factory=dict)
+    absent: list[str] = field(default_factory=list)
+    unlisted: list[str] = field(default_factory=list)
+    named: list[str] = field(default_factory=list)
+    refusal_cases: int = 0
+    refusals: list[str] = field(default_factory=list)
+
+    def count(self, what: str) -> int:
+        """One count over all households: ``compared``, ``differing``, ``missing``, ``extra`` or ``repeated``."""
+        return sum(getattr(report, what) for report in self.households.values())
+
+    @property
+    def passes(self) -> bool:
+        """The gate: every listed household exact, no other folder, the pinned count compared, every refusal alike."""
+        return self.values_pass and not self.refusals
+
+    @property
+    def values_pass(self) -> bool:
+        """The gate without the refusal cases: every listed household exact and the pinned count compared."""
+        return (bool(self.households) and not self.absent and not self.unlisted
+                and all(report.exact for report in self.households.values())
+                and self.count('compared') == self.expected_total)
+
+    def refusal_summary(self) -> str:
+        """One line with the count of refusal cases and of answers that differ."""
+        return f'{self.refusal_cases} refusal cases, {len(self.refusals)} answered differently'
+
+    def summary(self) -> str:
+        """One line with every count."""
+        return (f'{len(self.households)} households, {self.count("compared")} of {self.expected_total} values '
+                f'compared, {self.count("differing")} differing, {self.count("missing")} missing, '
+                f'{self.count("extra")} extra, {self.count("repeated")} repeated, {len(self.absent)} households '
+                f'without a file, {len(self.unlisted)} folders not listed')
+
+    def differences(self) -> list[str]:
+        """The first differences of each household, each named by household, path, year and field."""
+        return [f'{name} path {one.trial} year {one.year} {one.field}: expected {one.expected}, got {one.actual}'
+                for name, report in self.households.items() for one in report.first]
+
+    def lines(self) -> list[str]:
+        """Everything a reader needs to find a failure: the summary, then each named value."""
+        refusals = [self.refusal_summary()] if self.refusal_cases or self.refusals else []
+        return [self.summary(), *self.differences(), *self.named, *refusals,
+                *(f'refusal case: {line}' for line in self.refusals),
+                *(f'{name}: no actual_facts.txt' for name in self.absent),
+                *(f'{name}: has actual_facts.txt and is not a listed household' for name in self.unlisted)]
+
+
+def compare_facts(folder: Path, *, total: int) -> FactsReport:
+    """Compare every household's ``actual_facts.txt`` with its ``expected_facts.txt``, bit for bit.
+
+    ``total`` is the count of values that must be compared for the run to pass. The
+    households are the ones ``households.txt`` lists; the manifest must name the mode
+    ``facts`` and the digest of the facts field list.
+    """
+    manifest = read_manifest(folder, FACT_FIELDS)
+    if manifest.mode != 'facts':
+        raise ValueError(f'The fixture is for mode {manifest.mode}, not facts.')
+    listed = (folder / 'households.txt').read_text(encoding='ascii').splitlines()
+    report = FactsReport(total)
+    for name in listed:
+        expected, repeated_expected = read_ledger(folder / name / 'expected_facts.txt', FACT_FIELDS)
+        actual_file = folder / name / 'actual_facts.txt'
+        if not actual_file.exists():
+            report.absent.append(name)
+            actual, repeated_actual = {}, []
+        else:
+            actual, repeated_actual = read_ledger(actual_file, FACT_FIELDS)
+        repeated = [*repeated_expected, *repeated_actual]
+        one = compare_values(expected, actual, FACT_FIELDS, repeated=len(repeated), not_gated=())
+        report.households[name] = one
+        for label, keys in (('missing', one.first_missing), ('extra', one.first_extra),
+                            ('repeated', [_name(key, FACT_FIELDS) for key in repeated[:FIRST_DIFFERENCES]])):
+            report.named += [f'{name} {label}: {key.replace("trial", "path", 1).replace(" policy 0", "", 1)}'
+                             for key in keys]
+    report.unlisted = sorted(path.parent.name for path in folder.glob('*/actual_facts.txt')
+                             if path.parent.name not in listed)
+    report.refusal_cases, report.refusals = compare_refusals(folder, manifest.counts.get('refusals', 0))
+    return report
+
+
+def missing_facts_modules() -> list[str]:
+    """The modules of the facts mode that the module list does not hold yet."""
+    from vba_modules import ENGINE, HARNESS
+
+    listed = {module.name for module in (*ENGINE, *HARNESS) if not module.pending}
+    return [name for name in FACTS_MODULES if name not in listed]
+
+
+def run_facts(profile: Path, folder: Path, *, total: int,
+              limit: float = FACTS_LIMIT) -> tuple[Outcome, FactsReport | None]:
+    """Run the VBA facts on an exported facts fixture and compare every value with Python.
+
+    The profile must hold ``loader_sources()``: every kernel and harness module. The macro
+    reads ``households.txt`` and writes ``actual_facts.txt`` into each household folder,
+    and answers the refusal cases the manifest counts into ``refusals/actual.txt``.
+    While a facts module is not in the module list no process is started and the outcome
+    is ``failed`` with ``NOT_WRITTEN`` and the missing names.
+    """
+    missing = missing_facts_modules()
+    if missing:
+        return Outcome('failed', 0.0, f'{NOT_WRITTEN}: {", ".join(missing)}'), None
+    read_manifest(folder, FACT_FIELDS)
+    for stale in (*folder.glob('*/actual_facts.txt'), folder / REFUSALS / 'actual.txt'):
+        stale.unlink(missing_ok=True)
+    outcome = run_macro(profile, FACTS_ENTRY, {FOLDER_VARIABLE: str(folder)}, done=folder / 'done.txt', limit=limit,
+                        started=folder / 'started.txt')
+    if outcome.status != 'done':
+        return outcome, None
+    return outcome, compare_facts(folder, total=total)
 
 
 def harness_sources() -> dict[str, str]:
