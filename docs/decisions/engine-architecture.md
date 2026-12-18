@@ -109,6 +109,7 @@ These are settled. Later units do not reopen them.
 | CI, nightly run | A scheduled nightly full-parity run is approved, on the integration branch only. | December 15, 2026, after the review |
 | Windows | No Windows machine is available for testing. A trial participant will test v1.8 on Windows when it is released. The documentation says that Excel for Mac is the tested platform and that Windows is untested until that trial. | December 15, 2026, after the review |
 | Integration branch | The branch `integration/1.8.0` is not renamed. | December 15, 2026 |
+| Money-input cap | Both engines refuse any money input above 1e12 dollars in size, or not a number, with one named status, `InputAboveCap`. Exactly 1e12 is admitted. No plan in any population may move. The Python side reads it in `tools/risk_engine/money_cap.py`; the VBA side lands with K-4. | December 16, 2026, round 3 |
 
 The decisions made after S8 are decided but not yet proven. S8's walk and its enumerator both put jump cents on the discretionary request, and both required a margin of exactly zero or more. Neither new rule has been run against enumeration. [Both are listed as gaps](#not-yet-proven).
 
@@ -747,7 +748,7 @@ S8 found these jumps on the real Python quote. The files are in `tools/risk_engi
 | --- | --- | --- | --- |
 | Federal | Marketplace eligibility cliffs at 100% and 400% of the poverty line | `tax.py:193` | The jump at 100% is upward. |
 | Federal | First Marketplace contribution band | `tax.py:196` | The other bands are continuous only if the table's rates meet at each band edge. That depends on the table data, so the left-limit check must stay. |
-| California | Exemption-credit steps | `state_quote.py:238-239` for the forecast credit, `california_exemption.py:70-90` for the dated credit | AGI is rounded half up to a dollar first. Step `k` therefore starts at the threshold plus `k` times the interval plus 0.50 dollars. The value at that amount belongs to the higher step. The steps are not at round multiples of 2,500. The spike reached this rule through a hand-written hook and logged it at the state call, `tax.py:349`. |
+| California | Exemption-credit steps | `state_plain.py:59-60` for the forecast credit (the plain state arithmetic, a test-side oracle since stage S3), `california_exemption.py:70-90` for the dated credit | AGI is rounded half up to a dollar first. Step `k` therefore starts at the threshold plus `k` times the interval plus 0.50 dollars. The value at that amount belongs to the higher step. The steps are not at round multiples of 2,500. The spike reached this rule through a hand-written hook and logged it at the state call, `tax.py:349`. |
 | Missouri | Chart tax, rounded at each bracket floor | `missouri_shared_quote.py:70` | Jumps go both ways: −0.43 to +0.87 dollars in the S8 base years. |
 | Missouri | Whole-percent owner share on a combined return | `missouri_tax.py:123` | 749 jumps in walked years, of −0.47 to −15.98 dollars in the base years. |
 | Missouri | Federal-tax deduction tiers | `missouri_tax.py:147` | 69 jumps in walked years. |
@@ -912,6 +913,101 @@ Measured against stage S1c and printed by
   comes earlier. The writer refuses either.
 
 `tests/golden/python_s2/` records the engine after stage S2.
+
+### S3: one state form
+
+From stage S3 the engine prices every state through the state schedules
+(`tools/risk_engine/state_schedules.py`, `price_state`): the quote and the posted year read the
+same composition, so a quote equals its posting bit for bit. The plain state arithmetic is kept
+only as a test-side oracle, `tests/state_plain.py`; `tests/test_risk_state_gap.py` proves that
+nothing under `tools/` imports it, that the state classes hold facts and no `price`, and that
+stage S2 is the engine with the oracle put back.
+
+States and invariants:
+
+- **U1.** At every priced request the schedule's tax equals the same request priced with and
+  without its detail, and equals `state_value` (the chart read alone), by hex.
+- **U2.** At every priced request `|plain - schedule|` is at most 4 units in the last place of
+  the year's largest request operand (federal AGI, taxable Social Security, the traditional
+  draw, conversion, realized gain, federal capital income, and federal tax net of the premium
+  credit). It is held on both sides of the switch: the requests the engine makes at S3, and
+  those it makes at S2 with the plain classes put back, which differ where a funding search
+  moved by float dust. A request above it stops the build (`tests/state_gap.py`).
+- The schedules compose in the plain classes' order. Retained interest and dividends are the
+  share kept times the amount, not the amount less the part sold; that change (owner ruling of
+  2026-12-16) halved the worst gap.
+- The Missouri owner share reads the owners' amounts as the return does (shortest decimal
+  text, half up), so a half-percent tie takes the higher percent in both forms.
+- At one point the schedules are the return's own arithmetic. A chart band is read from its
+  floor, `base + rate * (amount - floor)`, never as an intercept plus a slope. Missouri reads
+  its 2027 chart on taxable income divided by the year's scale, against the unscaled floors,
+  times the scale, splits a joint return as taxable x percent / 100, and subtracts in the
+  return's order. A California formula credit (the continuous phase-out and the forecast
+  steps) is priced by the return's formula, so a forecast table off whole dollars still prices;
+  only the staircase and the trace refuse it. California, Kansas and Missouri then equal the
+  plain arithmetic by hex at every recorded request.
+- Oregon is not made exact. Its return, the workbook's formula (`tools/oregon_shared_quote.py`)
+  and the plain class (`oregon_shared_quote.py:94`) price the chart as the lower rate times
+  taxable income plus, for each higher band, the step times the amount above its edge. The
+  schedule reads the same chart in the one form every state uses, `base + rate * (amount -
+  floor)`, so Python Oregon now differs from the workbook's own formula by a few units in the
+  last place (or-single's 3,529.75 is 3,529.7500000000005), within U2, and no displayed cent
+  moves. The one form was kept because the VBA engine (K-4) ports a single chart form for
+  every state; writing Oregon in the step-sum form would add a second form to the schedule.
+  The lead accepts or reverses this choice before K-4 starts.
+- The schedules refuse every request the plain classes refused, and more: any non-finite
+  measure, and any negative draw, conversion or taxable Social Security, for every state that
+  charges income tax. The plain California, Kansas shared, Oregon and Missouri arithmetic
+  priced 22 of 42 constructed bad requests that the schedules refuse
+  (`test_risk_state_schedules.NEW_REFUSALS`); no request of any population, on either side of
+  the switch, is one.
+- Owned brokerage with a state tax and the Missouri at-par quote stay outside the schedules,
+  as before.
+
+Measured gap, printed by `python tests/state_gap.py` and held by `test_risk_state_gap` on
+every run: at S3, 2,164,301 priced requests on the households, older plans, price paths,
+stress codes and release endings hold U1 and U2, worst share of the bound 0.0625, 0 over it;
+116,874 of the 124,661 that charge state tax have no gap, and every one with a gap is an
+Oregon request (1,124 base-plan and 6,663 price-path). At S2 the same populations make
+2,164,301 requests, 124,661 charging state tax, 116,830 with no gap, worst share 0.0625, 0
+over. The stress codes and release endings are the Example's, a Texas plan: none of their
+requests charges state tax, so U2 holds there trivially.
+
+Movement against S2, printed by `python tests/precision_moves.py`:
+
+| Population | Amounts moved | Plans | Largest | Cent flips | Dollar flips |
+|---|---|---|---|---|---|
+| Base plans (52) | 132 of 300,219 | 6 | 2.9e-11 | 0 | 0 |
+| Older plans (3) | 0 of 3,571 | 0 | 0 | 0 | 0 |
+| Price paths (312) | 824 of 1,261,296 | 8 | 1.0e-09 | 0 | 0 |
+| Release endings (2,000) | 0 | 0 | 0 | 0 | 0 |
+| Stress codes (33) | 0 | 0 | 0 | 0 | 0 |
+
+Every moved plan is an Oregon plan. No displayed cent or dollar, status, first shortfall age,
+failing trial or outcome digest moves; or-joint's 2027 tax stays at the exact half cent,
+1,049.125. Each funding request that moved is named with its size: none in the base plans,
+and 16 price-path withdrawals in three plans, the largest 1.05e-09 dollars. A selection flip
+is a request that moved by half a cent or more; there are none, so U3 holds every move: a
+move is at most 4 units in the last place of the path's largest audited amount to date
+times the years since its first moved year plus one (the largest amount to date carries the
+balances' growth). Worst share of that bound: 0.0625 in the base plans (132 moves held) and
+0.2 in the price paths (824 held); no move is exempt as a selection flip's effect. A move
+above the bound refuses the stage. No amount moves in the 31 plans with no state income tax
+(Texas, Florida). This scaled U3 bound replaces the design's fixed 1.75e-10 x (1 + r)^n
+factor, following the lead's scaled U2 ruling; the lead rules on it with this stage.
+
+Reconcile: S3 moves the base plan of three audit cases (edge/oregon, other/oregon,
+control/smaller). `tests/test_risk_state_reconcile_calc.py` calculates each in Calc and
+compares every field of the `annual.reconcile` receipt at S2 and at S3. Two fields move, both
+`max_difference`, the largest difference from the workbook: edge/oregon from 4.5e-13 to
+7.3e-12 dollars and other/oregon from 5.0e-12 to 7.3e-12; every year still reconciles within
+the cent tolerance and no count moves. Every other plan with a workbook has the same base plan
+at S2 and S3 by hex. All 23 audit cases reproduce in Calc (`tests/audit_cases.py`).
+
+Not proven: U2 is measured on the request's operands, not on capacity, cash income or
+required spending.
+
+`tests/golden/python_s3/` records the engine after stage S3.
 
 ## VBA port rules
 
@@ -1525,6 +1621,7 @@ Each item is a gap a spike or the review named. None may be assumed closed.
 | Saved-precision rounding in CP2 | Every calculated cell the v1.7 Python engine reads is a 15-digit number (about 25,000 checked). Recomputing facts moves last bits only. The design-time estimate (1,986 of 2,000 market ending balances by at most 3.2e-8 dollars, measured read-only, output not in the repository) is superseded by the measured stages in `tests/golden/precision_moves/MOVES.json`, printed by `python tests/precision_moves.py`: 1,975, 1,374 and 1,891 endings move at S1a, S1b and S1c, the largest by 3.35e-8 dollars. Displayed cents and dollars do flip in the base plans and price paths, each named; no failing trial or outcomes digest moves. | The named rounding in CP2's first pull request, with a test that it is bit-exact with v1.7. The recorded movement when the second pull request removes it. |
 | Policy indexing in VBA | Indexed policy was imported from Python | The port and its parity |
 | Path generation in VBA | The generator and Box-Muller are exact. Return paths were imported. | `Exp` and the construction of return paths from the draws, against Python |
+| Plans at the money-input cap | Admitted at 1e12 by design. On the Example, with one money row at 1e12 at a time, the base plan runs to its end for 32 of 40 money rows; rows 12, 25, 26, 27, 33, 46 and 52 stop with the funding search's error "Funding search did not converge", and row 30 is refused as an input error (printed by `tests/test_risk_input_cap.py`). Of the 32 that run, 13 move the result (rows 31, 32, 34 to 38, 42, 43, 44, 47, 51 and 127), row 49 moves only the audited workings, and 18 leave the run unchanged because the Example does not use them (rows 59, 62, 106 to 115, 118, 119, 120, 122, 123 and 128), so only 13 rows are shown priced at the cap. The same test walks every number of the 32 runs, audited workings included, and finds none that is NaN or infinite. Each stop has one cause, checked by the same test: the released search brackets the draw between 0 and the year's full capacity and halves it at most 49 times, which closes a bracket to its 0.005-dollar test only when it starts below 0.005 x 2^49 (2.815e12 dollars); the stopping years start from 2.913e12 to 3.445e14 dollars. | A bound on grown amounts (K-4 invariant I5), and whether the funding walk (CP2 PR D) converges at the cap |
 | The walk on harder plans | [S8 agreed with enumeration](#harder-plans-spike-s8) on joint filers, order 2, capped conversions, the retry pass, state tax and the Marketplace credit, in Python | The same in VBA. A positive alternative minimum tax on a real scenario. Market years outside the sample. |
 | An answer on a jump cent or an exhaustion point, on a real path | 0 of 26,647 walked years in S8, and none in S6. Only forced tests: 31 and 348. | A walked year that lands there, checked against an independent enumerator |
 | Jump cents on the total draw | Decided by the owner after S8. S8's walk and its enumerator both used cents of the discretionary request. The choice rests on nine synthetic tests: a paying window about 0.004 dollars wide held a cent of the total draw but no discretionary cent, and the walk answered 7 to 19 dollars higher. v1.7.0's certified selection uses cents of the total draw. | A walk and an independent enumerator that both use cents of the total draw, compared on real state and Marketplace quotes |

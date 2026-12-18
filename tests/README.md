@@ -278,6 +278,24 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   the market, as hex, under the recorder rule above (`tests/s2_record.py --write`).
   `tests/test_risk_s2_record.py` requires the `S1c` record with the `S2` movement applied to
   equal it, and holds the engine to it.
+  `S3` is one state form: every state is priced through the state schedules, and the plain
+  state arithmetic lives on only as the test-side oracle `tests/state_plain.py`
+  (`state_plain.undone()` puts it back for the stages before). `tests/test_risk_state_gap.py`
+  holds every priced request of all five populations, at S3 and at S2 (the requests the
+  engine makes with the oracle put back), to U1 (the schedule's tax equals `state_value` by
+  hex) and U2 (`|plain - schedule|` at most 4 units in the last place of the year's largest
+  request operand), and proves nothing under `tools/` imports the oracle or a state law's own
+  pricing function by any name; `python tests/state_gap.py` prints the measure. The `S3`
+  section names every cent and dollar flip, status, first shortfall age, failing trial,
+  outcome digest, moved funding request (with its size) and selection flip (a request that
+  moved by half a cent or more), holds every move before its path's first selection flip to
+  the U3 bound (4 units in the last place of the largest amount to date, times the years since
+  the first move plus one), and refuses a move above it or any move in a plan with no state
+  income tax. `tests/test_risk_state_reconcile_calc.py` (Calc) compares the `annual.reconcile`
+  receipts at S2 and S3 of the audit cases S3 moves.
+  `tests/golden/python_s3/` is the record of the engine after stage `S3`, written under the
+  recorder rule (`tests/s3_record.py --write`); `tests/test_risk_s3_record.py` requires the
+  `S2` record with the `S3` movement applied to equal it, and holds the engine to it.
   Reconcile-to-first-sale (owner ruling of 2026-12-16): the workbook's formulas still tax
   brokerage income on the whole opening value, so `annual.reconcile` proves the engine equals
   the saved rows in every year before the first brokerage sale with a yield, read from the
@@ -297,6 +315,57 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   plan year, so they reconcile no year; their line says that no year was compared, not that the
   reconciliation passed (printed by `test_risk_reconcile_first_sale`). The risk report states
   the same line (`statement` in its reconciliation, printed by `tools/render_risk.mjs`).
+  Money-input cap (owner ruling of 2026-12-16, round 3): the Python engine refuses any money
+  input above 1e12 dollars in size, or not a number, with the status `InputAboveCap`, which
+  names the cell or field, the value and the cap; exactly 1e12 is admitted
+  (`tools/risk_engine/money_cap.py`). Seven sites check it: `read_plan_inputs`, the four scenario
+  readers (before any other check) and the `PlanInputs` and `Scenario` constructors.
+  `tests/test_risk_input_cap.py` classifies every field of both shapes from their annotations
+  (6 money fields of 31, 40 money rows), tests each site, and shows that `run_risk` stops with
+  "Risk analysis stopped. InputAboveCap: ...". The cap adds no record: `test_risk_s2_record`
+  runs every population once, counts the refusals (0 in each of the 23 audit cases, the other
+  29 households, the 3 older plans, the 2,000 endings, the 33 stress codes and the 312 price
+  paths) and holds those runs to the stage `S2` record by hex. The workbook's macro shows the
+  status once K-4 ports the cap.
+  H3-1 (CP2 part 3, tests only; no engine output changes) prepares the direct funding search.
+  `tests/jump_inventory.py` lists, for each of the six state quotes (no tax, California dated
+  or forecast, Kansas, Kansas shared, Oregon, Missouri) and the Marketplace credit, every knot
+  of every jump rule with its owner, whether it sits on a whole cent, whether the value steps
+  there, and the law it comes from. `test_risk_h3_jump_inventory` holds it to the schedules by
+  hex, to the schedule probe both ways (a declared jump is on an inventory knot; no knot is
+  crossed inside a piece) and to the quote at adjacent cents both ways. No recorded year is on
+  the dated California steps, so a widened California dated year (a $600,000 traditional
+  account) crosses all 82 of its dated knots, and a widened Kansas year shows none. The 1,820
+  declared jumps with no step that `test_risk_schedule_probe` prints are the 1,813 that
+  `test_risk_h3_jump_inventory` pins by rule and household (and by a digest of the full list)
+  plus 7 owner-share ends where the return's AGI is within a dollar of zero, each named (1,812
+  and 8 at stage S2: stage S3 moves three Missouri owner-share ends between the two lists). The
+  council design's 1,771 is not reproduced: the probe prints 1,820 both at the stage S2 engine
+  (commit 2d4086fc) and at the merged H2 engine (commit 44f5857d), so the printed figure replaces it.
+  Each stepped end's oracle cutoff fences the cent where the quote jumps; dropping the state
+  cutoffs, flipping an owner or misreading a measure is caught.
+  `tests/reference/legal_requests.py` builds the legal set of the round-3 rulings (the forced
+  distribution at its exact amount, whole dollars of the total draw, both edge cents at each
+  jump, every exhaustion point including each Roth access layer, capacity) from the account
+  facts with its own code, and `is_legal` judges a request from the quote alone. A jump is on a
+  cent only at the double `k / 100` itself, and its pair of edge cents takes the owner on the
+  draw's side (a rule's measure-side owner is turned round where the measure falls as the draw
+  rises).
+  `tests/reference/cent_oracle.py` is the cent search restated for the tests, held equal to the
+  engine's by `test_risk_h3_cent_oracle` with the engine's module out of reach; fed the
+  inventory's jumps it searches whole cents plus the year's exhaustion points (each Roth access
+  layer included) and answers every recorded year without the released grid search. Like the
+  engine's search it pays at a margin of at least 0, while the legal set pays at least -1e-9;
+  the sweeps count and name every margin they price in [-1e-9, 0) (none on the recorded years).
+  With `RISK_ALL_STAGES=1` the test also sweeps every whole dollar and exhaustion point before each
+  answer, and over each pass searched and found unpaid, naming the years it skips as too large.
+  `tests/golden/s3a_moves/MOVES.json` names each recorded year whose request, status or Roth
+  conversion from the engine in this checkout (stage S2 today) differs from the oracle's, at the
+  year's own question, under the recorder rule above (`tests/s3a_record.py --write`;
+  `test_risk_h3_s3a_moves` recomputes it and prints the counts). The council design gave H3-1
+  no record; this one is the forerunner of movement S4a. PR C (stage S3) re-makes it against
+  the S3 engine under the recorder rule, and PR D replaces it with S4a, measured from that
+  re-make.
   Only the v1.7.0 engine may write the v1.7.0 record. The recorder refuses `--write` unless the
   `tools` folder of the checkout is the tree the manifest names, so record in a scratch
   checkout of the manifest's `engine_commit`: `git worktree add --detach <folder> <engine_commit>`,

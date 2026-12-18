@@ -62,6 +62,7 @@ from urllib.parse import quote, unquote
 
 from parity_fields import FACT_FIELDS, FIELDS, RESULT_FIELDS, SHEETS, fields_digest
 from risk_engine import fact_fields
+from risk_engine.money_cap import EXPENSE_TOTAL_CAP, MONEY_CAP
 
 if TYPE_CHECKING:
     from risk_engine.facts import PlanFacts, YearFacts
@@ -877,7 +878,8 @@ CONSTRUCTED = (OTHER_LAW, ABSENT_ROWS, LATE_MARKETPLACE, OWNER_DIES, CONSTANT_PA
                SEPP_AT_60, SEPP_FROM_57, UNPUBLISHED_SINGLE, UNPUBLISHED_JOINT, UNEVEN_MIX)
 # The constant price path's one rate is the entered rate plus this shift.
 CONSTANT_PATH_SHIFT = 0.005
-LARGEST, SMALLEST = 1.7976931348623157e308, 5e-324
+# The smallest double, and the largest amounts the money-input cap admits: one entry, and a year's one-time expenses.
+SMALLEST, LARGEST, LARGEST_EXPENSES = 5e-324, MONEY_CAP, EXPENSE_TOTAL_CAP
 
 
 def changed_plan(inputs: PlanInputs, name: str, values: Mapping[int, CellValue], *, dropped: Sequence[int] = (),
@@ -985,13 +987,15 @@ def constructed_households(found: Mapping[str, PlanInputs]) -> dict[str, PlanInp
       The spouse entered coverage choice 4 (Marketplace, kept from 65).
     - ``CONSTANT_PATH``: the varying path replaced by one rate in every year that is not the
       entered rate (``price_path``).
-    - ``SIGNED_ZERO``: negative zero, the smallest and the largest doubles and amounts near
-      them where a fact passes them on: balances of negative zero (so the opening balances
+    - ``SIGNED_ZERO``: negative zero, the smallest double and the largest amounts the
+      money-input cap admits (``risk_engine.money_cap``: 10^12 dollars an entry, 8 x 10^12 for
+      a year's one-time expenses) where a fact passes them on: balances of negative zero (so the opening balances
       total zero), a first Roth year of -0.5 and -1.5 (``int()`` rounds toward zero), pay,
       deferral and health savings limits of negative zero in working years (so ``max(0, -0.0)``
       and ``min(0, -0.0)`` meet a tie and keep the first argument), working spending and a
-      benefit of 10^300, subnormal income and a dental premium, and one-time expenses of
-      negative zero, 10^300 and the smallest double. The spouse entered coverage choice 2.
+      benefit of 10^12, a loss carried and a dated Medicare income of 10^12 in size, subnormal
+      income and a dental premium, and one-time expenses of negative zero, 8 x 10^12 and the
+      smallest double. The spouse entered coverage choice 2.
     - ``CARE_AND_FIXED``: a couple on the detailed budget with long-term care from 70 for six
       years, part of it a qualified expense (row 124), and a fixed expense of 9,362.46 that
       ends in 2031 after 7 months. Retirement spending (9,000) is below the fixed expense, so
@@ -1026,9 +1030,9 @@ def constructed_households(found: Mapping[str, PlanInputs]) -> dict[str, PlanInp
     built[SIGNED_ZERO] = changed_plan(
         found['or-joint'], SIGNED_ZERO,
         {10: 65, 12: -0.0, 25: -0.0, 26: -0.0, 27: -0.0, 29: -0.5, 30: -0.0, 31: -0.0, 32: -0.0, 33: -0.0,
-         34: -0.0, 35: -0.0, 36: 1e300, 44: 1e300, 46: SMALLEST, 51: SMALLEST, 52: -0.0, 88: 66, 92: -1.5,
+         34: -0.0, 35: -0.0, 36: LARGEST, 44: LARGEST, 46: SMALLEST, 51: SMALLEST, 52: -0.0, 88: 66, 92: -1.5,
          103: 2, 106: -0.0, 112: SMALLEST, 122: -LARGEST, 123: -0.0, 127: LARGEST, 128: -0.0},
-        one_offs={2030: -0.0, 2031: 1e300, 2032: SMALLEST})
+        one_offs={2030: -0.0, 2031: LARGEST_EXPENSES, 2032: SMALLEST})
     built[CARE_AND_FIXED] = changed_plan(
         found['x-ks-joint-survivor-health'], CARE_AND_FIXED,
         {37: 9000, 38: 9362.46, 39: 2031, 40: 7, 58: 70, 59: 43210.99, 60: 6, 124: 0.83})

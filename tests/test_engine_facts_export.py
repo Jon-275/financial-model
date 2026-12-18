@@ -79,7 +79,7 @@ import engine_fields
 import engine_fixture as fixture
 import engine_parity as parity
 import parity_fields
-from risk_engine import fact_fields, facts, plan_inputs
+from risk_engine import fact_fields, facts, money_cap, plan_inputs
 from risk_engine.tax import TaxTables
 from vba_lint import lint_module
 import vba_modules
@@ -708,9 +708,11 @@ class Export(TestCase):
 
         self.assertEqual(where(lambda value: value == 0 and math.copysign(1.0, value) < 0), {fixture.SIGNED_ZERO: 44})
         self.assertEqual(where(lambda value: 0 < abs(value) < sys.float_info.min), {fixture.SIGNED_ZERO: 84})
-        self.assertEqual(where(lambda value: abs(value) >= 1e300), {fixture.SIGNED_ZERO: 142})
+        # The largest amounts the money-input cap admits: 10^12 an entry, 8 x 10^12 for a year's one-time expenses.
+        self.assertEqual(where(lambda value: abs(value) >= fixture.LARGEST), {fixture.SIGNED_ZERO: 142})
         magnitudes = [abs(value) for rows in Fixture.rows.values() for value in rows.values() if value]
-        self.assertEqual((max(magnitudes), min(magnitudes)), (fixture.LARGEST, fixture.SMALLEST))
+        self.assertEqual((fixture.LARGEST_EXPENSES <= max(magnitudes) < 2 * fixture.LARGEST_EXPENSES, min(magnitudes)),
+                         (True, fixture.SMALLEST))
         # Every value of each code table a fact holds, and every entered coverage choice for each person.
         codes = {field: {value for rows in Fixture.rows.values() for key, value in rows.items()
                          if parity_fields.FACT_FIELDS[key[3] - 1] == field}
@@ -723,25 +725,30 @@ class Export(TestCase):
     def test_no_fact_of_the_extreme_household_can_overflow(self) -> None:
         """Excel's VBA stops with error 6 where a Double overflows; Python and LibreOffice give infinity.
 
-        So no computation the fixture's extreme values reach may overflow. They reach these, and
-        each is bounded here from the facts themselves:
+        So no computation the fixture's extreme values reach may overflow. The money-input cap
+        (``risk_engine.money_cap``) bounds them: an entry is at most 10^12 dollars in size and a
+        year's one-time expenses 8 x 10^12, and a plan above either is refused before any fact is
+        built. The extreme household holds exactly those bounds, and each is bounded here from
+        the facts themselves:
 
-        - the largest double (Inputs row 127) and its negative (row 122) are copied into the
-          opening facts with no arithmetic: the values hold their bits;
-        - 10^300 (working spending, row 36; the benefit, row 44; the one-time expense of 2031) is
-          multiplied by one index, a share of at least one half divides nothing, and at most one
-          amount of that size enters a sum: core spending, flexible spending, Social Security,
-          cash income and the one-time expense. The largest index is below 2, so each stays
-          below 10^301, far from 1.8 x 10^308;
+        - the cap (Inputs row 127) and its negative (row 122) are copied into the opening facts
+          with no arithmetic: the values hold their bits;
+        - the cap (working spending, row 36; the benefit, row 44) and the expense bound (the
+          one-time expense of 2031) are multiplied by one index, a share of at least one half
+          divides nothing, and at most one amount of that size enters a sum. The largest index
+          is below 2, so every fact stays below 10^14, far from 1.8 x 10^308;
         - the smallest double (rows 46, 51, 112; the one-time expense of 2032) and negative zero
           only become smaller: an underflow is not an error in VBA.
         """
         rows = Fixture.rows[fixture.SIGNED_ZERO]
-        entered = Fixture.households[fixture.SIGNED_ZERO].values
+        inputs = Fixture.households[fixture.SIGNED_ZERO]
+        entered = inputs.values
+        self.assertEqual((fixture.LARGEST, fixture.LARGEST_EXPENSES), (money_cap.MONEY_CAP, money_cap.EXPENSE_TOTAL_CAP))
+        self.assertEqual((fixture.LARGEST, fixture.LARGEST_EXPENSES), (1e12, 8e12))
         self.assertTrue(all(math.isfinite(value) for name in Fixture.rows for value in Fixture.rows[name].values()))
         large: dict[str, float] = {}
         for key, value in rows.items():
-            if abs(value) >= 1e299:
+            if abs(value) >= fixture.LARGEST:
                 field = parity_fields.FACT_FIELDS[key[3] - 1]
                 large[field] = max(large.get(field, 0.0), abs(value))
         copied = {'Opening!federal_loss': 127, 'Opening!irmaa_lookback_prior_year': 122}
@@ -752,14 +759,20 @@ class Export(TestCase):
             self.assertEqual({fixture.bits(value) for key, value in rows.items() if key[3] == place},
                              {fixture.bits(float(entered[row]))})
         self.assertEqual(sorted(abs(entered[row]) for row in (122, 127)), [fixture.LARGEST] * 2)
-        self.assertLess(max(value for field, value in large.items() if field not in copied), 1e301)
+        self.assertLess(max(large.values()), 1e14)
         cpi = parity_fields.FACT_FIELDS.index('Year!cpi') + 1
         self.assertLess(max(value for key, value in rows.items() if key[3] == cpi), 2)
         self.assertGreaterEqual(entered[56], 0.5)
-        self.assertEqual({row: entered[row] for row in (36, 44)}, {36: 1e300, 44: 1e300})
+        self.assertEqual({row: entered[row] for row in (36, 44)}, {36: fixture.LARGEST, 44: fixture.LARGEST})
+        self.assertEqual(inputs.one_offs[2031], fixture.LARGEST_EXPENSES)
+        # One dollar more in any of them, and the plan is refused before a fact is built.
+        for change in ({'values': {**entered, 36: fixture.LARGEST + 1}},
+                       {'one_offs': {**inputs.one_offs, 2031: fixture.LARGEST_EXPENSES + 1}}):
+            with self.assertRaisesRegex(money_cap.InputAboveCap, 'InputAboveCap'):
+                replace(inputs, **change)
         others = [abs(value) for name, held in Fixture.rows.items() if name != fixture.SIGNED_ZERO
                   for value in held.values()]
-        self.assertLess(max(others), 1e15)
+        self.assertLess(max(others), fixture.LARGEST)
 
     def test_the_lines_and_branches_the_fixture_does_not_run_are_named(self) -> None:
         tracer = Fixture.tracer
@@ -767,7 +780,7 @@ class Export(TestCase):
         missed = tracer.missed()
         self.assertEqual(missed, sorted((file, line) for lines in NOT_RUN.values() for file, line in lines))
         ran = {file: total[file] - sum(1 for one, _ in missed if one == file) for file in total}
-        self.assertEqual((dict(total), ran), ({'facts.py': 301, 'plan_inputs.py': 137}, {'facts.py': 297, 'plan_inputs.py': 119}))
+        self.assertEqual((dict(total), ran), ({'facts.py': 301, 'plan_inputs.py': 139}, {'facts.py': 297, 'plan_inputs.py': 121}))
         arms = tracer.arms()
         not_taken = tracer.missed_arms()
         self.assertEqual(not_taken, sorted(arm for arms_of in NOT_TAKEN.values() for arm in arms_of))
@@ -790,19 +803,19 @@ NOT_RUN: dict[str, tuple[tuple[str, int], ...]] = {
     'no older plan has either': (('facts.py', 177), ('facts.py', 180)),
     'saved_rows, the v1.7.0 saved-cell view, is no fact and the fixture never calls it': (
         ('facts.py', 518), ('facts.py', 519)),
-    'the reader refuses an override on a sheet the workbook does not have': (('plan_inputs.py', 120),),
-    'the reader refuses a dated Medicare return that is not valid': (('plan_inputs.py', 142), ('plan_inputs.py', 143)),
-    'the reader refuses a workbook without the opening year and the dated returns': (('plan_inputs.py', 160),),
-    'a last age before the retirement age: every fixture retires before its last age': (('plan_inputs.py', 167),),
-    'the reader refuses a blank scenario name': (('plan_inputs.py', 181),),
+    'the reader refuses an override on a sheet the workbook does not have': (('plan_inputs.py', 125),),
+    'the reader refuses a dated Medicare return that is not valid': (('plan_inputs.py', 147), ('plan_inputs.py', 148)),
+    'the reader refuses a workbook without the opening year and the dated returns': (('plan_inputs.py', 165),),
+    'a last age before the retirement age: every fixture retires before its last age': (('plan_inputs.py', 172),),
+    'the reader refuses a blank scenario name': (('plan_inputs.py', 186),),
     'an unused blank entry reads as zero: no recorded scenario leaves an entry blank': (
-        ('plan_inputs.py', 183), ('plan_inputs.py', 185)),
-    'the reader refuses a survivor spending share outside zero to one': (('plan_inputs.py', 190),),
-    'the reader refuses a fee or a healthcare inflation rate out of range': (('plan_inputs.py', 198),),
+        ('plan_inputs.py', 188), ('plan_inputs.py', 190)),
+    'the reader refuses a survivor spending share outside zero to one': (('plan_inputs.py', 195),),
+    'the reader refuses a fee or a healthcare inflation rate out of range': (('plan_inputs.py', 203),),
     'the reader refuses a workbook of another layout': (
-        ('plan_inputs.py', 241), ('plan_inputs.py', 248), ('plan_inputs.py', 251), ('plan_inputs.py', 255)),
+        ('plan_inputs.py', 246), ('plan_inputs.py', 255), ('plan_inputs.py', 258), ('plan_inputs.py', 262)),
     'the reader turns a failed read into one refusal': (
-        ('plan_inputs.py', 287), ('plan_inputs.py', 288), ('plan_inputs.py', 289), ('plan_inputs.py', 290)),
+        ('plan_inputs.py', 294), ('plan_inputs.py', 295), ('plan_inputs.py', 296), ('plan_inputs.py', 297)),
 }
 # The branch arms no household runs, by rule: (file, line, arms not run). A rule of facts.py
 # names a condition a VBA port must still get right without a fixture year to show it.
@@ -813,16 +826,16 @@ NOT_TAKEN: dict[str, tuple[tuple[str, int, int], ...]] = {
     'facts: no end_age override; no empty price path, which only a plan with no years would have (the reader '
     'refuses one); every plan year has a step of 1 or more, so step > 0 never fails': (
         ('facts.py', 340, 1), ('facts.py', 357, 1), ('facts.py', 566, 1)),
-    'plan_inputs: an override read through the cell lookup': (('plan_inputs.py', 102, 1),),
+    'plan_inputs: an override read through the cell lookup': (('plan_inputs.py', 107, 1),),
     'plan_inputs: a refusal of a sheet, a dated return, a workbook layout, a share or a rate, or a failed read': (
-        ('plan_inputs.py', 119, 1), ('plan_inputs.py', 141, 1), ('plan_inputs.py', 142, 2), ('plan_inputs.py', 159, 3),
-        ('plan_inputs.py', 166, 1), ('plan_inputs.py', 180, 2), ('plan_inputs.py', 189, 2), ('plan_inputs.py', 197, 3),
-        ('plan_inputs.py', 240, 2), ('plan_inputs.py', 242, 2), ('plan_inputs.py', 247, 1), ('plan_inputs.py', 250, 1),
-        ('plan_inputs.py', 253, 2), ('plan_inputs.py', 254, 2), ('plan_inputs.py', 287, 2), ('plan_inputs.py', 289, 2)),
+        ('plan_inputs.py', 124, 1), ('plan_inputs.py', 146, 1), ('plan_inputs.py', 147, 2), ('plan_inputs.py', 164, 3),
+        ('plan_inputs.py', 171, 1), ('plan_inputs.py', 185, 2), ('plan_inputs.py', 194, 2), ('plan_inputs.py', 202, 3),
+        ('plan_inputs.py', 245, 2), ('plan_inputs.py', 247, 2), ('plan_inputs.py', 254, 1), ('plan_inputs.py', 257, 1),
+        ('plan_inputs.py', 260, 2), ('plan_inputs.py', 261, 2), ('plan_inputs.py', 294, 2), ('plan_inputs.py', 296, 2)),
     'plan_inputs: a blank entry, a last age at the opening age, a survivor share entered as text or blank': (
-        ('plan_inputs.py', 165, 1), ('plan_inputs.py', 182, 9), ('plan_inputs.py', 183, 2), ('plan_inputs.py', 188, 2)),
+        ('plan_inputs.py', 170, 1), ('plan_inputs.py', 187, 9), ('plan_inputs.py', 188, 2), ('plan_inputs.py', 193, 2)),
     'plan_inputs: a tax table without the direct Roth contribution table, read from a workbook': (
-        ('plan_inputs.py', 209, 1),),
+        ('plan_inputs.py', 214, 1),),
 }
 
 
