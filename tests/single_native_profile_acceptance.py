@@ -144,7 +144,7 @@ def compare_trial(path: Path, profile: str, trial: int) -> None:
         with funding_s3.undone():
             expected = run_plan()
         shown = run_plan()
-        differing, values, walk_years, walk_largest = walk_moves([year.audit for year in shown.years],
+        walk_differing, walk_values, walk_years, walk_largest = walk_moves([year.audit for year in shown.years],
                                                                  [year.audit for year in expected.years])
         sold = [{column: scope['Projection'][f'{column}{row}'].value or 0 for column in ('V', 'AC', 'AF')}
                 for row in range(6, 6 + len(expected.years))]
@@ -187,7 +187,7 @@ def compare_trial(path: Path, profile: str, trial: int) -> None:
         print(f'PASS {path.stem}: {count} annual values in {prefix} years, {cuts} years with cuts, {reserves} with a '
               f'reserve; {later} values in {len(expected.years) - prefix} years from the first brokerage sale with a '
               f'yield are known H2 differences ({h2_differing} differ by more than a cent); held to the engine under '
-              f'cent requests; whole-dollar requests move {differing} of {values} values by more than a cent in '
+              f'cent requests; whole-dollar requests move {walk_differing} of {walk_values} values by more than a cent in '
               f'{walk_years} years (largest {walk_largest:.2f}).', flush=True)
 
 

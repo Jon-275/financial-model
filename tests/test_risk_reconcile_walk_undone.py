@@ -792,6 +792,12 @@ class HolderCensusTests(TestCase):
             text = (ROOT / name).read_text()
             self.assertIn('funding_s3.undone()', text, name)
             self.assertTrue('walk_moves(' in text or 'walked' in text, name)
+        # The conversion check prices its year inside ``h2_undone.undone``; taking the solver by module attribute
+        # lets that stage engine's cent search reach it. Imported by name it ran the walk on the rule before H2 and
+        # stopped at a missed knot (seen in Calc: texas_annual_preview_acceptance and florida_policy_parity).
+        conversions = (ROOT / 'tests' / 'florida_policy_parity.py').read_text()
+        self.assertIn('funding_rules.solve_funding(', conversions)
+        self.assertNotRegex(conversions, r'from risk_engine\.funding import [^\n]*\bsolve_funding\b')
         counts = Counter(kind for kinds in HOLDERS.values() for kind in kinds)
         waiting = sorted(name for name, kinds in HOLDERS.items() if WAITS in kinds)
         REPORT.append(f'holder census: {len(HOLDERS)} files outside the unit tests run audited rows or call a holder: '
