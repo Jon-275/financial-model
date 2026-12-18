@@ -1,0 +1,1 @@
+A new test-side measurement, `tests/excel_digits.py`, fixes 136,001 fictional test doubles in eight classes and scores, bit for bit, which of them a spreadsheet host keeps in its cells, its saved text and its reopened file, counting every moved value, every cent flip and every dollar flip. It is tested on a stand-in host. No workbook figure changes.
