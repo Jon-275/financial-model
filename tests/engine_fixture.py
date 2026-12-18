@@ -32,7 +32,9 @@ The facts fixture (mode ``facts``) is one folder a household under the fixture f
                           inflation rate and path 1 the rates in ``Samples``; the year is the
                           calendar year, or 0 for a value of the whole plan.
 
-``households.txt`` lists the folders in order and ``manifest.txt`` holds the counts.
+``households.txt`` lists the folders in order and ``manifest.txt`` holds the counts. The
+folder ``refusals`` holds the inputs both engines must refuse (``export_refusals``): the
+input files, ``cases.txt`` and the answer Python gives for each case, ``expected.txt``.
 Invariants of the facts fixture (each has a test in ``tests/test_engine_facts_export.py``):
 
 5. The blocks give the same ``PlanInputs`` back, and the facts computed from the reloaded
@@ -49,9 +51,10 @@ Invariants of the facts fixture (each has a test in ``tests/test_engine_facts_ex
 from __future__ import annotations
 
 import math
+import re
 import struct
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
@@ -59,6 +62,7 @@ from urllib.parse import quote, unquote
 
 from parity_fields import FACT_FIELDS, FIELDS, RESULT_FIELDS, SHEETS, fields_digest
 from risk_engine import fact_fields
+from risk_engine.money_cap import EXPENSE_TOTAL_CAP, MONEY_CAP
 
 if TYPE_CHECKING:
     from risk_engine.facts import PlanFacts, YearFacts
@@ -792,10 +796,12 @@ def export_facts(out: Path, households: Mapping[str, PlanInputs]) -> Manifest:
     """Write the facts fixture of every household and its manifest; return the manifest.
 
     The manifest counts the households, plan years, input cells, fact values, policy values
-    and all expected values. ``households.txt`` lists the household folders in order.
+    and all expected values. ``households.txt`` lists the household folders in order. When
+    the set holds ``REFUSAL_HOUSEHOLD`` the refusal cases are written from it and counted
+    (``export_refusals``); otherwise the count is zero and the host runs none.
     """
     out = fixture_folder(out)
-    totals = {'households': 0, 'years': 0, 'cells': 0, 'fact_values': 0, 'policy_values': 0, 'values': 0}
+    totals = {'households': 0, 'years': 0, 'cells': 0, 'fact_values': 0, 'policy_values': 0, 'values': 0, 'refusals': 0}
     for name, inputs in households.items():
         if not name.isascii() or not name.replace('-', '').isalnum():
             raise ValueError(f'A household folder is named with ASCII letters, digits and hyphens, not {name!r}.')
@@ -803,6 +809,8 @@ def export_facts(out: Path, households: Mapping[str, PlanInputs]) -> Manifest:
             totals[key] += count
         totals['households'] += 1
     (out / 'households.txt').write_text(''.join(f'{name}\n' for name in households), encoding='ascii')
+    if REFUSAL_HOUSEHOLD in households:
+        totals['refusals'] = export_refusals(out / REFUSALS, households[REFUSAL_HOUSEHOLD])
     manifest = Manifest('facts', fields_digest(FACT_FIELDS), totals)
     write_manifest(out, manifest)
     return manifest
@@ -814,10 +822,16 @@ def load_household(folder: Path, *, identity: bool = True) -> tuple[PlanInputs, 
 
 
 OTHER_LAW = 'constructed-other-rules'
+# The Medicare surcharge literals times this are not exact in binary, so (C + D) * 12 and
+# C * 12 + D * 12 differ for three of the five tiers above zero: the grouping shows.
+SURCHARGE_FACTOR = 1.2
+# One bracket rate set equal to the rate below it: its rate step is a zero, whose sign shows
+# whether the step is ``rate - prior`` or ``-(prior - rate)``.
+OTHER_LAW_TIE = ('B10', 'B9')
 # Law literals the constructed household changes, by rule: (rows, columns, factor).
 OTHER_LAW_RULES: tuple[tuple[tuple[int, ...], str, float], ...] = (
     ((*range(6, 13), *range(17, 20), *range(30, 39), *range(144, 151), *range(154, 157), *range(160, 169)), 'B', 0.75),
-    (tuple(range(89, 95)), 'CD', 1.25),
+    (tuple(range(89, 95)), 'CD', SURCHARGE_FACTOR),
     ((50, 52, 53, 74, 82, 83, 84, 137, 138, 190), 'B', 0.5),
     (tuple(range(221, 227)), 'ABCD', 1.5),
 )
@@ -829,20 +843,22 @@ def other_law(inputs: PlanInputs) -> PlanInputs:
 
     Every recorded household uses the release's one tax table, so the computed law cells
     and the literal federal rates would be the same number in every fixture. Here the
-    bracket rates are three quarters, the Medicare surcharges five quarters, ten federal
-    rates and the loss limit a half, and the premium contribution bands one and a half
-    times the release's; the direct Roth contribution table is absent, so the year's
-    phase-out is ``None``. Each factor is exact in binary. The numbers are fictional law.
+    bracket rates are three quarters, ten federal rates and the loss limit a half, and the
+    premium contribution bands one and a half times the release's; the direct Roth
+    contribution table is absent, so the year's phase-out is ``None``. Those factors are
+    exact in binary. The Medicare surcharges are ``SURCHARGE_FACTOR`` times the release's,
+    which is not: the annual surcharge then depends on how ``(C + D) * 12`` is grouped. One
+    joint bracket rate equals the rate below it (``OTHER_LAW_TIE``), so one rate step is
+    zero. The numbers are fictional law.
 
     Every recorded household also has the convention that pay grows at the entered rate
     alone. Here pay also follows prices (``real_wage_growth``), as in the oldest layouts.
     """
-    from dataclasses import replace
-
     law = {place: value for place, value in inputs.law.items() if place not in OTHER_LAW_REMOVED}
     for rows, columns, factor in OTHER_LAW_RULES:
         for place in (f'{column}{row}' for row in rows for column in columns):
             law[place] = _double(law[place], f'Tax_Tables!{place}') * factor
+    law[OTHER_LAW_TIE[0]] = law[OTHER_LAW_TIE[1]]
     conventions = replace(inputs.conventions, real_wage_growth=True)
     return replace(inputs, law=MappingProxyType(law), conventions=conventions, digest=OTHER_LAW)
 
@@ -853,22 +869,99 @@ OWNER_DIES = 'constructed-owner-dies'
 CONSTANT_PATH = 'constructed-constant-path'
 SIGNED_ZERO = 'constructed-signed-zero'
 CARE_AND_FIXED = 'constructed-care-and-fixed'
-CONSTRUCTED = (OTHER_LAW, ABSENT_ROWS, LATE_MARKETPLACE, OWNER_DIES, CONSTANT_PATH, SIGNED_ZERO, CARE_AND_FIXED)
+SEPP_AT_60 = 'constructed-sepp-at-60'
+SEPP_FROM_57 = 'constructed-sepp-from-57'
+UNPUBLISHED_SINGLE = 'constructed-unpublished-single'
+UNPUBLISHED_JOINT = 'constructed-unpublished-joint'
+UNEVEN_MIX = 'constructed-uneven-mix'
+CONSTRUCTED = (OTHER_LAW, ABSENT_ROWS, LATE_MARKETPLACE, OWNER_DIES, CONSTANT_PATH, SIGNED_ZERO, CARE_AND_FIXED,
+               SEPP_AT_60, SEPP_FROM_57, UNPUBLISHED_SINGLE, UNPUBLISHED_JOINT, UNEVEN_MIX)
 # The constant price path's one rate is the entered rate plus this shift.
 CONSTANT_PATH_SHIFT = 0.005
-LARGEST, SMALLEST = 1.7976931348623157e308, 5e-324
+# The smallest double, and the largest amounts the money-input cap admits: one entry, and a year's one-time expenses.
+SMALLEST, LARGEST, LARGEST_EXPENSES = 5e-324, MONEY_CAP, EXPENSE_TOTAL_CAP
 
 
 def changed_plan(inputs: PlanInputs, name: str, values: Mapping[int, CellValue], *, dropped: Sequence[int] = (),
                  law: Mapping[str, CellValue] | None = None,
                  one_offs: Mapping[int, float] | None = None) -> PlanInputs:
     """A constructed plan: the given inputs with some ``Inputs`` rows changed or dropped, named by its digest."""
-    from dataclasses import replace
-
     held = {row: value for row, value in inputs.values.items() if row not in dropped}
     return replace(inputs, values=MappingProxyType({**held, **values}), digest=name,
                    law=inputs.law if law is None else MappingProxyType({**inputs.law, **law}),
                    one_offs=inputs.one_offs if one_offs is None else MappingProxyType(dict(one_offs)))
+
+
+def sum_product(weights: Sequence[float], amounts: Sequence[float], *, reverse: bool = False) -> float:
+    """The products added from zero in sheet order, as ``facts._sum_product`` adds them, or from the last asset."""
+    pairs = list(zip(weights, amounts, strict=True))
+    total = 0.0
+    for weight, amount in (reversed(pairs) if reverse else pairs):
+        total += weight * amount
+    return total
+
+
+def mix_sums(inputs: PlanInputs, *, reverse: bool = False) -> list[float]:
+    """The twelve facts a plan's asset mix gives, each phase in turn: four account returns, then two yields.
+
+    They are computed as ``facts.input_rows`` computes them, with every sum of products added
+    in sheet order, or from the last asset when ``reverse`` is set.
+    """
+    mix = inputs.allocation
+    fee = _double(inputs.values.get(131, 0), 'Inputs row 131')
+    found: list[float] = []
+    for weights in (mix.working, mix.retirement):
+        found += [(1 + sum_product(account, mix.means, reverse=reverse)) * (1 - fee) - 1 for account in weights]
+        found += [sum_product(weights[0], amounts, reverse=reverse)
+                  for amounts in (mix.qualified_yields, mix.ordinary_yields)]
+    return found
+
+
+def uneven_mix(inputs: PlanInputs) -> PlanInputs:
+    """The plan with an asset mix every fact of which depends on the order its products are added in.
+
+    A sum of five products rounds after each addition, so for most mixes the sum from the
+    first asset and the sum from the last differ in the last place. That difference often
+    disappears again in an account return, ``(1 + sum) * (1 - fee) - 1``. This search takes
+    whole-percent mixes in a fixed order (the first four assets from 10% to 39% each, the
+    last at least 5%) and keeps the first eight that fit: for a brokerage account, a mix
+    whose return and both yields differ in reverse order; for another account, a mix whose
+    return differs. The means and yields are the plan's own. A plan with no such mixes is
+    refused, so the property cannot leave the fixture unnoticed.
+    """
+    from itertools import product
+
+    mix = inputs.allocation
+    fee = _double(inputs.values.get(131, 0), 'Inputs row 131')
+    if len(mix.asset_names) != 5:
+        raise ValueError('The uneven mix is searched over five assets.')
+
+    def differs(weights: Sequence[float], amounts: Sequence[float], *, as_return: bool) -> bool:
+        """True when the fact from this sum of products changes with the order of the sum."""
+        forward, backward = sum_product(weights, amounts), sum_product(weights, amounts, reverse=True)
+        if as_return:
+            return (1 + forward) * (1 - fee) - 1 != (1 + backward) * (1 - fee) - 1
+        return forward != backward
+
+    brokerage: list[tuple[float, ...]] = []
+    others: list[tuple[float, ...]] = []
+    for first in product(range(10, 40), repeat=4):
+        last = 100 - sum(first)
+        if last < 5:
+            continue
+        weights = tuple(part / 100 for part in (*first, last))
+        if not differs(weights, mix.means, as_return=True):
+            continue
+        if differs(weights, mix.qualified_yields, as_return=False) and differs(weights, mix.ordinary_yields,
+                                                                              as_return=False):
+            if len(brokerage) < 2:
+                brokerage.append(weights)
+        elif len(others) < 6:
+            others.append(weights)
+        if len(brokerage) == 2 and len(others) == 6:
+            allocation = replace(mix, working=(brokerage[0], *others[:3]), retirement=(brokerage[1], *others[3:]))
+            return replace(inputs, allocation=allocation, digest=UNEVEN_MIX)
+    raise ValueError('No whole-percent mix of this plan rounds differently in reverse order.')
 
 
 def constructed_households(found: Mapping[str, PlanInputs]) -> dict[str, PlanInputs]:
@@ -894,13 +987,15 @@ def constructed_households(found: Mapping[str, PlanInputs]) -> dict[str, PlanInp
       The spouse entered coverage choice 4 (Marketplace, kept from 65).
     - ``CONSTANT_PATH``: the varying path replaced by one rate in every year that is not the
       entered rate (``price_path``).
-    - ``SIGNED_ZERO``: negative zero, the smallest and the largest doubles and amounts near
-      them where a fact passes them on: balances of negative zero (so the opening balances
+    - ``SIGNED_ZERO``: negative zero, the smallest double and the largest amounts the
+      money-input cap admits (``risk_engine.money_cap``: 10^12 dollars an entry, 8 x 10^12 for
+      a year's one-time expenses) where a fact passes them on: balances of negative zero (so the opening balances
       total zero), a first Roth year of -0.5 and -1.5 (``int()`` rounds toward zero), pay,
       deferral and health savings limits of negative zero in working years (so ``max(0, -0.0)``
       and ``min(0, -0.0)`` meet a tie and keep the first argument), working spending and a
-      benefit of 10^300, subnormal income and a dental premium, and one-time expenses of
-      negative zero, 10^300 and the smallest double. The spouse entered coverage choice 2.
+      benefit of 10^12, a loss carried and a dated Medicare income of 10^12 in size, subnormal
+      income and a dental premium, and one-time expenses of negative zero, 8 x 10^12 and the
+      smallest double. The spouse entered coverage choice 2.
     - ``CARE_AND_FIXED``: a couple on the detailed budget with long-term care from 70 for six
       years, part of it a qualified expense (row 124), and a fixed expense of 9,362.46 that
       ends in 2031 after 7 months. Retirement spending (9,000) is below the fixed expense, so
@@ -908,6 +1003,17 @@ def constructed_households(found: Mapping[str, PlanInputs]) -> dict[str, PlanInp
       the last place above ``9362.46 * (7 / 12)``: both groupings ``facts.py`` writes show in
       the facts. No recorded household has care on the detailed budget, and only one ends a
       fixed expense inside its plan.
+
+    - ``SEPP_AT_60`` and ``SEPP_FROM_57``: the Example plan with early withdrawals (row 68).
+      In the first the owner retires at exactly 60, the age the early-withdrawal test compares
+      with, so no year has the window. In the second the owner retires at 57, so the window
+      runs for five years, to 62, past the age of 60 the other bound of the test names.
+    - ``UNPUBLISHED_SINGLE`` and ``UNPUBLISHED_JOINT``: a single and a joint plan with the
+      switch ``Tax_Tables!B219`` at 0, so every federal amount is indexed from the table's
+      older rows and columns, by the tax index alone. Every other household has it at 1.
+    - ``UNEVEN_MIX``: the Example plan with eight asset mixes chosen so that every account
+      return and brokerage yield depends on the order its products are added in
+      (``uneven_mix``).
 
     With these the entered coverage choices 0 to 4 each appear for the primary and the spouse.
     """
@@ -924,12 +1030,17 @@ def constructed_households(found: Mapping[str, PlanInputs]) -> dict[str, PlanInp
     built[SIGNED_ZERO] = changed_plan(
         found['or-joint'], SIGNED_ZERO,
         {10: 65, 12: -0.0, 25: -0.0, 26: -0.0, 27: -0.0, 29: -0.5, 30: -0.0, 31: -0.0, 32: -0.0, 33: -0.0,
-         34: -0.0, 35: -0.0, 36: 1e300, 44: 1e300, 46: SMALLEST, 51: SMALLEST, 52: -0.0, 88: 66, 92: -1.5,
+         34: -0.0, 35: -0.0, 36: LARGEST, 44: LARGEST, 46: SMALLEST, 51: SMALLEST, 52: -0.0, 88: 66, 92: -1.5,
          103: 2, 106: -0.0, 112: SMALLEST, 122: -LARGEST, 123: -0.0, 127: LARGEST, 128: -0.0},
-        one_offs={2030: -0.0, 2031: 1e300, 2032: SMALLEST})
+        one_offs={2030: -0.0, 2031: LARGEST_EXPENSES, 2032: SMALLEST})
     built[CARE_AND_FIXED] = changed_plan(
         found['x-ks-joint-survivor-health'], CARE_AND_FIXED,
         {37: 9000, 38: 9362.46, 39: 2031, 40: 7, 58: 70, 59: 43210.99, 60: 6, 124: 0.83})
+    built[SEPP_AT_60] = changed_plan(found['texas-example'], SEPP_AT_60, {68: 1})
+    built[SEPP_FROM_57] = changed_plan(found['texas-example'], SEPP_FROM_57, {10: 57, 68: 1})
+    built[UNPUBLISHED_SINGLE] = changed_plan(found['texas-example'], UNPUBLISHED_SINGLE, {}, law={'B219': 0})
+    built[UNPUBLISHED_JOINT] = changed_plan(found['tx-joint'], UNPUBLISHED_JOINT, {}, law={'B219': 0})
+    built[UNEVEN_MIX] = uneven_mix(found['texas-example'])
     return built
 
 
@@ -969,3 +1080,181 @@ def fixture_households() -> dict[str, PlanInputs]:
         found[name] = scenario_inputs(saved_ledger.scenario(baseline.read(name, older.GOLDEN)))
     built = constructed_households(found)
     return {**found, **{name: built[name] for name in CONSTRUCTED}}
+
+
+# --- The refusals: inputs both engines must refuse with one reason, written beside the households. ---
+
+REFUSALS = 'refusals'
+# The household the refusal cases change: a couple on the detailed budget with Marketplace years before Medicare.
+REFUSAL_HOUSEHOLD = 'x-mo-joint-o2-conv-aca'
+# The number the VBA engine raises for every refusal (ENGINE_ERROR of EngineTypes); a test holds the two equal.
+ENGINE_ERROR = 20810
+PLAN_BLOCK, SAMPLES_BLOCK = 1, 8     # the places of the two blocks a case may change, in load order
+# The reasons the two engines word differently: Python names the row or cell; the VBA kernel may turn no
+# number into text (port rule 16), so it has one reason for any row and one for any law cell.
+WORDED_DIFFERENTLY: tuple[tuple[str, str], ...] = (
+    (r'Inputs row \d+ needs a number\.', 'An Inputs row that must be a number is not one.'),
+    (r'Tax_Tables![A-H]\d+ needs a number\.', 'A law cell that must be a number is not one.'),
+)
+
+
+@dataclass(frozen=True)
+class RefusalCase:
+    """One input the facts must refuse, or must accept: a file of blocks, and one number put into it.
+
+    ``file`` names the blocks to load. ``block`` is 0 for no change, or the place of the
+    block (``PLAN_BLOCK`` or ``SAMPLES_BLOCK``) whose row ``row`` gets ``value``; row 0 is
+    the block's last row. ``samples`` says which path the facts are built on. The number
+    reaches the VBA engine as the top 32 bits of the double, so its low 32 bits must be zero;
+    infinity and NaN, which the exact transport does not carry, travel that way too.
+    """
+
+    label: str
+    samples: bool
+    file: str = 'inputs.txt'
+    block: int = 0
+    row: int = 0
+    value: float = 0.0
+
+    def line(self) -> str:
+        """The case as the VBA harness reads it: ``label file samples block row top-bits``."""
+        raw = bits(self.value)
+        if raw & 0xFFFFFFFF or ' ' in self.label or not self.label.isascii():
+            raise ValueError(f'{self.label}: a label without spaces and a number whose low 32 bits are zero.')
+        top = raw >> 32
+        return f'{self.label} {self.file} {int(self.samples)} {self.block} {self.row} {top - (1 << 32) if top >> 31 else top}'
+
+
+def _on(block: int, row: int, cases: Iterable[tuple[str, float]], *, samples: bool) -> tuple[RefusalCase, ...]:
+    """Cases that put one number each into one cell of the household's own blocks."""
+    return tuple(RefusalCase(label, samples, 'inputs.txt', block, row, value) for label, value in cases)
+
+
+REFUSAL_CASES: tuple[RefusalCase, ...] = (
+    # The last rate of the Samples path.
+    *_on(SAMPLES_BLOCK, 0, (('rate-plus-infinity', math.inf), ('rate-minus-infinity', -math.inf),
+                            ('rate-nan', math.nan), ('rate-minus-100-percent', -1.0), ('rate-zero', 0.0)), samples=True),
+    # The entered rate (Inputs row 14), on the Samples path and on its own.
+    *_on(PLAN_BLOCK, 14, (('entered-rate-minus-100-percent-on-samples', -1.0), ('entered-rate-minus-200-percent-on-samples', -2.0),
+                          ('entered-rate-plus-infinity-on-samples', math.inf), ('entered-rate-nan-on-samples', math.nan),
+                          ('entered-rate-zero-on-samples', 0.0)), samples=True),
+    *_on(PLAN_BLOCK, 14, (('entered-rate-minus-100-percent', -1.0), ('entered-rate-minus-infinity', -math.inf)),
+         samples=False),
+    # The primary's entered coverage choice (row 102).
+    *_on(PLAN_BLOCK, 102, (('choice-minus-1', -1.0), ('choice-2.5', 2.5), ('choice-5', 5.0), ('choice-2', 2.0)),
+         samples=False),
+    # The account owner (row 97).
+    *_on(PLAN_BLOCK, 97, (('owner-0', 0.0), ('owner-minus-1', -1.0), ('owner-3', 3.0), ('owner-1.5', 1.5),
+                          ('owner-nan', math.nan), ('owner-2', 2.0)), samples=False),
+    # The opening year (row 130): a price index compounded a negative number of times.
+    *_on(PLAN_BLOCK, 130, (('opening-year-2025', 2025.0), ('opening-year-2026', 2026.0)), samples=False),
+    # Files the exporter changes: the Samples block one rate short or long, and a cell that holds no number.
+    RefusalCase('samples-one-short', True, 'short.txt'),
+    RefusalCase('samples-one-long', True, 'long.txt'),
+    RefusalCase('blank-inputs-row', False, 'blank_row.txt'),
+    RefusalCase('text-in-inputs-row', False, 'text_row.txt'),
+    RefusalCase('blank-law-cell', False, 'blank_law.txt'),
+)
+BLANK_ROW, TEXT_ROW, BLANK_LAW = 44, 53, (6, 'B')
+REFUSAL_INPUT_FILES = ('inputs.txt', 'short.txt', 'long.txt', 'blank_row.txt', 'text_row.txt', 'blank_law.txt')
+# The files of the refusals folder that decide what is compared. The host's answers (actual.txt) are not among them.
+REFUSAL_FILES = (*REFUSAL_INPUT_FILES, 'cases.txt', 'python.txt', 'expected.txt')
+
+
+def refusal_files(blocks: Mapping[str, Block]) -> dict[str, dict[str, Block]]:
+    """The input files of the refusal cases, by name: the household's blocks and five changed copies."""
+    def changed(name: str, rows: Block) -> dict[str, Block]:
+        """The blocks with one block replaced."""
+        return {**blocks, name: rows}
+
+    plan, law, samples = blocks['Plan'], blocks['Law'], blocks['Samples']
+    column = LAW_COLUMNS.index(BLANK_LAW[1])
+    found = {
+        'inputs.txt': dict(blocks),
+        'short.txt': changed('Samples', samples[:-1]),
+        'long.txt': changed('Samples', [*samples, samples[-1]]),
+        'blank_row.txt': changed('Plan', [[None] if row == BLANK_ROW else cells for row, cells in enumerate(plan, start=1)]),
+        'text_row.txt': changed('Plan', [['ninety'] if row == TEXT_ROW else cells for row, cells in enumerate(plan, start=1)]),
+        'blank_law.txt': changed('Law', [[None if (row, place) == (BLANK_LAW[0], column) else cell
+                                          for place, cell in enumerate(cells)] for row, cells in enumerate(law, start=1)]),
+    }
+    if tuple(found) != REFUSAL_INPUT_FILES:
+        raise ValueError('The refusal input files are not the ones REFUSAL_INPUT_FILES names.')
+    return found
+
+
+def refusal_answer(case: RefusalCase, files: Mapping[str, Mapping[str, Block]],
+                   identity: Mapping[str, Block]) -> str:
+    """What Python's facts say to one case: ``none``, or the engine's error number and Python's own reason.
+
+    Only a ``ValueError`` is a refusal. Any other exception leaves this function: an input
+    that stops Python some other way is a defect, not a refusal.
+    """
+    from risk_engine.facts import plan_facts
+
+    inputs, path = load_blocks(files[case.file], identity)
+    if case.block == PLAN_BLOCK:
+        inputs = replace(inputs, values=MappingProxyType({**inputs.values, case.row: case.value}))
+    elif case.block == SAMPLES_BLOCK:
+        path = (*path[:-1], case.value) if case.row == 0 else (*path[:case.row - 1], case.value, *path[case.row:])
+    elif case.block:
+        raise ValueError(f'{case.label}: a case changes the Plan block or the Samples block.')
+    try:
+        plan_facts(inputs, path if case.samples else None)
+    except TransportError:
+        raise
+    except ValueError as error:
+        return f'Error {ENGINE_ERROR}: {error}'
+    return 'none'
+
+
+def vba_wording(answer: str) -> str:
+    """An answer of Python's in the words the VBA engine gives it: the same but for ``WORDED_DIFFERENTLY``."""
+    for pattern, reason in WORDED_DIFFERENTLY:
+        if re.fullmatch(f'Error {ENGINE_ERROR}: {pattern}', answer):
+            return f'Error {ENGINE_ERROR}: {reason}'
+    return answer
+
+
+def export_refusals(folder: Path, inputs: PlanInputs) -> int:
+    """Write the refusal cases of one household into a folder; return how many there are.
+
+    The folder gets each input file of ``refusal_files``, ``cases.txt`` (one case a line, as
+    ``RefusalCase.line`` writes it), ``python.txt`` (Python's own answer to each case) and
+    ``expected.txt`` (the same answers in the VBA engine's words). The host writes
+    ``actual.txt`` beside them, one ``label: answer`` line a case.
+    """
+    folder = fixture_folder(folder)
+    files = refusal_files(plan_blocks(inputs, price_path(REFUSAL_HOUSEHOLD, inputs)))
+    identity = identity_blocks(inputs)
+    for name, blocks in files.items():
+        write_blocks(folder / name, blocks)
+    answers = [(case.label, refusal_answer(case, files, identity)) for case in REFUSAL_CASES]
+    if len({label for label, _ in answers}) != len(answers):
+        raise ValueError('Two refusal cases share a label.')
+    (folder / 'cases.txt').write_text(''.join(f'{case.line()}\n' for case in REFUSAL_CASES), encoding='ascii')
+    (folder / 'python.txt').write_text(''.join(f'{label}: {answer}\n' for label, answer in answers), encoding='ascii')
+    (folder / 'expected.txt').write_text(''.join(f'{label}: {vba_wording(answer)}\n' for label, answer in answers),
+                                         encoding='ascii')
+    return len(answers)
+
+
+def compare_refusals(folder: Path, counted: int) -> tuple[int, list[str]]:
+    """How many refusal cases a fixture holds, and each line of the host's answers that differs from Python's.
+
+    ``counted`` is the count the fixture's manifest gives; a fixture that counts none holds
+    no refusals folder. A count that is not the number of expected answers, a missing
+    ``actual.txt``, a missing line and an extra line each count as a difference.
+    """
+    if not counted and not (folder / REFUSALS).exists():
+        return 0, []
+    expected_file = folder / REFUSALS / 'expected.txt'
+    expected = expected_file.read_text(encoding='ascii').splitlines() if expected_file.exists() else []
+    if len(expected) != counted:
+        return len(expected), [f'the manifest counts {counted} refusal cases and expected.txt holds {len(expected)}']
+    actual_file = folder / REFUSALS / 'actual.txt'
+    actual = actual_file.read_text(encoding='ascii').splitlines() if actual_file.exists() else []
+    differing = [f'expected {one!r}, got {other!r}' for one, other in zip(expected, actual) if one != other]
+    differing += [f'expected {one!r}, got nothing' for one in expected[len(actual):]]
+    differing += [f'expected nothing, got {other!r}' for other in actual[len(expected):]]
+    return len(expected), differing

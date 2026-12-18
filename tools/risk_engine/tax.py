@@ -20,6 +20,7 @@ from .state_quote import (
     StateQuoteRequest,
 )
 from .tax_charts import _Brackets, _closing_loss
+from . import state_schedules as _states
 
 
 @dataclass(frozen=True, slots=True)
@@ -359,7 +360,7 @@ class YearTax:
         household = inputs.household
         credit = self.premium_credit(aca_magi, *household.marketplace) if household is not None else 0.0
 
-        state = self.state.price(StateQuoteRequest(
+        state = _states.price_state(self, inputs, StateQuoteRequest(
             ordinary_before_ss=ordinary_before_ss, hsa_contribution=inputs.hsa_contribution,
             qualified_dividends=dividends, realized_gain=realized_gain, loss_limit=self.loss_limit,
             federal_agi=agi, federal_taxable_social_security=taxable_ss,
@@ -368,7 +369,7 @@ class YearTax:
             kansas=kansas, interest=interest, federal_capital_income=fed_cap,
             federal_tax_without_niit=federal_ordinary + federal_gains + amt, premium_credit=credit,
             household=household,
-        ), detail=detail)
+        ), share, detail=detail)
         state_income_tax = state.income_tax
         state_payroll = state.payroll
         total = federal_ordinary + federal_gains + niit + amt + inputs.payroll_tax + state_income_tax + state_payroll

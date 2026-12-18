@@ -35,7 +35,7 @@ DATACLASSES: dict[type, str] = {
                      'roth_phaseout savings_share rmd_divisor sepp_window dating_rate',
     market.PathSpec: 'code returns inflation end_age medical_floor flexible',
     ledger_fields.Field: 'name sheet column v170_column index header unit type written_by',
-    schedule.Schedule: 'rule measure knots pieces inclusive period',
+    schedule.Schedule: 'rule measure knots pieces inclusive period anchors',
     schedule.Rule: 'name area measure kind owner',
     schedule.Change: 'distance rule jump owner',
     schedule.Trace: 'side changes quadratic',

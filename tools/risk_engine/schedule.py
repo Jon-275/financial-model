@@ -32,9 +32,12 @@ class NeedsReview(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class Schedule:
-    """One rule as pieces ``a + b * measure`` between ascending knots.
+    """One rule as pieces ``a + b * (measure - anchor)`` between ascending knots.
 
-    There is one more piece than there are knots. ``inclusive[k]`` says which piece owns the
+    There is one more piece than there are knots. ``anchors`` gives each piece the measure
+    its value ``a`` is read at; without it every anchor is zero, so a piece is ``a + b * measure``.
+    A tax chart anchors each band at its floor, ``base + rate * (amount - floor)``, as the
+    return and the workbook price it. ``inclusive[k]`` says which piece owns the
     value exactly at knot ``k``: ``'left'`` for the piece below it, ``'right'`` for the piece
     above. Equal knots are allowed and give a piece of zero width. ``period`` describes knots
     that repeat at a fixed interval (first knot, interval, count); it is information for the
@@ -47,11 +50,14 @@ class Schedule:
     pieces: tuple[tuple[float, float], ...]
     inclusive: tuple[str, ...]
     period: tuple[float, float, int] | None = None
+    anchors: tuple[float, ...] | None = None
 
     def __post_init__(self) -> None:
         """Refuse a schedule whose parts do not fit together."""
         if len(self.pieces) != len(self.knots) + 1 or len(self.inclusive) != len(self.knots):
             raise ValueError(f'{self.rule}: expected one more piece than knots and one owner a knot.')
+        if self.anchors is not None and len(self.anchors) != len(self.pieces):
+            raise ValueError(f'{self.rule}: expected one anchor a piece.')
         if any(later < earlier for earlier, later in zip(self.knots, self.knots[1:])):
             raise ValueError(f'{self.rule}: knots must ascend.')
         if any(owner not in ('left', 'right') for owner in self.inclusive):
@@ -64,16 +70,23 @@ class Schedule:
             index += 1
         return index
 
+    def anchor(self, index: int) -> float:
+        """Return the measure piece ``index`` is anchored at: zero without ``anchors``."""
+        return 0.0 if self.anchors is None else self.anchors[index]
+
+    def piece_value(self, index: int, x: float) -> float:
+        """Return piece ``index`` at the measure ``x``: ``a + b * x``, or ``a + b * (x - anchor)``."""
+        a, b = self.pieces[index]
+        return a + b * x if self.anchors is None else a + b * (x - self.anchors[index])
+
     def value_at(self, x: float) -> float:
         """Return the rule's value at the measure ``x``."""
-        a, b = self.pieces[self.piece_at(x)]
-        return a + b * x
+        return self.piece_value(self.piece_at(x), x)
 
     def jumps(self) -> tuple[bool, ...]:
         """Say, for each knot, whether the value jumps there by more than ``JUMP``."""
-        return tuple(
-            abs((right[0] + right[1] * knot) - (left[0] + left[1] * knot)) > JUMP
-            for knot, left, right in zip(self.knots, self.pieces, self.pieces[1:]))
+        return tuple(abs(self.piece_value(at + 1, knot) - self.piece_value(at, knot)) > JUMP
+                     for at, knot in enumerate(self.knots))
 
 
 @dataclass(frozen=True, slots=True)
@@ -233,8 +246,9 @@ def lookup(tr: Trace, sch: Schedule, x: Local) -> Local:
     travel is added to the trace at the first root of ``x - knot`` beyond ``T0``, with the
     schedule's jump flag and owner.
     """
-    a, b = sch.pieces[_piece(tr, sch, x, (1.0, 0.0, 0.0))]
-    return a + b * x[0], b * x[1], b * x[2]
+    index = _piece(tr, sch, x, (1.0, 0.0, 0.0))
+    b = sch.pieces[index][1]
+    return sch.piece_value(index, x[0]), b * x[1], b * x[2]
 
 
 def ratio_lookup(tr: Trace, sch: Schedule, num: Local, den: Local) -> Local:
@@ -249,12 +263,13 @@ def ratio_lookup(tr: Trace, sch: Schedule, num: Local, den: Local) -> Local:
     t = tr.side * T0
     if den[0] < 0.0 or den[0] + den[1] * t + den[2] * t * t <= 0.0:
         raise NeedsReview(f'{sch.rule}: a ratio needs a positive denominator.')
-    a, b = sch.pieces[_piece(tr, sch, num, den)]
+    index = _piece(tr, sch, num, den)
+    a, b = sch.pieces[index]
     if b == 0.0:
         return a, 0.0, 0.0
     if den[1] != 0.0 or den[2] != 0.0:
         raise NeedsReview(f'{sch.rule}: a sloped piece of a moving ratio is not a quadratic.')
-    return a + b * (num[0] / den[0]), b * (num[1] / den[0]), b * (num[2] / den[0])
+    return sch.piece_value(index, num[0] / den[0]), b * (num[1] / den[0]), b * (num[2] / den[0])
 
 
 def first_root_after(v: float, s: float, q: float, after: float) -> float | None:

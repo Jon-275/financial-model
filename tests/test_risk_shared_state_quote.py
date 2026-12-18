@@ -1,16 +1,18 @@
 """Check that the annual model prices Kansas, Oregon and Missouri with the shared rows' Python twins."""
 
 import unittest
+from math import ulp
 
 from risk_engine import kansas_shared_quote, missouri_shared_quote, oregon_shared_quote
 from risk_engine.funding import FundingInputs, solve_funding
 from risk_engine.shared_state_quote import SharedStateQuote
 from risk_engine.state_payroll import OREGON, employee_payroll
 from risk_engine.state_quote import SharedHousehold
-from risk_engine.tax import TaxInputs, TaxTables
+from risk_engine.tax import TaxInputs, TaxResult, TaxTables
 from state_policy import KANSAS_SHARED_POLICY, MISSOURI_POLICY, OREGON_SHARED_POLICY, TEXAS_POLICY
 from xlsx_read import Workbook
 from fresh_risk_fixture import fresh_risk_workbook
+import state_gap
 
 
 INFLATION = .025
@@ -22,6 +24,12 @@ def household(*, marketplace: tuple[float, float, float] = MARKETPLACE) -> Share
     return SharedHousehold(wages=0.0, primary_wages=0.0, deferral=0.0, hsa_contribution=0.0,
                            other_income=6_000.0, account_owner=2, marketplace=marketplace)
 
+
+
+def within_the_gap_bound(case: unittest.TestCase, result: TaxResult, twin_tax: float) -> None:
+    """The engine's state tax, from the schedules since stage S3, is the twin's within the U2 bound."""
+    largest = max(abs(result.agi), abs(result.taxable_ss), abs(result.federal_capital_income))
+    case.assertLessEqual(abs(result.state_income_tax - twin_tax), state_gap.GAP_ULPS * ulp(largest))
 
 class SharedStateQuoteTests(unittest.TestCase):
     """Each shared state's amounts are the twin's, from the candidate's own federal figures."""
@@ -60,8 +68,8 @@ class SharedStateQuoteTests(unittest.TestCase):
             year=2028, joint=True, primary_age=64, spouse_age=66, federal_agi=result.agi,
             taxable_social_security=result.taxable_ss))
         self.assertGreater(twin.income_tax, 0)
-        self.assertEqual((result.california_agi, result.california_taxable, result.state_income_tax),
-                         (twin.kansas_agi, twin.taxable_income, twin.income_tax))
+        self.assertEqual((result.california_agi, result.california_taxable), (twin.kansas_agi, twin.taxable_income))
+        within_the_gap_bound(self, result, twin.income_tax)
 
     def test_oregon_subtracts_federal_tax_net_of_the_premium_credit(self) -> None:
         """Oregon reads federal tax without the investment surtax, less the candidate's premium credit."""
@@ -73,8 +81,8 @@ class SharedStateQuoteTests(unittest.TestCase):
             year=2028, joint=True, primary_age=64, spouse_age=66, tax_index=(1 + INFLATION) ** 2,
             federal_agi=result.agi, taxable_social_security=result.taxable_ss,
             federal_tax=result.federal_ordinary + result.federal_gains + result.amt, premium_credit=credit))
-        self.assertEqual((result.california_agi, result.california_taxable, result.state_income_tax),
-                         (twin.oregon_agi, twin.taxable_income, twin.income_tax))
+        self.assertEqual((result.california_agi, result.california_taxable), (twin.oregon_agi, twin.taxable_income))
+        within_the_gap_bound(self, result, twin.income_tax)
         without = tax.evaluate(self.income(household=household(marketplace=(0.0, 0.0, 0.0))), 40_000.0, 0.0, 4_000.0)
         self.assertLess(without.state_income_tax, result.state_income_tax)
 
@@ -103,8 +111,9 @@ class SharedStateQuoteTests(unittest.TestCase):
             premium_credit=tax.premium_credit(result.aca_magi, *MARKETPLACE),
             standard_deduction=tax.federal_deduction))
         self.assertGreater(twin.total_tax, 0)
-        self.assertEqual((result.california_agi, result.california_taxable, result.state_income_tax),
-                         (sum(twin.owner_adjusted_gross_income), sum(twin.owner_taxable_income), twin.total_tax))
+        self.assertEqual((result.california_agi, result.california_taxable),
+                         (sum(twin.owner_adjusted_gross_income), sum(twin.owner_taxable_income)))
+        within_the_gap_bound(self, result, twin.total_tax)
 
     def test_missouri_has_no_2026_chart(self) -> None:
         """The workbook shows #N/A before 2027, so the model refuses to guess a Missouri chart."""
