@@ -17,7 +17,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 from unittest import mock
 
-from reference.legal_requests import Edge, exhaustion_points, first_legal, legal_set
+from reference.legal_requests import Edge, exhaustion_points, first_legal, jump_threshold, legal_set
 from risk_engine import funding_direct
 from risk_engine.allocation import AllocationFacts, allocation_facts
 from risk_engine.funding import FundingInputs
@@ -137,11 +137,14 @@ def reference(margin: Margin) -> tuple[float, bool]:
     points = list(exhaustion_points(taxable=cash.taxable_available, traditional=cash.traditional_available,
                                     roth=cash.roth_available, mandatory=cash.mandatory, headroom=cash.headroom,
                                     order=cash.order, access=margin.access))
-    # Only a real jump gives cents: the pieces either side differ at the knot by more than a millionth.
+    # Only a real jump gives cents: the pieces either side differ at the knot by more than I11's threshold
+    # (a millionth, or 8 last places of the year's scale).
+    scale = max(allocation.capacity, abs(cash.cash_income), abs(cash.required_spending))
+    threshold = jump_threshold(scale)
     edges = [Edge(knot, owner, 'Synthetic') for number, (knot, owner, jump)
              in enumerate(zip(margin.knots, margin.owners, margin.jumps))
              if jump and allocation.mandatory < knot < allocation.capacity
-             and abs(margin.value(knot, number + 1) - margin.value(knot, number)) > 1e-6]
+             and abs(margin.value(knot, number + 1) - margin.value(knot, number)) > threshold]
     legal = legal_set(mandatory=allocation.mandatory, capacity=allocation.capacity, exhaustion=points, jumps=edges)
     draw, _, pays = first_legal(margin.value, legal)
     return draw, pays

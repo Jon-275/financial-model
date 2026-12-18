@@ -14,7 +14,8 @@ Invariants checked here (design CP2 part 3, section 2):
   lists no cents) and I12 (a root that rounds just below paying on a rising piece is a near
   tie), and on small constructed domains against the test-side legal set, every request priced
   (``SmallDomainTests``);
-- I4: a missed knot, a piece that does not advance and the step budget each end in review;
+- I4: a missed knot, a piece that does not advance, a next legal request that does not
+  advance (``NoProgress``) and the step budget each end in review;
   nothing under ``tools`` searches cents or bisects (``ReviewTests``, ``IsolationTests``);
 - the walk equals the whole-dollar enumerator (``jump_inventory.legal_answer``) on every
   recorded year at its own opening state, and the end-state households hold I1, I2 and I7
@@ -52,6 +53,7 @@ import python_baseline
 import python_baseline_model
 import schedule_cases
 import walk_synthetic as synthetic
+from reference import legal_requests
 from risk_engine import annual, funding, funding_direct, schedule
 from risk_engine.annual import YearNeedsReview, YearResult
 from risk_engine.funding import solve_funding_counted
@@ -224,6 +226,51 @@ class LegalSetTests(TestCase):
         self.assertEqual(reprice_threshold(2.0 ** 30 - 1), 1e-6)
         self.assertEqual(reprice_threshold(2.0 ** 30), 8 * 2.0 ** -22)
         self.assertEqual(reprice_threshold(1e12), 8 * 2.0 ** -13)
+
+    def test_the_walk_and_the_enumerator_judge_a_real_jump_by_one_threshold(self) -> None:
+        """I11's threshold is the walk's ``reprice_threshold``; the test side restates it and must agree at every scale.
+
+        Scales from $1 to $3.3e13 (above the $1e12 input cap) and both sides of 2**30, and every
+        recorded year's own scale.
+        """
+        scales = [2.0 ** k for k in range(0, 46)] + [2.0 ** 30 - 1, 1.07e9, 1e10, 1e12, 3.3e13]
+        for scale in scales:
+            self.assertEqual(legal_requests.jump_threshold(scale), reprice_threshold(scale), scale)
+        years = 0
+        for name in schedule_cases.names():
+            for facts in schedule_cases.year_facts(name):
+                self.assertEqual(jump_inventory.jump_threshold(facts),
+                                 reprice_threshold(funding_direct.year_scale(facts)), name)
+                years += 1
+                if years == 1:
+                    for spending in (1.07e9, 1e10, 1e12, 3.3e13):
+                        large = replace(facts, cash=replace(facts.cash, required_spending=spending))
+                        self.assertEqual(jump_inventory.jump_threshold(large), reprice_threshold(spending), spending)
+        self.assertGreater(years, 0)
+
+    def test_a_small_jump_at_a_large_scale_gives_cents_on_both_sides(self) -> None:
+        """At a scale of $1e10 a $0.00003 credit loss at $1,000.503 is a real jump (about 31 last places): $1,000.50 funds.
+
+        The threshold is 7.6e-6 there. The walk lists $1,000.50 and $1,000.51 and funds the paying
+        $1,000.50; the reference, judging by the same threshold, agrees. With 64 last places on
+        the test side (6.1e-5) the reference would fund $1,001.
+        """
+        margin = Margin(knots=(1_000.503,), pieces=((-1.000498, 0.001, 0.0), (-1.000498 - 3e-5, 0.001, 0.0)),
+                        owners=('right',), jumps=(True,),
+                        cash=replace(with_capacity(3_000.0), required_spending=1e10, cash_income=-1.0))
+        self.assertEqual(funding_direct.year_scale(synthetic.facts(margin)), 1e10)
+        with synthetic.patched():
+            found = funding_direct.walk(synthetic.facts(margin), False)
+        self.assertEqual((float(found.draw), found.funded, found.counters.edges), (1_000.5, True, 1))
+        self.assertEqual(reference(margin), (1_000.5, True))
+        SEEN['synthetic'] += 1
+        # A $0.000005 loss is under 8 last places (7.6e-6) though over a millionth: no jump on either side, $1,001.
+        small = replace(margin, pieces=((-1.000498, 0.001, 0.0), (-1.000498 - 5e-6, 0.001, 0.0)))
+        with synthetic.patched():
+            found = funding_direct.walk(synthetic.facts(small), False)
+        self.assertEqual((float(found.draw), found.funded, found.counters.flat_jumps), (1_001.0, True, 1))
+        self.assertEqual(reference(small), (1_001.0, True))
+        SEEN['synthetic'] += 1
 
     def test_the_threshold_follows_the_years_largest_amount(self) -> None:
         """A year of $100,000 capacity and $3.3e13 of spending: its margins are no more exact than the spending."""
@@ -531,6 +578,30 @@ class ReviewTests(TestCase):
             with self.assertRaises(WalkNeedsReview) as review:
                 funding_direct.walk(synthetic.facts(margin), False)
         self.assertEqual(review.exception.rule, 'MissedKnot')
+
+    def test_a_next_request_that_does_not_advance_needs_review(self) -> None:
+        """I4: when the legal request after a failing near tie is that request again, the pass ends in NoProgress review.
+
+        ``ceil`` is planted as ``floor`` on the W1 margin, so the next legal request after
+        $9,135,229 is $9,135,229 itself. The lookup is counted and stopped after 1,000 calls,
+        so a walk without the guard fails here instead of looping.
+        """
+        margin = rounded_root()
+        calls = Counter[str]()
+        original = funding_direct.next_legal_request
+
+        def counted(*arguments: Any, **options: Any) -> Any:
+            """Look up the next legal request, at most 1,000 times."""
+            calls['next'] += 1
+            if calls['next'] > 1_000:
+                raise AssertionError('the walk looped: 1,000 lookups of the next legal request')
+            return original(*arguments, **options)
+        with mock.patch.object(funding_direct, 'ceil', floor), \
+                mock.patch.object(funding_direct, 'next_legal_request', counted), synthetic.patched():
+            with self.assertRaises(WalkNeedsReview) as review:
+                funding_direct.walk(synthetic.facts(margin), False, margin.access)
+        self.assertEqual(review.exception.rule, 'NoProgress')
+        self.assertIn('the legal request after 9135229.0 is 9135229.0', str(review.exception))
 
     def test_the_step_budget_ends_in_review(self) -> None:
         """More than 600 local quotes in one pass stop it."""

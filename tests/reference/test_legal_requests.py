@@ -18,7 +18,9 @@ L6. A margin of -5e-10 pays and -2e-9 does not; of equal failing margins the ear
 L7. The whole-dollar enumerator (``first_legal_request``) lists the cents beside every crossing
     of a stepping cutoff, also a second crossing of one cutoff that another cutoff's crossing
     splits off (a measure that falls back at a step, as a Missouri owner's taxable income does
-    at an owner-share step), and only where the margin itself jumps between the two cents.
+    at an owner-share step), and only where the margin itself jumps between the two cents by
+    more than I11's threshold (``jump_threshold``: 1e-6, or 8 last places of the year's scale).
+    Its whole-dollar regions are fenced the same way, at every crossing found.
 Each check is shown to fail on a planted defect.
 """
 from __future__ import annotations
@@ -30,7 +32,7 @@ from dataclasses import dataclass, replace
 
 from legal_requests import (
     Edge, LegalSet, Point, cent_jumps, cent_sweep, draw_owner, edge_cents, exhaustion_points, first_legal,
-    first_legal_request, first_paying, is_legal, legal_set, pays,
+    first_legal_request, first_paying, is_legal, jump_threshold, legal_set, pays,
 )
 
 
@@ -321,6 +323,59 @@ class EnumeratorTests(unittest.TestCase):
         cutoffs = (_Cutoff(10.495, True, lambda priced: priced.draw), _Cutoff(10.505, True, lambda priced: priced.draw))
         self.assertEqual([pair[:2] for pair in cent_jumps(lambda x: quote(x).margin, 1040, 1060)], [(1050, 1051)])
         self.assertEqual(self.solve(quote, cutoffs)[::2], (10.49, True))
+
+    def test_the_whole_dollar_fences_see_a_second_crossing_split_off_by_another_cutoff(self) -> None:
+        """A $100 credit inside a band of a measure that falls back $60 at a share step at $80: $86 is funded.
+
+        The measure is the draw, less $60 from $80. The credit is paid while it is above $25 and
+        at most $35: draws $26 to $35, and again $86 to $95. Cash before tax is the draw less
+        $150, so the first band fails (-$24 to -$15) and the second pays from $86. Neither cutoff
+        is a stepping one, so no cents are listed: only the whole-dollar search can find $86.
+        Fenced once per cutoff, the region from $80 to $100 holds the whole second band and both
+        its ends have no credit, so the bound discards it and the best failed dollar, $35, comes
+        back. Fenced again at every crossing, the band is its own region and $86 pays.
+        """
+        def measure(x: float) -> float:
+            """Return the draw less $60 from the share step at $80."""
+            return x - 60.0 if x >= 80.0 else x
+
+        def quote(x: float) -> _Priced:
+            """Price the fictional year: the credit inside the band."""
+            return _Priced(x, x - 150.0, 0.0, 100.0 if 25.0 < measure(x) <= 35.0 else 0.0)
+        share = _Cutoff(80.0, True, lambda priced: priced.draw)
+        cutoffs = (share, _Cutoff(25.0, False, lambda priced: measure(priced.draw)),
+                   _Cutoff(35.0, False, lambda priced: measure(priced.draw)))
+        self.assertTrue(pays(quote(86.0).margin) and not pays(quote(85.0).margin))
+        self.assertEqual(first_legal_request(quote, 0.0, 100.0, (), cutoffs)[::2], (86.0, True))
+
+    def test_a_jump_between_8_and_64_last_places_at_a_large_scale_gives_cents(self) -> None:
+        """At a year scale of $1e10 a $0.00003 credit loss at $1,000.503 is a real jump: $1,000.50 is funded.
+
+        The threshold is the walk's (I11): 1e-6, or 8 units in the last place of the scale,
+        7.6e-6 here. The step is about 31 units, so the cents $1,000.50 and $1,000.51 are listed
+        and $1,000.50 pays by $0.000002. With 64 units (6.1e-5) the step is not seen and the
+        enumerator funds $1,001.
+        """
+        def quote(x: float) -> _Priced:
+            """Price a slow margin that loses a $0.00003 credit at $1,000.503."""
+            return _Priced(x, 0.001 * (x - 1_000.498), 0.0, -3e-5 if x >= 1_000.503 else 0.0)
+        step = _Cutoff(1_000.503, True, lambda priced: priced.draw)
+        threshold = jump_threshold(1e10)
+        self.assertEqual(threshold, 8 * math.ulp(1e10))
+        self.assertTrue(threshold < 3e-5 < 64 * math.ulp(1e10))
+        found = first_legal_request(quote, 0.0, 3_000.0, (), (step,), stepping=(step,), threshold=threshold)
+        self.assertEqual(found[::2], (1_000.5, True))
+        missed = first_legal_request(quote, 0.0, 3_000.0, (), (step,), stepping=(step,),
+                                     threshold=64 * math.ulp(1e10))
+        self.assertEqual(missed[::2], (1_001.0, True))
+
+    def test_the_jump_threshold_is_a_millionth_or_8_last_places_of_the_scale(self) -> None:
+        """I11's threshold, restated: 1e-6 below a scale of 2**30 dollars, then 8 units in the last place."""
+        self.assertEqual(jump_threshold(1e9), 1e-6)
+        self.assertEqual(jump_threshold(2.0 ** 30 - 1), 1e-6)
+        self.assertEqual(jump_threshold(2.0 ** 30), 8 * 2.0 ** -22)
+        self.assertEqual(jump_threshold(1e12), 8 * 2.0 ** -13)
+        self.assertEqual(jump_threshold(-3.3e13), 8 * 2.0 ** -8)
 
 
 if __name__ == '__main__':

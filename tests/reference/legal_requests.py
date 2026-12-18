@@ -82,6 +82,16 @@ class LegalSet:
         return index < len(self.requests) and self.requests[index] == request
 
 
+def jump_threshold(scale: float) -> float:
+    """Return the real-jump threshold of invariant I11 for a year's scale: 1e-6, or 8 units in its last place.
+
+    This restates the walk's ``reprice_threshold`` in this folder's words, so the walk and the
+    enumerator judge a real jump by one rule: 1e-6 below a scale of 2**30 dollars, then 8 units
+    in the last place of the scale (the largest of capacity, cash income and required spending).
+    """
+    return max(JUMP_THRESHOLD, 8 * math.ulp(abs(scale)))
+
+
 def pays(margin: float) -> bool:
     """Report whether a margin pays: at least the double -1e-9, inclusive."""
     return margin >= -ALLOWANCE

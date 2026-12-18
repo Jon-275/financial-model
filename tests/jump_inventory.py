@@ -29,7 +29,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import cache
-from math import ceil, ulp
+from math import ceil
 from typing import Any
 from unittest.mock import patch
 
@@ -39,7 +39,8 @@ import python_baseline
 import python_baseline_model
 import schedule_cases
 from reference import cent_oracle
-from reference.legal_requests import JUMP_THRESHOLD, exhaustion_points, first_legal_request
+from reference.legal_requests import exhaustion_points, first_legal_request
+from reference.legal_requests import jump_threshold as legal_jump_threshold
 from risk_engine import annual, quote_local, schedule
 from risk_engine import oregon_shared_quote as oregon
 from funding_s3 import _FundingSearch, tax_floor
@@ -373,10 +374,13 @@ def oracle_answer(year_tax: YearTax, income: TaxInputs, cash: FundingInputs, *, 
 
 
 def jump_threshold(facts: QuoteFacts) -> float:
-    """Return the enumerator's jump threshold: a millionth, or 64 last places of the year's scale when larger."""
+    """Return the enumerator's real-jump threshold: I11's, a millionth or 8 last places of the year's scale.
+
+    The scale is the largest of capacity, cash income and required spending, as the walk reads it.
+    """
     cash = facts.cash
     scale = max(facts.allocation.capacity, abs(float(cash.cash_income)), abs(float(cash.required_spending)))
-    return max(JUMP_THRESHOLD, 64 * ulp(scale))
+    return legal_jump_threshold(scale)
 
 
 def legal_answer(year_tax: YearTax, income: TaxInputs, cash: FundingInputs, *, exact: bool = False,

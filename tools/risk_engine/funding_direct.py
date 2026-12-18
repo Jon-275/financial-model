@@ -29,8 +29,10 @@ Invariants (``test_risk_funding_direct`` holds each one):
        largest plain margin. A paying window that holds no legal request is counted
        (``between_dollars``).
     I11 Real jumps only: the cents beside a piece end are listed only where the margin jumps
-       there (item 3 of ``L``); a declared rule step that leaves the margin continuous is
-       counted (``flat_jumps``) and lists nothing.
+       there by more than ``reprice_threshold`` of the year's scale (item 3 of ``L``); a
+       declared rule step that leaves the margin continuous is counted (``flat_jumps``) and
+       lists nothing. This threshold defines a real jump; the test side restates it
+       (``reference/legal_requests.jump_threshold``) and is held equal to it.
     I12 A rising root is not a closed window: a candidate that fails where its piece also
        predicts a failing margin closes the paying window only where the piece does not rise
        at it (past a falling root). On a rising piece the candidate sits on the root and its
