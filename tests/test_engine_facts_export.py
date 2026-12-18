@@ -35,11 +35,23 @@ What must hold, and the test that shows it:
     repeated, the pinned count compared, in under the time limit (``FactsInLibreOffice``);
     and a port that is wrong by one seeded change fails by the field it moves (``FactsVerdict``
     shows the verdict against a stand-in host).
+12. The households built for one rule each hold what the rule needs: an asset mix that
+    rounds differently in reverse order, surcharges that depend on their grouping and a rate
+    step that is a tie, an owner at each bound of the early-withdrawal window, and the
+    unpublished tax tables for a single and a joint filer (``Constructed``).
+13. Both engines refuse the same inputs: Python's answer to every refusal case is pinned,
+    no household of the fixture holds a refused input, and the VBA engine answers every
+    case as Python does (``Refusals``, ``test_vba_refuses_what_python_refuses_with_the_same_reason``).
+14. Every seeded mutant is defined once against today's modules and ends as
+    ``engine_facts_mutants`` names it: caught by field, caught by a refusal, equivalent or a
+    named gap (``Mutants``; the whole run is ``MutantReviewInLibreOffice``, with
+    ``ENGINE_FACTS_ALL_MUTANTS=1``).
 """
 
 from __future__ import annotations
 
 import dis
+import json
 import math
 import os
 import re
@@ -48,7 +60,7 @@ import warnings
 from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import redirect_stderr, redirect_stdout
-from dataclasses import fields, replace
+from dataclasses import asdict, fields, replace
 from hashlib import sha256
 from io import StringIO
 from pathlib import Path
@@ -62,6 +74,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 
+import engine_facts_mutants as mutants
 import engine_fields
 import engine_fixture as fixture
 import engine_parity as parity
@@ -72,14 +85,17 @@ from vba_lint import lint_module
 import vba_modules
 
 # The counts the exporter computes for the fixture set. A changed household, plan length or registry moves them.
-HOUSEHOLDS, RECORDED, OLDER, CONSTRUCTED = 62, 52, 3, 7
-YEARS = 2547
-CELLS = 150_359
-FACT_VALUES = 269_590      # 2 paths x (2,547 years x 51 + 62 households x 79)
-POLICY_VALUES = 275_076    # 2 paths x 2,547 years x 54
-VALUES = 544_666
+HOUSEHOLDS, RECORDED, OLDER, CONSTRUCTED = 67, 52, 3, 12
+YEARS = 2847
+CELLS = 162_579
+FACT_VALUES = 300_980      # 2 paths x (2,847 years x 51 + 67 households x 79)
+POLICY_VALUES = 307_476    # 2 paths x 2,847 years x 54
+VALUES = 608_456
+# The refusal cases the fixture holds, how many of them Python refuses, and how many of those the VBA
+# engine words differently (it names no row or cell).
+REFUSALS, REFUSED, WORDED_DIFFERENTLY = 29, 24, 3
 # SHA-256 of one ``name years values`` line a household, in order: the count of values of each household.
-HOUSEHOLD_COUNTS_DIGEST = '88921b9bc61becbf0940aa7cda92c449d6e79e2a104d466d60519760c68725bf'
+HOUSEHOLD_COUNTS_DIGEST = '84126d43c979044a082c926a95aa36da64cae2e8b3fddc5b2e3efd1db1d80017'
 # Fields that hold one number in every fixture, and why. Any other field must vary.
 CONSTANT_FIELDS: dict[str, str] = {
     'Policy!ordinary_floor_1': 'a bracket table starts at zero',
@@ -387,7 +403,7 @@ class Registry(TestCase):
     def test_every_test_this_module_names_exists(self) -> None:
         cited = set(re.findall(r'``(test_\w+)``', __doc__ or ''))
         held = {name for value in globals().values() if isinstance(value, type) for name in vars(value)}
-        self.assertEqual(len(cited), 10)
+        self.assertEqual(len(cited), 11)
         self.assertEqual(sorted(cited - held), [])
 
 
@@ -406,7 +422,7 @@ class Export(TestCase):
         self.assertEqual(RECORDED + OLDER + CONSTRUCTED, HOUSEHOLDS)
         self.assertEqual(dict(Fixture.manifest.counts), {
             'households': HOUSEHOLDS, 'years': YEARS, 'cells': CELLS, 'fact_values': FACT_VALUES,
-            'policy_values': POLICY_VALUES, 'values': VALUES})
+            'policy_values': POLICY_VALUES, 'values': VALUES, 'refusals': REFUSALS})
         self.assertEqual((FACT_VALUES, POLICY_VALUES, FACT_VALUES + POLICY_VALUES),
                          (2 * (YEARS * 51 + HOUSEHOLDS * 79), 2 * YEARS * 54, VALUES))
         self.assertEqual(fixture.read_manifest(Fixture.folder, parity_fields.FACT_FIELDS), Fixture.manifest)
@@ -451,7 +467,7 @@ class Export(TestCase):
                 compared += len(direct)
         self.assertEqual(compared, VALUES)
         self.assertEqual(Counter(inputs.state_policy.jurisdiction for inputs in Fixture.households.values()),
-                         {'TX': 29, 'OR': 10, 'CA': 8, 'FL': 4, 'KS': 6, 'MO': 5})
+                         {'TX': 34, 'OR': 10, 'CA': 8, 'FL': 4, 'KS': 6, 'MO': 5})
 
     def test_a_changed_cell_in_a_file_changes_the_recomputed_facts(self) -> None:
         # The check above is shown failing: one unit in the last place of one cell of one file.
@@ -556,7 +572,7 @@ class Export(TestCase):
         self.assertEqual(set(blank_rows), set(rows))
         dated = [name for name, inputs in Fixture.households.items() if rows[0] in inputs.values]
         self.assertEqual((len(dated), [name for name in Fixture.households if name not in dated]),
-                         (59, ['older-joint-survivor', 'older-joint-both-living', 'older-single-profile']))
+                         (HOUSEHOLDS - OLDER, ['older-joint-survivor', 'older-joint-both-living', 'older-single-profile']))
         told: dict[str, Counter[str]] = {}
         for name, inputs in Fixture.households.items():
             values, computed = dict(inputs.values), facts.plan_facts(inputs)
@@ -649,7 +665,11 @@ class Export(TestCase):
         self.assertEqual(built, fixture.constructed_households(Fixture.households))
         sources = {fixture.ABSENT_ROWS: 'tx-joint', fixture.LATE_MARKETPLACE: 'x-mo-joint-o2-conv-aca',
                    fixture.OWNER_DIES: 'x-ks-joint-survivor-health', fixture.CONSTANT_PATH: 'ca-joint',
-                   fixture.SIGNED_ZERO: 'or-joint', fixture.CARE_AND_FIXED: 'x-ks-joint-survivor-health'}
+                   fixture.SIGNED_ZERO: 'or-joint', fixture.CARE_AND_FIXED: 'x-ks-joint-survivor-health',
+                   fixture.SEPP_AT_60: 'texas-example', fixture.SEPP_FROM_57: 'texas-example',
+                   fixture.UNPUBLISHED_SINGLE: 'texas-example', fixture.UNPUBLISHED_JOINT: 'tx-joint',
+                   fixture.UNEVEN_MIX: 'texas-example'}
+        self.assertEqual([fixture.OTHER_LAW, *sources], list(fixture.CONSTRUCTED))
         found = {}
         for name, source in sources.items():
             one, other = Fixture.households[source], built[name]
@@ -658,7 +678,10 @@ class Export(TestCase):
                           if repr(one.values.get(row, 'absent')) != repr(other.values.get(row, 'absent')))
             law = sorted(place for place in {*one.law, *other.law} if one.law.get(place) != other.law.get(place))
             found[name] = (rows, law, one.one_offs != other.one_offs)
-            self.assertEqual(replace(other, values=one.values, law=one.law, one_offs=one.one_offs, digest=one.digest), one)
+            # Only the uneven mix has another allocation, and it has nothing else.
+            self.assertEqual(one.allocation != other.allocation, name == fixture.UNEVEN_MIX)
+            self.assertEqual(replace(other, values=one.values, law=one.law, one_offs=one.one_offs, digest=one.digest,
+                                     allocation=one.allocation), one)
         self.assertEqual(found, {
             fixture.ABSENT_ROWS: ([130, 131, 132], [], False),
             fixture.LATE_MARKETPLACE: ([72, 102, 104, 105, 119], ['A214'], False),
@@ -666,27 +689,16 @@ class Export(TestCase):
             fixture.CONSTANT_PATH: ([], [], False),
             fixture.SIGNED_ZERO: ([10, 12, 25, 26, 27, 29, 30, 31, 32, 33, 34, 35, 36, 44, 46, 51, 52, 88, 92, 103,
                                    106, 112, 122, 123, 127, 128], [], True),
-            fixture.CARE_AND_FIXED: ([37, 38, 39, 40, 58, 59, 60, 124], [], False)})
+            fixture.CARE_AND_FIXED: ([37, 38, 39, 40, 58, 59, 60, 124], [], False),
+            fixture.SEPP_AT_60: ([68], [], False), fixture.SEPP_FROM_57: ([10, 68], [], False),
+            fixture.UNPUBLISHED_SINGLE: ([], ['B219'], False), fixture.UNPUBLISHED_JOINT: ([], ['B219'], False),
+            fixture.UNEVEN_MIX: ([], [], False)})
         # The constant path: one rate in every year, and not the entered one.
         inputs = built[fixture.CONSTANT_PATH]
         path = fixture.price_path(fixture.CONSTANT_PATH, inputs)
         self.assertEqual((len(set(path)), path[0]), (1, inputs.values[14] + fixture.CONSTANT_PATH_SHIFT))
         self.assertNotEqual(path[0], inputs.values[14])
         self.assertNotEqual(path, fixture.varying_path(inputs))
-
-    def test_every_household_a_seeded_mutant_needs_is_in_the_fixture(self) -> None:
-        # Without LibreOffice: a household the mutant test requires cannot leave the fixture unnoticed.
-        self.assertLessEqual(set(MUTANT_HOUSEHOLDS), set(Fixture.households))
-        self.assertEqual(len(set(MUTANT_HOUSEHOLDS)), len(MUTANT_HOUSEHOLDS))
-        needed = {name for *_, expected in MUTANTS.values() for name in expected}
-        self.assertEqual(needed, set(MUTANT_HOUSEHOLDS) - {'texas-example'})
-        sources = parity.loader_sources()
-        for label, (module, text, replacement, expected) in {**MUTANTS, 'short': (*SHORT_INDEX, {'-': []})}.items():
-            with self.subTest(label):
-                self.assertEqual(sources[module].count(text), 1)
-                self.assertNotEqual(text, replacement)
-                self.assertTrue(expected)
-        self.assertFalse(set(EQUIVALENT_MUTANTS) & set(SURVIVING_MUTANTS))
 
     def test_the_fixture_holds_signed_zeros_extremes_and_every_code(self) -> None:
         def where(test: Callable[[float], bool]) -> dict[str, int]:
@@ -755,14 +767,14 @@ class Export(TestCase):
         missed = tracer.missed()
         self.assertEqual(missed, sorted((file, line) for lines in NOT_RUN.values() for file, line in lines))
         ran = {file: total[file] - sum(1 for one, _ in missed if one == file) for file in total}
-        self.assertEqual((dict(total), ran), ({'facts.py': 297, 'plan_inputs.py': 137}, {'facts.py': 288, 'plan_inputs.py': 119}))
+        self.assertEqual((dict(total), ran), ({'facts.py': 301, 'plan_inputs.py': 137}, {'facts.py': 297, 'plan_inputs.py': 119}))
         arms = tracer.arms()
         not_taken = tracer.missed_arms()
         self.assertEqual(not_taken, sorted(arm for arms_of in NOT_TAKEN.values() for arm in arms_of))
         by_file = {file: (sum(1 for key in arms if key[0] == file), sum(1 for key, ran in arms.items()
                                                                        if key[0] == file and not ran))
                    for file in ('facts.py', 'plan_inputs.py')}
-        self.assertEqual(by_file, {'facts.py': (340, 18), 'plan_inputs.py': (136, 45)})
+        self.assertEqual(by_file, {'facts.py': (346, 12), 'plan_inputs.py': (136, 45)})
         print(f'\ncoverage over the fixture set (sys.monitoring; coverage.py is not installed): lines facts.py '
               f'{ran["facts.py"]} of {total["facts.py"]}, plan_inputs.py {ran["plan_inputs.py"]} of '
               f'{total["plan_inputs.py"]}; branch arms facts.py {by_file["facts.py"][0] - by_file["facts.py"][1]} of '
@@ -770,17 +782,14 @@ class Export(TestCase):
               f'of {by_file["plan_inputs.py"][0]}')
 
 
-# The lines of code inside functions that no household of the fixture runs, by rule: (file, line).
+# The lines of code inside functions that neither a household of the fixture nor a refusal case runs, by
+# rule: (file, line). The refusal cases run the refusals of the facts: a non-number, a negative count, a
+# wrong price path, an entered rate, a coverage choice and an account owner.
 NOT_RUN: dict[str, tuple[tuple[str, int], ...]] = {
     'scenario_inputs refuses an older layout with falling prices, or with an HSA return of its own and no row 134; '
     'no older plan has either': (('facts.py', 177), ('facts.py', 180)),
-    '_real refuses text, a blank or a logical value where a number belongs': (('facts.py', 196),),
-    'compound refuses a negative count; no plan year comes before 2026': (('facts.py', 219),),
-    'plan_facts refuses a price path of the wrong length or a rate at or below -100%': (
-        ('facts.py', 345), ('facts.py', 347)),
-    'the coverage reader refuses a choice that is not 0 to 4: every entered choice is one': (('facts.py', 434),),
     'saved_rows, the v1.7.0 saved-cell view, is no fact and the fixture never calls it': (
-        ('facts.py', 514), ('facts.py', 515)),
+        ('facts.py', 518), ('facts.py', 519)),
     'the reader refuses an override on a sheet the workbook does not have': (('plan_inputs.py', 120),),
     'the reader refuses a dated Medicare return that is not valid': (('plan_inputs.py', 142), ('plan_inputs.py', 143)),
     'the reader refuses a workbook without the opening year and the dated returns': (('plan_inputs.py', 160),),
@@ -798,14 +807,12 @@ NOT_RUN: dict[str, tuple[tuple[str, int], ...]] = {
 # The branch arms no household runs, by rule: (file, line, arms not run). A rule of facts.py
 # names a condition a VBA port must still get right without a fixture year to show it.
 NOT_TAKEN: dict[str, tuple[tuple[str, int, int], ...]] = {
-    'facts: a refusal (older layout, non-number, negative count, wrong path)': (
-        ('facts.py', 176, 3), ('facts.py', 179, 3), ('facts.py', 195, 2), ('facts.py', 218, 1), ('facts.py', 344, 1),
-        ('facts.py', 346, 2)),
-    'facts: every entered coverage choice is a whole number from 0 to 4': (('facts.py', 433, 1),),
-    'facts: saved_rows is never called': (('facts.py', 515, 2),),
+    'facts: a refusal of an older layout, and of a logical value where a number belongs (no file holds one)': (
+        ('facts.py', 176, 3), ('facts.py', 179, 3), ('facts.py', 195, 1)),
+    'facts: saved_rows is never called': (('facts.py', 519, 2),),
     'facts: no end_age override; no empty price path, which only a plan with no years would have (the reader '
     'refuses one); every plan year has a step of 1 or more, so step > 0 never fails': (
-        ('facts.py', 338, 1), ('facts.py', 353, 1), ('facts.py', 560, 1)),
+        ('facts.py', 340, 1), ('facts.py', 357, 1), ('facts.py', 566, 1)),
     'plan_inputs: an override read through the cell lookup': (('plan_inputs.py', 102, 1),),
     'plan_inputs: a refusal of a sheet, a dated return, a workbook layout, a share or a rate, or a failed read': (
         ('plan_inputs.py', 119, 1), ('plan_inputs.py', 141, 1), ('plan_inputs.py', 142, 2), ('plan_inputs.py', 159, 3),
@@ -819,126 +826,298 @@ NOT_TAKEN: dict[str, tuple[tuple[str, int, int], ...]] = {
 }
 
 
-# The seeded VBA mutants: (module, text, replacement), and, for each household of ``MUTANT_HOUSEHOLDS``
-# the mutant moves, fields it must move there. Each is one wrong port a reviewer could miss, and the
-# households a mutant moves are exactly those named. Most are caught by one or two households of the
-# whole fixture; naming them here makes each such household required: a household removed from the
-# fixture, or changed so it no longer takes the arm, fails this test. One mutant at least for each rule
-# class of the K-3 design: a year off by one, Int for Fix, negative zero, a swapped spouse row, a dropped
-# Rules flag, a present flag ignored, a division regrouped, a Long where a Double is needed, a constant
-# of the wrong group, a sum in another order and a wrong code.
-CARE = fixture.CARE_AND_FIXED
-KS_SURVIVOR = 'x-ks-joint-survivor-health'
-LATE_OPEN = 'x-tx-single-late-open'
-MUTANT_HOUSEHOLDS = ('texas-example', fixture.ABSENT_ROWS, fixture.SIGNED_ZERO, KS_SURVIVOR, fixture.LATE_MARKETPLACE,
-                     'older-joint-survivor', LATE_OPEN, 'x-fl-joint-hsa-limit-aca', 'older-single-profile', CARE)
-MEDICAL_SUM = ('        medical = 0\n        medical = medical + mCell(H_OWN)\n        medical = medical + mCell(H_PARTNER)\n'
-               '        medical = medical + mCell(H_DENTAL)\n        medical = medical + mCell(H_PARTNER_DENTAL)\n'
-               '        medical = medical + mCell(H_OUT_OF_POCKET)\n        medical = medical + mCell(H_CARE)\n')
-MUTANTS: dict[str, tuple[str, str, str, dict[str, list[str]]]] = {
-    'Int, not Fix, makes a fraction whole': (
-        'EnginePlan', 'w = Fix(x)', 'w = Int(x)',
-        {fixture.SIGNED_ZERO: ['Opening!first_ira_year_primary', 'Opening!first_ira_year_spouse']}),
-    'the whole-number rule keeps a negative zero': (
-        'EnginePlan', '    If w = 0 Then w = 0\n', '', {fixture.SIGNED_ZERO: ['Opening!first_ira_year_primary']}),
-    'max keeps its second argument on a tie': (
-        'EngineFacts', 'If b > a Then MaxOf = b', 'If b >= a Then MaxOf = b', {fixture.SIGNED_ZERO: ['Year!deferral']}),
-    "the spouse's dental premium priced for the primary": (
-        'EngineFacts', 'mCell(H_DENTAL) = Entered(112) * index', 'mCell(H_DENTAL) = Entered(113) * index',
-        {name: ['Year!medical', 'Year!qualified_medical']
-         for name in (KS_SURVIVOR, 'older-joint-survivor', 'older-single-profile', CARE)}),
-    "the spouse's flag dropped from the legacy Medicare count": (
-        'EngineFacts', 'If age >= 65 Then legacy = 1 + OneIf(hasSpouse And spouseAge >= 65)',
-        'If age >= 65 Then legacy = 1', {fixture.ABSENT_ROWS: ['Year!legacy_irmaa_count']}),
-    'the guideline table is read only before its own year': (
-        'EngineFacts', 'If mYearOf(k) <= EnginePlan_Law(214, COLUMN_A) Then',
-        'If mYearOf(k) < EnginePlan_Law(214, COLUMN_A) Then', {fixture.LATE_MARKETPLACE: ['Year!aca_guideline']}),
-    'the older single-filer test one year late': (
-        'EngineFacts', '(EnginePlan_Whole(Entered(8)) + stepAt - 2 > ', '(EnginePlan_Whole(Entered(8)) + stepAt - 1 > ',
-        {'older-joint-survivor': ['Year!irmaa_single']}),
-    'the projected single-filer test one year late': (
-        'EngineFacts', '(EnginePlan_Whole(Entered(8)) + (stepAt - 2) > ',
-        '(EnginePlan_Whole(Entered(8)) + (stepAt - 1) > ',
-        {KS_SURVIVOR: ['Year!irmaa_single'], CARE: ['Year!irmaa_single']}),
-    'the fixed expense paid in full in its last year': (
-        'EngineFacts', 'If mYearOf(k) < Entered(39) Then', 'If mYearOf(k) <= Entered(39) Then',
-        {LATE_OPEN: ['Year!core_spending', 'Year!flexible_base'], CARE: ['Year!core_spending', 'Year!flexible_base']}),
-    'the opening price index one year short': (
-        'EngineFacts', 'openingIndex = EngineFacts_Compound(1 + baseRate, openingYear - BASE_YEAR)',
-        'openingIndex = EngineFacts_Compound(1 + baseRate, MaxOf(0, openingYear - BASE_YEAR - 1))',
-        {LATE_OPEN: ['Year!tax_index', 'Policy!federal_deduction']}),
-    "the spouse's exchange flag read from the primary's row": (
-        'EngineFacts', 'If Entered(117) = 1 Then', 'If Entered(116) = 1 Then',
-        {'x-fl-joint-hsa-limit-aca': ['Year!aca_actual', 'Year!aca_benchmark', 'Year!aca_guideline']}),
-    "the spouse's Part A premium read from the primary's row": (
-        'EngineFacts', 'partner = Premium(k, spouse, 109, 111, 103, 107)',
-        'partner = Premium(k, spouse, 108, 111, 103, 107)', {KS_SURVIVOR: ['Year!medical'], CARE: ['Year!medical']}),
-    "the spouse's Medicare age read from the primary's row": (
-        'EngineFacts', 'If mSpouseAge(k) >= Entered(105) Then spouse = 1',
-        'If mSpouseAge(k) >= Entered(104) Then spouse = 1',
-        {'older-joint-survivor': ['Year!medical', 'Year!medicare_count', 'Year!qualified_medical']}),
-    'the dated-history Rules flag dropped': (
-        'EngineFacts', 'If EnginePlan_Rule(RULE_DATED_HISTORY) Then', 'If True Then',
-        {'older-single-profile': ['Year!irmaa_single']}),
-    'the healthcare inflation row ignored when it is present': (
-        'EngineFacts', 'If EnginePlan_Has(132) Then', 'If False Then',
-        {LATE_OPEN: ['Year!medical', 'Year!medical_index', 'Year!qualified_medical']}),
-    'the part-year fixed spending regrouped': (
-        'EngineFacts', 'fixed = Entered(38) * Entered(40) / MonthsInYear()',
-        'fixed = Entered(38) * (Entered(40) / MonthsInYear())', {CARE: ['Year!core_spending', 'Year!flexible_base']}),
-    'the part-year fixed fact regrouped': (
-        'EngineFacts', 'fixed = Entered(38) * fixedFactor\n',
-        'fixed = Entered(38) * fixedFactor: If mCell(P_YEAR) = Entered(39) Then fixed = Entered(38) * Entered(40) / '
-        'MonthsInYear()\n', {CARE: ['Year!fixed_spending', 'Year!flexible_base']}),
-    'the part-year fixed factor held in a Long': (
-        'EngineFacts', '    Dim fixedFactor As Double', '    Dim fixedFactor As Long',
-        {LATE_OPEN: ['Year!fixed_spending', 'Year!flexible_base'], CARE: ['Year!fixed_spending', 'Year!flexible_base']}),
-    'the state loss stored at a constant of the assumptions group': (
-        'EngineFacts', 'mOpening(OPENING_STATE_LOSS) = Entered(128)', 'mOpening(ASSUME_YEARS) = Entered(128)',
-        {fixture.SIGNED_ZERO: ['Opening!state_loss']}),
-    'long-term care added first to the medical sum': (
-        'EngineFacts', MEDICAL_SUM, MEDICAL_SUM.replace('        medical = medical + mCell(H_CARE)\n', '').replace(
-            '        medical = 0\n', '        medical = 0\n        medical = medical + mCell(H_CARE)\n'),
-        {CARE: ['Year!medical']}),
-    'the qualified medical sum regrouped': (
-        'EngineFacts', 'qualified = mCell(H_DENTAL) + mCell(H_PARTNER_DENTAL) + mCell(H_CARE) * Entered(124)',
-        'qualified = mCell(H_DENTAL) + (mCell(H_PARTNER_DENTAL) + mCell(H_CARE) * Entered(124))',
-        {CARE: ['Year!qualified_medical']}),
-    'coverage choice 4 coded as Other, not Marketplace': (
-        'EngineFacts', '        ElseIf choice = 4 Then\n            Coverage = CODE_COVERAGE_MARKETPLACE',
-        '        ElseIf choice = 4 Then\n            Coverage = CODE_COVERAGE_OTHER',
-        {fixture.LATE_MARKETPLACE: ['Year!aca_actual', 'Year!aca_benchmark']}),
-}
-# A price index compounded one year short moves the indexes of every household.
-SHORT_INDEX = ('EngineFacts', '    For k = 1 To times\n        result = result * factor',
-               '    For k = 2 To times\n        result = result * factor')
-# Seeded changes the whole fixture does not catch, measured once in LibreOffice on all households, by
-# reason. An equivalent change cannot be caught by any fixture; the others are gaps a wrong port could
-# pass through.
-EQUIVALENT_MUTANTS = {
-    'x * y for y * x in the compound loop': 'IEEE multiplication commutes',
-    'a running product for compound off the entered rate': 'the design makes the two equal',
-    "the primary's and the spouse's premiums added in the other order": 'the first two adds from zero are exact',
-    'Bridge for Pre-Medicare, and the phase boundary at 60 moved': 'no fact reads a phase other than Working',
-    'Not covered for None': 'no fact reads either code; only Marketplace and COBRA are read',
-    'the opening year held in a Long': 'the opening year is whole',
-    'ASSUME_YEARS for OPENING_YEAR + 12, and FACT_STEP for POLICY_LOSS_LIMIT': (
-        'each group is its own array, and the two constants have the same value'),
-    'a never-enrolled age compared with <=': 'no plan reaches age 126',
-    'the best benefit index replaced on a tie': 'a tie keeps the same value',
-    'the last one-off match, not the first': 'the exporter refuses duplicate years',
-}
-SURVIVING_MUTANTS = {
-    'the asset mix summed from the last class': 'no mix rounds differently in reverse order',
-    'max(core - fixed, 0) for max(0, core - fixed)': 'no year has core spending of negative zero',
-    'a dropped + 0 that turns a negative zero positive (out-of-pocket, Marketplace, capacity, budget)': (
-        'no negative zero reaches those four sums'),
-    'a law rate step written -(prior - rate)': 'no law step is a tie, where the sign of zero would differ',
-    'a surcharge tier times 12 regrouped': 'every surcharge tier is exact in either grouping',
-    'the SEPP age test with <= 60': 'no SEPP owner is exactly 60 in a plan year',
-    'text compared without case': 'no text input differs only in case',
-    'an uncovered older single filer counted as single': 'no older-layout plan reaches that arm',
-}
+
+class Constructed(TestCase):
+    """The households built for one rule each hold what the rule needs, so the rule's mutant can be caught."""
+
+    def test_the_uneven_mix_rounds_differently_in_reverse_order(self) -> None:
+        # The left-to-right rule of the asset mix: every account return and brokerage yield of this
+        # household changes when its products are added from the last asset. No other household has one.
+        differing = {}
+        for name, inputs in Fixture.households.items():
+            forward, backward = fixture.mix_sums(inputs), fixture.mix_sums(inputs, reverse=True)
+            self.assertEqual(len(forward), 12)
+            computed = facts.assumptions(inputs)
+            self.assertEqual(list(map(fixture.bits, forward)), list(map(fixture.bits, (
+                *computed.returns_working, *computed.yields_working, *computed.returns_retired,
+                *computed.yields_retired))), name)
+            if forward != backward:
+                differing[name] = sum(one != other for one, other in zip(forward, backward))
+        self.assertEqual(differing, {fixture.UNEVEN_MIX: 12})
+        mix = Fixture.households[fixture.UNEVEN_MIX].allocation
+        rows = [*mix.working, *mix.retirement]
+        self.assertEqual((len(set(rows)), {round(sum(row), 12) for row in rows}), (8, {1.0}))
+        self.assertEqual(len({inputs.allocation.working + inputs.allocation.retirement
+                              for inputs in Fixture.households.values()}), 4)
+        # The search refuses a plan in which it finds no such mix: one with every mean and yield zero.
+        flat = replace(mix, means=(0.0,) * 5, qualified_yields=(0.0,) * 5, ordinary_yields=(0.0,) * 5)
+        with self.assertRaisesRegex(ValueError, 'No whole-percent mix of this plan rounds differently'):
+            fixture.uneven_mix(replace(Fixture.households['texas-example'], allocation=flat))
+
+    def test_the_other_law_surcharges_depend_on_their_grouping_and_one_rate_step_is_a_tie(self) -> None:
+        def regrouped(law: Any) -> list[int]:
+            """The surcharge rows whose annual amount differs when each part is multiplied by 12 first."""
+            return [row for row in facts.SURCHARGE_ROWS
+                    if (law[f'C{row}'] + law[f'D{row}']) * 12 != law[f'C{row}'] * 12 + law[f'D{row}'] * 12]
+
+        found = {name: regrouped(inputs.law) for name, inputs in Fixture.households.items() if regrouped(inputs.law)}
+        self.assertEqual(found, {fixture.OTHER_LAW: [91, 92, 94]})
+        cells = facts.law_cells(Fixture.households[fixture.OTHER_LAW])
+        for row in found[fixture.OTHER_LAW]:
+            self.assertEqual(cells[f'E{row}'], (cells[f'C{row}'] + cells[f'D{row}']) * 12)
+        # A rate step of zero is +0.0 as ``rate - prior`` and -0.0 as ``-(prior - rate)``: only a tie tells them apart.
+        ties = {name: [f'D{row}' for start, length in facts.BRACKET_TABLES for row in range(start + 1, start + length)
+                       if inputs.law[f'B{row}'] == inputs.law[f'B{row - 1}']]
+                for name, inputs in Fixture.households.items()}
+        self.assertEqual({name: places for name, places in ties.items() if places}, {fixture.OTHER_LAW: ['D10']})
+        self.assertEqual(fixture.OTHER_LAW_TIE, ('B10', 'B9'))
+        self.assertEqual((fixture.bits(cells['D10']), fixture.bits(-(cells['B9'] - cells['B10']))),
+                         (fixture.bits(0.0), fixture.bits(-0.0)))
+
+    def test_the_early_withdrawal_households_sit_on_both_bounds_of_the_window(self) -> None:
+        def window(name: str, *, at_most: bool = False, years: int = 5) -> list[int]:
+            """The owner ages with the window open, by Python's rule or with one bound of it changed."""
+            inputs = Fixture.households[name]
+            entered = inputs.values
+            owner = int(entered[97]) - 1
+            start = int(entered[8 + owner]) + max(1, int(entered[10]) - int(entered[8]))
+            ages = [year.owner_age for year in facts.plan_facts(inputs).years
+                    if entered[68] == 1 and not year.working and (start <= 60 if at_most else start < 60)
+                    and year.owner_age < max(60, start + years)]
+            if not at_most and years == 5:
+                self.assertEqual(ages, [year.owner_age for year in facts.plan_facts(inputs).years if year.sepp_window])
+            return ages
+
+        elected = {name: window(name) for name, inputs in Fixture.households.items() if inputs.values.get(68) == 1}
+        self.assertEqual(elected, {'x-fl-joint-sepp-spouse-owner': list(range(51, 60)),
+                                   fixture.OWNER_DIES: [], fixture.SEPP_AT_60: [],
+                                   fixture.SEPP_FROM_57: [57, 58, 59, 60, 61]})
+        # At exactly 60 the window is closed; a test written ``<= 60`` would open it for five years.
+        self.assertEqual(window(fixture.SEPP_AT_60, at_most=True), [60, 61, 62, 63, 64])
+        # From 57 the window ends at 62, five years on and past 60; a year short shows only there.
+        self.assertEqual(window(fixture.SEPP_FROM_57, years=4), [57, 58, 59, 60])
+        self.assertEqual(window('x-fl-joint-sepp-spouse-owner', years=4), list(range(51, 60)))
+
+    def test_the_unpublished_households_price_from_the_older_rows(self) -> None:
+        switch = Counter(inputs.law.get('B219') for inputs in Fixture.households.values())
+        self.assertEqual(switch, {1: HOUSEHOLDS - 2, 0: 2})
+        names = fact_fields.VALUES['policy']
+        moved: dict[str, int] = {}
+        for name, source in ((fixture.UNPUBLISHED_SINGLE, 'texas-example'), (fixture.UNPUBLISHED_JOINT, 'tx-joint')):
+            one, other = Fixture.rows[source], Fixture.rows[name]
+            self.assertEqual(list(one), list(other))
+            differing = Counter(parity_fields.FACT_FIELDS[key[3] - 1] for key in one
+                                if fixture.bits(one[key]) != fixture.bits(other[key]))
+            # Only federal policy values move: no fact reads the switch.
+            self.assertTrue(all(field.startswith('Policy!') for field in differing), differing)
+            moved[name] = len(differing)
+            inputs = Fixture.households[name]
+            self.assertEqual({year.filing_status for year in facts.plan_facts(inputs).years},
+                             {'Single' if name == fixture.UNPUBLISHED_SINGLE else 'MFJ'})
+            # The amounts are the table's older rows times the tax index alone, each read as ``for_year`` gives it.
+            tables = TaxTables.from_cells(facts.law_cells(inputs), state_policy=inputs.state_policy)
+            year = facts.plan_facts(inputs).years[3]
+            policy = dict(zip(names, fixture.federal_policy(tables, year), strict=True))
+            single = name == fixture.UNPUBLISHED_SINGLE
+            self.assertEqual(policy['payroll_wage_cap'], inputs.law['B51'] * year.tax_index)
+            self.assertEqual(policy['amt_threshold'], inputs.law['B85'] * year.tax_index)
+            self.assertEqual(policy['amt_exemption'], inputs.law['B174' if single else 'B80'] * year.tax_index)
+            self.assertEqual(policy['amt_phaseout'], inputs.law['B175' if single else 'B81'] * year.tax_index)
+            self.assertEqual(policy['federal_deduction'], inputs.law['B171' if single else 'B23'] * year.tax_index)
+            self.assertEqual(policy['ordinary_floor_2'], inputs.law['C145' if single else 'C7'] * year.tax_index)
+            self.assertEqual(policy['gains_floor_2'], inputs.law['C155' if single else 'C18'] * year.tax_index)
+        self.assertEqual(moved, UNPUBLISHED_FIELDS_MOVED)
+
+    def test_the_vba_arms_no_plan_year_reaches_are_named(self) -> None:
+        # Two arms of the VBA port are for a plan year before 2027, and the fixture has none: the premium
+        # contribution bands of row 204 (EnginePolicy) and the Roth phase-out rows 256 to 259 with rows 61
+        # and 62 times the tax index (EngineFacts). A wrong port there passes; each has a seeded mutant
+        # that is named as a gap.
+        first = min(year.year for inputs in Fixture.households.values() for year in facts.plan_facts(inputs).years)
+        self.assertEqual(first, 2027)
+        dead = sorted(mutant.label for mutant in mutants.SEEDED if mutant.kind == 'dead-arm')
+        self.assertEqual(dead, ['aca_bands_before_2027_row', 'roth_rows_before_2027'])
+        self.assertLessEqual(set(dead), set(mutants.GAPS))
+        sources = parity.loader_sources()
+        self.assertIn('    first = 204\n    If calendarYear >= FIRST_PUBLISHED_YEAR Then first = 221\n', sources['EnginePolicy'])
+        self.assertIn('        If mCell(P_YEAR) >= FIRST_PUBLISHED_YEAR Then\n', sources['EngineFacts'])
+
+
+# How many policy fields move when the switch Tax_Tables!B219 is 0, by household.
+UNPUBLISHED_FIELDS_MOVED = {fixture.UNPUBLISHED_SINGLE: 13, fixture.UNPUBLISHED_JOINT: 13}
+
+
+class Refusals(TestCase):
+    """The inputs both engines refuse: Python's answer to each case, and that no household holds such an input."""
+
+    def test_python_answers_each_refusal_case_as_pinned(self) -> None:
+        folder = Fixture.folder / fixture.REFUSALS
+        self.assertEqual(sorted(path.name for path in folder.iterdir()), sorted(fixture.REFUSAL_FILES))
+        cases = fixture.REFUSAL_CASES
+        self.assertEqual((folder / 'cases.txt').read_text(encoding='ascii').splitlines(), [case.line() for case in cases])
+        python = dict(line.split(': ', 1) for line in (folder / 'python.txt').read_text(encoding='ascii').splitlines())
+        expected = dict(line.split(': ', 1) for line in (folder / 'expected.txt').read_text(encoding='ascii').splitlines())
+        self.assertEqual((list(python), list(expected)), ([case.label for case in cases],) * 2)
+        reasons = Counter(answer.removeprefix(f'Error {fixture.ENGINE_ERROR}: ') for answer in python.values())
+        self.assertEqual(reasons, {
+            'Each inflation rate must be finite and greater than -100%.': 4,
+            'The entered inflation rate must be finite and greater than -100%.': 6,
+            'An entered coverage choice must be a whole number from 0 to 4.': 3,
+            'The account owner must be the primary or the spouse.': 5,
+            'A price index cannot be compounded a negative number of times.': 1,
+            'The inflation path must give one rate for each plan year.': 2,
+            'Inputs row 44 needs a number.': 1, 'Inputs row 53 needs a number.': 1, 'Tax_Tables!B6 needs a number.': 1,
+            'none': 5})
+        self.assertEqual((len(cases), len(cases) - reasons['none']), (REFUSALS, REFUSED))
+        # The VBA engine names no row and no cell (port rule 16), so three reasons are worded differently.
+        worded = {label: expected[label] for label in python if python[label] != expected[label]}
+        self.assertEqual(worded, {
+            'blank-inputs-row': f'Error {fixture.ENGINE_ERROR}: An Inputs row that must be a number is not one.',
+            'text-in-inputs-row': f'Error {fixture.ENGINE_ERROR}: An Inputs row that must be a number is not one.',
+            'blank-law-cell': f'Error {fixture.ENGINE_ERROR}: A law cell that must be a number is not one.'})
+        self.assertEqual(len(worded), WORDED_DIFFERENTLY)
+        plan = (ROOT / 'tools' / 'vba' / 'engine' / 'EnginePlan.bas').read_text(encoding='ascii')
+        for _, reason in fixture.WORDED_DIFFERENTLY:
+            self.assertEqual(plan.count(f'Refuse "{reason}"'), 1)
+        types = (ROOT / 'tools' / 'vba' / 'engine' / 'EngineTypes.bas').read_text(encoding='ascii')
+        self.assertIn(f'Public Const ENGINE_ERROR As Long = {fixture.ENGINE_ERROR}\n', types)
+        # Every other reason is in the VBA facts word for word.
+        source = (ROOT / 'tools' / 'vba' / 'engine' / 'EngineFacts.bas').read_text(encoding='ascii')
+        for reason in reasons:
+            if reason != 'none' and ' needs a number.' not in reason:
+                self.assertIn(f'Refuse "{reason}"', source)
+
+    def test_a_case_that_stops_python_some_other_way_is_not_a_refusal(self) -> None:
+        inputs = Fixture.households[fixture.REFUSAL_HOUSEHOLD]
+        files = fixture.refusal_files(fixture.plan_blocks(inputs, fixture.price_path(fixture.REFUSAL_HOUSEHOLD, inputs)))
+        identity = fixture.identity_blocks(inputs)
+        case = fixture.RefusalCase('owner-3', False, 'inputs.txt', fixture.PLAN_BLOCK, 97, 3.0)
+        self.assertEqual(fixture.refusal_answer(case, files, identity),
+                         f'Error {fixture.ENGINE_ERROR}: The account owner must be the primary or the spouse.')
+        with patch.object(facts, 'plan_facts', side_effect=IndexError('tuple index out of range')), \
+                self.assertRaises(IndexError):
+            fixture.refusal_answer(case, files, identity)
+        with self.assertRaisesRegex(ValueError, 'low 32 bits are zero'):
+            fixture.RefusalCase('a-tenth', False, 'inputs.txt', fixture.PLAN_BLOCK, 14, 0.1).line()
+        with self.assertRaisesRegex(ValueError, 'changes the Plan block or the Samples block'):
+            fixture.refusal_answer(fixture.RefusalCase('law', False, 'inputs.txt', 2, 6, 1.0), files, identity)
+
+    def test_no_household_holds_an_input_the_new_refusals_refuse(self) -> None:
+        # The entered rate and the account owner are refused in Python since this unit. Every household of the
+        # fixture has a finite entered rate above -100% and an owner of 1 or 2, so no recorded figure moves.
+        owners = Counter(repr(inputs.values.get(97)) for inputs in Fixture.households.values())
+        self.assertEqual(owners, {'1': HOUSEHOLDS - 4, '2': 4})
+        rates = [inputs.values[14] for inputs in Fixture.households.values()]
+        self.assertTrue(all(math.isfinite(rate) and rate > -1 for rate in rates))
+        self.assertEqual((min(rates), max(rates)), (0, 0.05))
+
+    def test_an_answer_that_differs_is_counted_and_named(self) -> None:
+        with TemporaryDirectory() as scratch:
+            folder = Path(scratch).resolve()
+            (folder / fixture.REFUSALS).mkdir()
+            expected = (Fixture.folder / fixture.REFUSALS / 'expected.txt').read_text(encoding='ascii')
+            (folder / fixture.REFUSALS / 'expected.txt').write_text(expected, encoding='ascii')
+            self.assertEqual(fixture.compare_refusals(folder, REFUSALS),
+                             (REFUSALS, [f'expected {line!r}, got nothing' for line in expected.splitlines()]))
+            (folder / fixture.REFUSALS / 'actual.txt').write_text(expected, encoding='ascii')
+            self.assertEqual(fixture.compare_refusals(folder, REFUSALS), (REFUSALS, []))
+            self.assertEqual(fixture.compare_refusals(folder, REFUSALS - 1), (REFUSALS, [
+                f'the manifest counts {REFUSALS - 1} refusal cases and expected.txt holds {REFUSALS}']))
+            lines = expected.splitlines()
+            (folder / fixture.REFUSALS / 'actual.txt').write_text(
+                ''.join(f'{line}\n' for line in ['rate-plus-infinity: none', *lines[1:], 'one-more: none']), encoding='ascii')
+            self.assertEqual(fixture.compare_refusals(folder, REFUSALS)[1], [
+                f"expected {lines[0]!r}, got 'rate-plus-infinity: none'", "expected nothing, got 'one-more: none'"])
+            self.assertEqual(fixture.compare_refusals(folder / 'none', 0), (0, []))
+
+
+class Mutants(TestCase):
+    """The seeded mutants are defined against today's modules, and the review's verdict fails for each wrong ending."""
+
+    def test_every_seeded_mutant_changes_one_text_of_a_module_as_written(self) -> None:
+        sources = parity.loader_sources()
+        labels = [mutant.label for mutant in mutants.SEEDED]
+        self.assertEqual(len(set(labels)), len(labels))
+        changes = set()
+        for mutant in (*mutants.SEEDED, *(mutant for mutant, _ in mutants.REFUSAL_MUTANTS)):
+            with self.subTest(mutant.label):
+                changed = mutant.apply(sources)
+                self.assertEqual([name for name in sources if changed[name] != sources[name]], [mutant.module])
+                changes.add((mutant.module, mutant.text, mutant.replacement))
+        self.assertEqual(len(changes), len(mutants.SEEDED) + len(mutants.REFUSAL_MUTANTS))
+        with self.assertRaisesRegex(ValueError, 'occurs 0 times in EngineFacts, not once'):
+            mutants.Mutant('absent', 'other', 'EngineFacts', 'no such text', '').apply(sources)
+        named = (mutants.EQUIVALENT, mutants.GAPS, mutants.REFUSED)
+        self.assertEqual([len(one) for one in named], list(MUTANT_COUNTS[1:4]))
+        self.assertEqual((len(labels), len(labels) - sum(map(len, named))), (MUTANT_COUNTS[0], MUTANT_COUNTS[4]))
+        self.assertEqual(sum(len(set(one) & set(other)) for one in named for other in named if one is not other), 0)
+        self.assertLessEqual({*mutants.EQUIVALENT, *mutants.GAPS, *mutants.REFUSED, *mutants.PINNED}, set(labels))
+        self.assertTrue(all(len(reason) > 20 for one in named for reason in one.values()))
+        print(f'\nfacts mutants: {MUTANT_COUNTS[0]} seeded; named to end as {MUTANT_COUNTS[4]} caught by field, '
+              f'{MUTANT_COUNTS[3]} by a refusal, {MUTANT_COUNTS[1]} equivalent and {MUTANT_COUNTS[2]} gaps; '
+              f'{len(mutants.PINNED) + 1} run on every pull request')
+
+    def test_every_household_a_pinned_mutant_needs_is_in_the_fixture(self) -> None:
+        # Without LibreOffice: a household the mutant test requires cannot leave the fixture unnoticed.
+        self.assertLessEqual(set(mutants.HOUSEHOLDS), set(Fixture.households))
+        self.assertEqual(len(set(mutants.HOUSEHOLDS)), len(mutants.HOUSEHOLDS))
+        needed = {name for expected in mutants.PINNED.values() for name in expected}
+        self.assertEqual(needed, set(mutants.HOUSEHOLDS) - {'texas-example'})
+        self.assertTrue(all(fields_moved for expected in mutants.PINNED.values() for fields_moved in expected.values()))
+        # A pinned mutant must be caught by field, so it is none of the ones named to pass or to stop a household.
+        self.assertFalse({*mutants.PINNED, mutants.SHORT_INDEX} & {*mutants.EQUIVALENT, *mutants.GAPS, *mutants.REFUSED})
+        self.assertNotIn(mutants.SHORT_INDEX, mutants.PINNED)
+        cases = {case.label for case in fixture.REFUSAL_CASES}
+        self.assertTrue(all(named and set(named) <= cases for _, named in mutants.REFUSAL_MUTANTS))
+
+    def test_the_review_fails_for_each_mutant_that_ends_another_way(self) -> None:
+        def ended(label: str) -> mutants.Run:
+            """The run the lists of the module name for one mutant."""
+            if label in mutants.EQUIVALENT or label in mutants.GAPS:
+                return mutants.Run(label, 'whole', 'passes')
+            return mutants.Run(label, 'pinned', 'refusal' if label in mutants.REFUSED else 'field', {'texas-example': ['x']})
+
+        good = [mutants.Run('baseline', 'whole', 'passes'), *(ended(mutant.label) for mutant in mutants.SEEDED)]
+        self.assertEqual(mutants.problems(good), [])
+        self.assertIn(f'{MUTANT_COUNTS[0]} of {MUTANT_COUNTS[0]} seeded mutants run: {MUTANT_COUNTS[4]} fail by field and '
+                      f'{MUTANT_COUNTS[3]} by a refusal ({MUTANT_COUNTS[4] + MUTANT_COUNTS[3]} caught); '
+                      f'{MUTANT_COUNTS[1] + MUTANT_COUNTS[2]} pass on the whole fixture, {MUTANT_COUNTS[1]} named '
+                      f'equivalent and {MUTANT_COUNTS[2]} named gaps; 0 ended another way', mutants.counts(good))
+        gap, caught, stopped = next(iter(mutants.GAPS)), mutants.SHORT_INDEX, next(iter(mutants.REFUSED))
+
+        def with_run(run: mutants.Run) -> list[str]:
+            """The problems of the good review with one label's run replaced."""
+            return mutants.problems([one for one in good if one.label != run.label] + [run])
+
+        self.assertEqual(with_run(mutants.Run(gap, 'pinned', 'field')),
+                         [f'{gap}: must end as passes and ended as field on the pinned fixture (no detail)'])
+        # A mutant that passes its first stage only has not been shown to pass on the whole fixture.
+        self.assertEqual(len(with_run(mutants.Run(gap, 'pinned', 'passes'))), 1)
+        self.assertEqual(len(with_run(mutants.Run(caught, 'whole', 'passes'))), 1)
+        self.assertEqual(len(with_run(mutants.Run(caught, 'whole', 'answers'))), 1)
+        self.assertEqual(len(with_run(mutants.Run(caught, 'pinned', 'timeout'))), 1)
+        self.assertEqual(len(with_run(mutants.Run(stopped, 'pinned', 'field'))), 1)
+        self.assertEqual(mutants.problems(good[:-1]), [f'{mutants.SEEDED[-1].label}: not run'])
+        self.assertEqual(mutants.problems(good[1:]), ['baseline: the modules as written must pass on the whole fixture'])
+        self.assertEqual(mutants.problems(good[:3], [good[1].label]), [])
+        # The whole-fixture run is a label's last word, whatever the order of the file.
+        both = [mutants.Run(gap, 'whole', 'passes'), mutants.Run(gap, 'pinned', 'passes')]
+        self.assertEqual(mutants.final(both)[gap].stage, 'whole')
+        with TemporaryDirectory() as scratch:
+            results = Path(scratch) / 'results.jsonl'
+            self.assertEqual(mutants.load(results), [])
+            results.write_text(''.join(json.dumps(asdict(run)) + '\n' for run in good), encoding='ascii')
+            self.assertEqual(mutants.load(results), good)
+            with redirect_stdout(StringIO()) as said:
+                self.assertEqual(mutants.main(['--check', scratch]), 0)
+            self.assertIn('0 ended another way', said.getvalue())
+            results.write_text(''.join(json.dumps(asdict(run)) + '\n' for run in good[:-1]), encoding='ascii')
+            with redirect_stdout(StringIO()):
+                self.assertEqual(mutants.main(['--check', scratch]), 1)
+
+
+# The seeded mutants: all, named equivalent, named gaps, named to stop a household, and the rest (caught by field).
+MUTANT_COUNTS = (103, 12, 9, 2, 80)
 
 
 class FactsInLibreOffice(TestCase):
@@ -990,167 +1169,78 @@ class FactsInLibreOffice(TestCase):
         self.assertEqual((len(report.households), report.count('compared'), report.count('differing'),
                           report.count('missing'), report.count('extra'), report.count('repeated')),
                          (HOUSEHOLDS, VALUES, 0, 0, 0, 0))
+        self.assertEqual((report.refusal_cases, report.refusals), (REFUSALS, []))
         self.assertLess(outcome.seconds, parity.FACTS_LIMIT)
-        print(f'\nfacts parity in LibreOffice: {report.summary()}, in {outcome.seconds:.1f} s '
-              f'(limit {parity.FACTS_LIMIT:.0f} s)')
+        print(f'\nfacts parity in LibreOffice: {report.summary()}; {report.refusal_summary()}, in '
+              f'{outcome.seconds:.1f} s (limit {parity.FACTS_LIMIT:.0f} s)')
 
     def test_a_port_wrong_by_one_seeded_change_fails_by_the_field_it_moves(self) -> None:
         scratch = TemporaryDirectory(prefix='engine-facts-mutants-')
         self.addCleanup(scratch.cleanup)
         folder = Path(scratch.name).resolve() / 'fixture'
-        folder.mkdir()
-        copyfile(Fixture.folder / 'manifest.txt', folder / 'manifest.txt')
-        (folder / 'households.txt').write_text(''.join(f'{name}\n' for name in MUTANT_HOUSEHOLDS), encoding='ascii')
-        for name in MUTANT_HOUSEHOLDS:
-            (folder / name).mkdir()
-            for file in ('inputs.txt', 'identity.txt', 'expected_facts.txt'):
-                copyfile(Fixture.folder / name / file, folder / name / file)
-        total = sum(len(Fixture.rows[name]) for name in MUTANT_HOUSEHOLDS)
+        total = mutants.sub_fixture(Fixture.folder, folder, mutants.HOUSEHOLDS)
+        self.assertEqual(total, sum(len(Fixture.rows[name]) for name in mutants.HOUSEHOLDS))
         moved: dict[str, dict[str, list[str]]] = {}
         # The next test needs the modules as written, whatever this one ends with.
         self.addCleanup(parity.install_profile, self.profile, parity.loader_sources())
-        for label, (module, text, replacement, _) in {**MUTANTS, 'short': (*SHORT_INDEX, {})}.items():
-            sources = parity.loader_sources()
-            self.assertEqual(sources[module].count(text), 1, label)
-            parity.install_profile(self.profile, {**sources, module: sources[module].replace(text, replacement)})
-            outcome, report = parity.run_facts(self.profile, folder, total=total)
-            if outcome.status in ('timeout', 'missing'):
-                self.settled(outcome)
-            self.assertEqual((outcome.status, outcome.detail), ('done', ''), label)
-            assert report is not None
-            self.assertFalse(report.passes, label)
-            self.assertEqual((report.count('compared'), report.count('missing'), report.count('extra')), (total, 0, 0))
-            moved[label] = {name: sorted(one.by_field) for name, one in report.households.items() if one.by_field}
-        parity.install_profile(self.profile, parity.loader_sources())
-        short = moved.pop('short')
+        for label in (*mutants.PINNED, mutants.SHORT_INDEX):
+            run = mutants.run_mutant(self.profile, folder, total, mutants.BY_LABEL[label], 'pinned')
+            if run.status in ('timeout', 'missing'):
+                self.settled(parity.Outcome(run.status, run.seconds, run.detail))
+            self.assertEqual(run.status, 'field', (label, run.detail))
+            moved[label] = run.households
+        short = moved.pop(mutants.SHORT_INDEX)
         self.assertEqual({label: sorted(found) for label, found in moved.items()},
-                         {label: sorted(expected) for label, (_, _, _, expected) in MUTANTS.items()})
-        for label, (_, _, _, expected) in MUTANTS.items():
+                         {label: sorted(expected) for label, expected in mutants.PINNED.items()})
+        for label, expected in mutants.PINNED.items():
             for name, fields_moved in expected.items():
                 self.assertLessEqual(set(fields_moved), set(moved[label][name]), (label, name))
-        self.assertEqual(sorted(short), sorted(MUTANT_HOUSEHOLDS))
+        self.assertEqual(sorted(short), sorted(mutants.HOUSEHOLDS))
         self.assertTrue(all('Year!cpi' in fields for fields in short.values()))
-        print(f'\nfacts parity in LibreOffice: {len(MUTANTS) + 1} seeded VBA mutants each fail by field on '
-              f'{len(MUTANT_HOUSEHOLDS)} households')
-
+        print(f'\nfacts parity in LibreOffice: {len(mutants.PINNED) + 1} seeded VBA mutants each fail by field on '
+              f'{len(mutants.HOUSEHOLDS)} households')
 
     def test_vba_refuses_what_python_refuses_with_the_same_reason(self) -> None:
-        """A rate that is infinity, NaN or -100%, and a coverage choice that is not 0 to 4, are refused alike."""
+        """Every refusal case is answered by the VBA facts as Python answers it, and a wrong port of a refusal is not."""
         scratch = TemporaryDirectory(prefix='engine-facts-refusals-')
         self.addCleanup(scratch.cleanup)
-        folder = Path(scratch.name).resolve()
-        name = REFUSAL_HOUSEHOLD
-        copyfile(Fixture.folder / name / 'inputs.txt', folder / 'inputs.txt')
+        folder = Path(scratch.name).resolve() / 'fixture'
+        total = mutants.sub_fixture(Fixture.folder, folder, (fixture.REFUSAL_HOUSEHOLD,))
         self.addCleanup(parity.install_profile, self.profile, parity.loader_sources())
-        parity.install_profile(self.profile, {**parity.loader_sources(), 'FactsRefusals': REFUSAL_MODULE})
-        outcome = parity.run_macro(self.profile, 'Standard.FactsRefusals.Refusals_Run',
-                                   {parity.FOLDER_VARIABLE: str(folder)}, done=folder / 'done.txt', limit=120.0,
-                                   started=folder / 'started.txt')
-        if outcome.status in ('timeout', 'missing'):
-            self.settled(outcome)
-        self.assertEqual((outcome.status, outcome.detail), ('done', ''))
-        found = (folder / 'results.txt').read_text(encoding='ascii').splitlines()
-        inputs = Fixture.households[name]
-        years = len(fixture.price_path(name, inputs))
-        python: list[str] = []
-        for label, rate in REFUSAL_RATES:
-            path = (*fixture.price_path(name, inputs)[:-1], rate)
-            python.append(f'{label}: {refusal(lambda: facts.plan_facts(inputs, path))}')
-        for label, choice in REFUSAL_CHOICES:
-            changed = fixture.changed_plan(inputs, name, {102: choice})
-            python.append(f'{label}: {refusal(lambda: facts.plan_facts(changed))}')
-        self.assertEqual(found, python)
-        self.assertEqual(sum(line.endswith(': none') for line in found), 2)
-        self.assertGreater(years, 1)
+        run = mutants.run_mutant(self.profile, folder, total, None, 'refusals')
+        if run.status in ('timeout', 'missing'):
+            self.settled(parity.Outcome(run.status, run.seconds, run.detail))
+        self.assertEqual(run.status, 'passes', run.detail)
+        expected = (folder / fixture.REFUSALS / 'expected.txt').read_text(encoding='ascii').splitlines()
+        self.assertEqual((folder / fixture.REFUSALS / 'actual.txt').read_text(encoding='ascii').splitlines(), expected)
+        self.assertEqual(len(expected), REFUSALS)
+        # Each check is shown failing: a wrong port of one refusal changes the answers to exactly the cases named.
+        for mutant, cases in mutants.REFUSAL_MUTANTS:
+            with self.subTest(mutant.label):
+                run = mutants.run_mutant(self.profile, folder, total, mutant, 'refusals')
+                self.assertEqual(run.status, 'answers', run.detail)
+                answers = (folder / fixture.REFUSALS / 'actual.txt').read_text(encoding='ascii').splitlines()
+                self.assertEqual(len(answers), REFUSALS)
+                self.assertEqual([one.split(': ')[0] for one, other in zip(expected, answers) if one != other], list(cases))
+        print(f'\nfacts refusals in LibreOffice: {REFUSALS} cases answered as Python answers them, {REFUSED} of them '
+              f'refused; {len(mutants.REFUSAL_MUTANTS)} wrong ports of a refusal each change the cases named')
 
 
-# The household the refusals change: a couple on the detailed budget with Marketplace years before Medicare.
-REFUSAL_HOUSEHOLD = 'x-mo-joint-o2-conv-aca'
-# The last rate of the Samples path, by label: the top 32 bits of a double (low half zero), or a whole rate.
-REFUSAL_RATES: tuple[tuple[str, float], ...] = (
-    ('rate +inf', math.inf), ('rate -inf', -math.inf), ('rate nan', math.nan), ('rate -1', -1.0), ('rate 0', 0.0))
-REFUSAL_CHOICES: tuple[tuple[str, float], ...] = (
-    ('choice -1', -1.0), ('choice 2.5', 2.5), ('choice 5', 5.0), ('choice 2', 2.0))
-REFUSAL_MODULE = '''Option Explicit
+class MutantReviewInLibreOffice(TestCase):
+    """The review run: every seeded mutant on the whole fixture, in two stages. About an hour of LibreOffice.
 
-' A test module: it changes one input of a loaded household and records whether the facts refuse it.
+    Run for release qualification, and after a change to the fixture or to a facts module,
+    with ``ENGINE_FACTS_ALL_MUTANTS=1``; otherwise skipped by name.
+    """
 
-' The double with these top 32 bits and a zero low half, through a scratch file (no arithmetic).
-Private Function FromBits(ByVal folderName As String, ByVal topBits As Long) As Double
-    Dim f As Integer
-    Dim lowBits As Long
-    Dim x As Double
-    f = FreeFile
-    Open folderName & "/bits.bin" For Binary As #f
-    Put #f, 1, lowBits
-    Put #f, 5, topBits
-    Get #f, 1, x
-    Close #f
-    FromBits = x
-End Function
-
-' Load the household, put x in one cell, build the facts; the error, or "none".
-Private Function Tried(ByVal folderName As String, ByVal blockIndex As Long, ByVal r As Long, ByVal x As Double, _
-                       ByVal onSamples As Boolean) As String
-    On Error GoTo Refused
-    ParityLoader_ReadBlocks folderName & "/inputs.txt"
-    If r = 0 Then r = EngineInputs_RowTotal(blockIndex)
-    EngineInputs_PutNumber blockIndex, r, 1, x
-    EnginePlan_Load
-    EngineFacts_Build onSamples
-    Tried = "none"
-    Exit Function
-Refused:
-    Tried = "Error " & CStr(Err.Number) & ": " & Err.Description
-    Resume Finished
-Finished:
-End Function
-
-' Entry point: always leaves done.txt; error.txt names a failure.
-Public Sub Refusals_Run()
-    Dim folderName As String
-    Dim found As String
-    Dim one As String
-    On Error GoTo Failed
-    folderName = Environ("ENGINE_PARITY_DIR")
-    Parity_WriteText folderName & "/started.txt", "started"
-    ParityCodec_Begin folderName
-    one = Tried(folderName, 8, 0, FromBits(folderName, 2146435072), True)
-    found = "rate +inf: " & one
-    one = Tried(folderName, 8, 0, FromBits(folderName, -1048576), True)
-    found = found & Chr(10) & "rate -inf: " & one
-    one = Tried(folderName, 8, 0, FromBits(folderName, 2146959360), True)
-    found = found & Chr(10) & "rate nan: " & one
-    one = Tried(folderName, 8, 0, -1, True)
-    found = found & Chr(10) & "rate -1: " & one
-    one = Tried(folderName, 8, 0, 0, True)
-    found = found & Chr(10) & "rate 0: " & one
-    one = Tried(folderName, 1, 102, -1, False)
-    found = found & Chr(10) & "choice -1: " & one
-    one = Tried(folderName, 1, 102, 2.5, False)
-    found = found & Chr(10) & "choice 2.5: " & one
-    one = Tried(folderName, 1, 102, 5, False)
-    found = found & Chr(10) & "choice 5: " & one
-    one = Tried(folderName, 1, 102, 2, False)
-    found = found & Chr(10) & "choice 2: " & one
-    ParityCodec_End
-    Parity_WriteText folderName & "/results.txt", found
-    Parity_WriteText folderName & "/done.txt", "done"
-    Exit Sub
-Failed:
-    Parity_WriteText folderName & "/error.txt", "Error " & CStr(Err.Number) & ": " & Err.Description
-    Parity_WriteText folderName & "/done.txt", "failed"
-End Sub
-'''
-
-
-def refusal(build: Callable[[], object]) -> str:
-    """What the VBA test module writes for one Python computation: the engine's error and reason, or none."""
-    try:
-        build()
-    except ValueError as error:
-        return f'Error 20810: {error}'
-    return 'none'
+    def test_every_seeded_mutant_ends_as_named_on_the_whole_fixture(self) -> None:
+        if os.environ.get(mutants.ALL_MUTANTS) != '1':
+            self.skipTest(f'The review run of all {len(mutants.SEEDED)} seeded mutants needs {mutants.ALL_MUTANTS}=1.')
+        scratch = TemporaryDirectory(prefix='engine-facts-review-')
+        self.addCleanup(scratch.cleanup)
+        runs = mutants.review(Path(scratch.name).resolve() / 'review', Fixture.households, say=lambda line: None)
+        print(f'\nfacts mutant review in LibreOffice: {mutants.counts(runs)}')
+        self.assertEqual(mutants.problems(runs), [])
 
 
 class FactsVerdict(TestCase):
@@ -1190,6 +1280,9 @@ class FactsVerdict(TestCase):
             (folder / name).mkdir()
             copyfile(Fixture.folder / name / 'expected_facts.txt', folder / name / 'expected_facts.txt')
             copyfile(Fixture.folder / name / 'expected_facts.txt', folder / name / 'actual_facts.txt')
+        (folder / fixture.REFUSALS).mkdir()
+        for name in ('expected.txt', 'actual.txt'):
+            copyfile(Fixture.folder / fixture.REFUSALS / 'expected.txt', folder / fixture.REFUSALS / name)
         if change is not None:
             change(folder)
         return parity.Outcome('done', 1.0), parity.compare_facts(folder, total=VALUES)
@@ -1240,7 +1333,19 @@ class FactsVerdict(TestCase):
             (folder / 'households.txt').write_text(''.join(f'{name}\n' for name in listed[:-1]), encoding='ascii')
             (folder / listed[-1] / 'actual_facts.txt').unlink()
 
-        for change in (one_unit, negative_zero, a_household_short):
+        def a_refusal_missed(folder: Path) -> None:
+            """One refusal case answered ``none``: the host built facts from an input Python refuses."""
+            path = folder / fixture.REFUSALS / 'actual.txt'
+            lines = path.read_text(encoding='ascii').splitlines()
+            place = next(place for place, line in enumerate(lines) if not line.endswith(': none'))
+            lines[place] = lines[place].split(': ')[0] + ': none'
+            path.write_text(''.join(f'{line}\n' for line in lines), encoding='ascii')
+
+        def no_refusal_answers(folder: Path) -> None:
+            """The host answered no refusal case."""
+            (folder / fixture.REFUSALS / 'actual.txt').unlink()
+
+        for change in (one_unit, negative_zero, a_household_short, a_refusal_missed, no_refusal_answers):
             with self.subTest(change.__name__):
                 self.assertEqual(self.result_of(lambda change=change: self.compared(change), required=True), (1, 0, 0, 0))
 

@@ -73,8 +73,8 @@ from shutil import which
 from tempfile import TemporaryDirectory
 
 from engine_fixture import (
-    CellValue, Key, Manifest, bits, export_values, read_ledger, read_manifest, read_values, write_blocks, write_ledger,
-    write_manifest,
+    REFUSALS, CellValue, Key, Manifest, bits, compare_refusals, export_values, read_ledger, read_manifest, read_values,
+    write_blocks, write_ledger, write_manifest,
 )
 from parity_fields import FACT_FIELDS, STUB_FIELDS
 
@@ -465,6 +465,8 @@ class FactsReport:
     the listed households that have no file of actual values, ``unlisted`` the folders that
     have one and are not listed, and ``named`` the first values that are missing, extra or
     repeated, each with its household. ``expected_total`` is the count the caller pins.
+    ``refusal_cases`` counts the refusal cases the fixture holds, and ``refusals`` names
+    each answer of the host that is not Python's.
     """
 
     expected_total: int
@@ -472,6 +474,8 @@ class FactsReport:
     absent: list[str] = field(default_factory=list)
     unlisted: list[str] = field(default_factory=list)
     named: list[str] = field(default_factory=list)
+    refusal_cases: int = 0
+    refusals: list[str] = field(default_factory=list)
 
     def count(self, what: str) -> int:
         """One count over all households: ``compared``, ``differing``, ``missing``, ``extra`` or ``repeated``."""
@@ -479,10 +483,19 @@ class FactsReport:
 
     @property
     def passes(self) -> bool:
-        """The gate: every listed household exact, no other folder, and the pinned count compared."""
+        """The gate: every listed household exact, no other folder, the pinned count compared, every refusal alike."""
+        return self.values_pass and not self.refusals
+
+    @property
+    def values_pass(self) -> bool:
+        """The gate without the refusal cases: every listed household exact and the pinned count compared."""
         return (bool(self.households) and not self.absent and not self.unlisted
                 and all(report.exact for report in self.households.values())
                 and self.count('compared') == self.expected_total)
+
+    def refusal_summary(self) -> str:
+        """One line with the count of refusal cases and of answers that differ."""
+        return f'{self.refusal_cases} refusal cases, {len(self.refusals)} answered differently'
 
     def summary(self) -> str:
         """One line with every count."""
@@ -498,7 +511,8 @@ class FactsReport:
 
     def lines(self) -> list[str]:
         """Everything a reader needs to find a failure: the summary, then each named value."""
-        return [self.summary(), *self.differences(), *self.named,
+        return [self.summary(), *self.differences(), *self.named, self.refusal_summary(),
+                *(f'refusal case: {line}' for line in self.refusals),
                 *(f'{name}: no actual_facts.txt' for name in self.absent),
                 *(f'{name}: has actual_facts.txt and is not a listed household' for name in self.unlisted)]
 
@@ -532,6 +546,7 @@ def compare_facts(folder: Path, *, total: int) -> FactsReport:
                              for key in keys]
     report.unlisted = sorted(path.parent.name for path in folder.glob('*/actual_facts.txt')
                              if path.parent.name not in listed)
+    report.refusal_cases, report.refusals = compare_refusals(folder, manifest.counts.get('refusals', 0))
     return report
 
 
@@ -548,7 +563,8 @@ def run_facts(profile: Path, folder: Path, *, total: int,
     """Run the VBA facts on an exported facts fixture and compare every value with Python.
 
     The profile must hold ``loader_sources()``: every kernel and harness module. The macro
-    reads ``households.txt`` and writes ``actual_facts.txt`` into each household folder.
+    reads ``households.txt`` and writes ``actual_facts.txt`` into each household folder,
+    and answers the refusal cases the manifest counts into ``refusals/actual.txt``.
     While a facts module is not in the module list no process is started and the outcome
     is ``failed`` with ``NOT_WRITTEN`` and the missing names.
     """
@@ -556,8 +572,8 @@ def run_facts(profile: Path, folder: Path, *, total: int,
     if missing:
         return Outcome('failed', 0.0, f'{NOT_WRITTEN}: {", ".join(missing)}'), None
     read_manifest(folder, FACT_FIELDS)
-    for stale in folder.glob('*/actual_facts.txt'):
-        stale.unlink()
+    for stale in (*folder.glob('*/actual_facts.txt'), folder / REFUSALS / 'actual.txt'):
+        stale.unlink(missing_ok=True)
     outcome = run_macro(profile, FACTS_ENTRY, {FOLDER_VARIABLE: str(folder)}, done=folder / 'done.txt', limit=limit,
                         started=folder / 'started.txt')
     if outcome.status != 'done':
