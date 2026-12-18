@@ -745,6 +745,7 @@ HOLDERS = {
     'tests/multi_state_native_acceptance.py': (RECONCILE, WAITS),
     'tests/native_capture_acceptance.py': (SHEET,),
     'tests/native_excel_acceptance.py': (WAITS,),
+    'tests/native_filing_bootstrap_acceptance.py': (RECONCILE,),
     'tests/native_model_acceptance.py': (SHEET,),
     'tests/one_time_expense_acceptance.py': (SHEET,),
     'tests/ordered_inputs_acceptance.py': (RECONCILE,),

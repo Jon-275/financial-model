@@ -18,6 +18,8 @@ from irmaa_return_history_acceptance import COMMON, build
 from native_bootstrap import MarketTapeReceipt, _read_plan, compare_filing_candidate, read_filing_candidate
 from native_capture import CAPACITY, FIRST, LAST, SHEET, SIGNATURE
 from native_funding_paths import DATA_SHEET, FIRST_ROW, LAST_ROW
+from risk_engine.annual import reconcile
+from risk_engine.native_annual import NativeAnnualModel
 from risk_engine.paths import ReturnPath
 from workbook_recalc import recalculate
 from xlsx_acceptance import prepare_xlsx
@@ -98,6 +100,27 @@ def verify_report(source: Path, output: Path, original_digest: str, *, pairs: in
     assert len(funding_ids) == 3 and funding_ids.issubset(range(1, pairs + 1))
 
 
+# The receipt's base fields and the reconcile figure each one carries.
+BASE_FIELDS = ('years', 'values_compared', 'first_yielding_sale_year', 'known_h2_years', 'known_h2_values',
+               'known_h2_values_differing', 'held_to', 'known_walk_values', 'known_walk_values_differing',
+               'known_walk_max_difference')
+
+
+def verify_base_fields(result: dict[str, object], saved: Path) -> None:
+    """Reconcile the same plan here and require each base field of the receipt to be that figure."""
+    candidate = read_filing_candidate(saved)
+    assert candidate.scenario.digest == result['scenario_digest']
+    model = NativeAnnualModel(candidate.scenario)
+    found = reconcile(model, model.run(model.baseline_returns, audit=True))
+    for name in BASE_FIELDS:
+        assert type(result[f'base_{name}']) is type(found[name]) and result[f'base_{name}'] == found[name], (
+            name, result[f'base_{name}'], found[name])
+    print(f'PASS {len(BASE_FIELDS)} base fields equal a second reconciliation of the same plan: '
+          f'{found["values_compared"]:,} values held, H2 {found["known_h2_values_differing"]:,} of '
+          f'{found["known_h2_values"]:,} differ, the walk moves {found["known_walk_values_differing"]:,} of '
+          f'{found["known_walk_values"]:,} (largest {found["known_walk_max_difference"]:.2f}).', flush=True)
+
+
 def verify(draft: Path, root: Path, office: str, pairs: int = 100) -> None:
     """Reconcile the expected results and exercise freshness and horizon failures."""
     source, output = root / 'candidate.xlsx', root / 'expected.json'
@@ -127,6 +150,7 @@ def verify(draft: Path, root: Path, office: str, pairs: int = 100) -> None:
     calculated.mkdir()
     saved = recalculate(source, calculated, root / 'saved-profile', office, 600)
     assert read_filing_candidate(saved).filing_identity == ('Single', 'MFJ', 'Single', 2025, 2026)
+    verify_base_fields(report, saved)
     reject(lambda: _read_plan(saved), 'Build the native template')
     reject(lambda: read_filing_candidate(fresh_risk_workbook()), 'v3 filing candidate')
     stale = root / 'stale.xlsx'
