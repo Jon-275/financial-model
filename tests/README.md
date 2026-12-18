@@ -551,8 +551,8 @@ to the fixture or a facts module), the 2 of `test_engine_payroll_facts` (`-k Pay
 and the household that stops in
 `test_engine_facts_mac` (`-k test_a_household_that_stops`). The whole Mac route in LibreOffice repeats the
 facts parity, so CI leaves it to a local run. The facts parity prints its count and its time: on a Mac the
-65 households took 77 seconds, the module with its 34 mutants 636 seconds, and the facts run of the whole route
-in LibreOffice 78 seconds.
+71 households took 81.8 seconds, the module with its 44 pinned mutants 1,110 seconds, and the facts run of the whole route
+in LibreOffice 80.8 seconds.
 Without `soffice` the 13 Calc tests of `test_engine_parity` are skipped and each skip names its
 reason. One test of `test_engine_fixture` is also skipped on a file system that tells casings apart,
 such as the CI runner's. The fourth line is a step of `published_workbook_calc`: 94 tests, 4 of them
@@ -700,12 +700,15 @@ second argument on a tie, the spouse's dental premium priced for the primary, th
 from the legacy Medicare count, and a price index one year short. The first two are caught only by
 the signed-zero household.
 
-Three households have confirmed payroll, which the Python engine takes as a dated receipt for every
+Four households have confirmed payroll, which the Python engine takes as a dated receipt for every
 working year. The fixture writes the receipts as an optional ninth input block, `Payroll`, in whole
-cents, and each confirmed year holds 14 payroll values. Eleven of the seeded mutants change one
-payroll amount each and fail by the payroll values they move. A change that breaks a check, the
-short price index among them, stops a payroll household with Python's reason instead; those are in
-`test_engine_payroll_facts`.
+cents, and each confirmed year holds 14 payroll values. Thirteen of the seeded mutants change one
+payroll amount each and fail by the payroll values they move, on the four payroll households
+alone. A change that breaks a check or reads a blank cell, the short price index among them, stops
+a payroll household with a reason instead, so the payroll households are not among the 16 the
+other pinned mutants run on; those four changes, the refusal cases and the nine wrong ports of a
+check are in `test_engine_payroll_facts`. The review run takes a payroll mutant past the 16
+households, where it passes, to the whole fixture.
 
 ### The tests that stay red until the kernel exists
 

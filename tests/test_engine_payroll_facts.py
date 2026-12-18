@@ -76,6 +76,7 @@ TRILLION = 'Payroll cannot be matched with projected wages of a trillion dollars
 WHOLE_CENTS = 'A payroll amount must be whole cents below 10^15.'
 ONE_STATE = 'The Payroll block must name one state.'
 IN_ORDER = 'The Payroll block must list its years in order, no year twice.'
+AT_LOAD = 'at load: '       # before a VBA answer the plan loader gives, ahead of any path
 Blocks = dict[str, list[list[Any]]]
 
 
@@ -484,20 +485,28 @@ class PayrollInLibreOffice(TestCase):
         return found
 
     def answers(self, cases: dict[str, Blocks]) -> dict[str, str]:
-        """Each case's answer from the VBA facts: the reason it is refused with, or '' when it is not refused."""
+        """Each case's answer from the VBA facts: the reason it is refused with, or '' when it is not refused.
+
+        A block the plan loader refuses stops before any path (the harness says path -1): its
+        answer is the reason after ``AT_LOAD``. A household that stops any other way keeps its line.
+        """
         names = {f'case-{at:02d}': label for at, label in enumerate(cases, start=1)}
         found = self.stopped({'unchanged': Payroll.blocks[KS], **{name: cases[label] for name, label in names.items()}})
         answered = {label: '' for label in cases}
         for line in found:
-            name, reason = line.split(' path 0: Error 20810: ', 1)
-            answered[names[name]] = reason
+            name, _, rest = line.partition(' ')
+            for start, said in (('path 0: Error 20810: ', ''), ('path -1: Error 20810: ', AT_LOAD)):
+                if rest.startswith(start):
+                    rest = said + rest[len(start):]
+            answered[names[name]] = rest
         self.assertEqual(len(found), sum(reason != '' for reason in answered.values()))
         return answered
 
     def test_vba_refuses_each_receipt_python_refuses_with_the_same_reason(self) -> None:
         every = (*REFUSED, *BLOCK_REFUSED, *VBA_ONLY)
         cases = {label: changed(name, change) for label, name, change, _ in every}
-        expected = {label: reason for label, *_, reason in every}
+        expected = {**{label: reason for label, *_, reason in (*REFUSED, *VBA_ONLY)},
+                    **{label: AT_LOAD + reason for label, *_, reason in BLOCK_REFUSED}}
         self.assertEqual(self.answers(cases), expected)
         self.assertEqual({label: python_reason(cases[label]) for label, *_ in REFUSED},
                          {label: reason for label, *_, reason in REFUSED})
