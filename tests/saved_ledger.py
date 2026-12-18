@@ -53,6 +53,11 @@ def plan_inputs(record: Record) -> PlanInputs:
     return _LOADED[name]
 
 
+def forget_inputs() -> None:
+    """Forget every household's kept inputs, so the next read loads them from the workbook again."""
+    _LOADED.clear()
+
+
 def scenario(record: Record) -> Scenario:
     """Return the scenario the v1.7.0 loader produced, holding the saved cells the engine read."""
     stored = record['scenario']
