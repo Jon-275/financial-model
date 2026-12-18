@@ -1067,7 +1067,7 @@ Each rule says how it is checked:
 - **Review**: a person reads the code.
 - **Review list**: `tools/vba_lint.py --review-sites` prints each place the lint cannot decide, by module, line and rule, and counts them. A person still reads each one.
 
-`tools/vba_lint.py` now holds the token lint and the raw-text scan. It leaves 13 rules to review in whole or in part: 2, 3, 5, 8, 9, 10, 12, 13, 14, 16, 17, 19 and 23. It runs on the ten engine modules and the four harness modules, 14 in all: 0 findings and 125 review sites (88 in the engine modules, 37 in the harness). Since K-3 the kernel-only rules have met financial code: the facts modules (`EnginePlan`, `EngineFacts`, `EnginePolicy`). The old runner is excluded: the rules would find 54 things there (rule 3: 5, rule 6: 1, rule 10: 3, rule 21: 40, casing: 5).
+`tools/vba_lint.py` now holds the token lint and the raw-text scan. It lists 13 rules left to review in whole or in part: 2, 3, 5, 8, 9, 10, 12, 13, 14, 16, 17, 19 and 23. The header fields of rule 21 are also left to review, and the list does not name them (see [rule 21 headers](#rule-21-headers)). It runs on the ten engine modules and the four harness modules, 14 in all: 0 findings and 125 review sites (88 in the engine modules, 37 in the harness). Since K-3 the kernel-only rules have met financial code: the facts modules (`EnginePlan`, `EngineFacts`, `EnginePolicy`). The old runner is excluded: the rules would find 54 things there (rule 3: 5, rule 6: 1, rule 10: 3, rule 21: 40, casing: 5).
 
 Rules marked "26.8 only" rest on behaviour seen in LibreOffice 26.8.3 on macOS. They have not been seen on the CI image.
 
@@ -1119,7 +1119,7 @@ Every `Sub`, `Function` and `Property` of the engine and harness modules is dire
   - `doc:<path>#<anchor>`, an anchor in a file under `docs/`.
 
   A plain URL is not a source. A law rule cites at least one `law:` or `table:` item. A method or plumbing procedure cites a `record:` or `doc:` item.
-- for a step, one `Python:` line: the Python function the step ports, as `module:function`. A step is a procedure named in the step register, `contracts/engine_steps.json`, which D-2a adds. Only a step has a `Python:` line.
+- for a step, one `Python:` line: the Python function or method the step ports, as `module:qualname` (for example `risk_engine.tax:TaxTables.for_year`). A step is a procedure named in the step register, `contracts/engine_steps.json`, which D-2a adds. Only a step has a `Python:` line.
 
 The text is ASCII (rule 18). New code is written to this form from plan unit K-5 on. For example:
 
@@ -1131,12 +1131,14 @@ The text is ASCII (rule 18). New code is written to this form from plan unit K-5
 Public Sub EngineFacts_Build(ByVal onSamples As Boolean)
 ```
 
-What the lint checks today: `tools/vba_lint.py` finds a procedure whose line directly before it is not a comment. It does not read the fields yet. Until plan unit D-2a gives rule 21 a field check, the fields are checked by review, and four gaps stay open:
+What the lint checks today: `tools/vba_lint.py` finds a procedure whose line directly before it is not a comment-only line with text. A bare `'` line, code with a comment after it and a blank line each count as no header. It does not read the fields yet. Until plan unit D-2a gives rule 21 a field check, the fields are checked by review, and four gaps stay open:
 
-- The lint's list of rules left to review does not name rule 21, although its fields are reviewed.
+- The lint's list of rules left to review does not name rule 21, although its fields are reviewed. The lint paragraph above says so.
 - No `table:` id exists until plan unit L-2b adds the `Tax_Tables` source blocks, so no header can cite one yet.
 - No step register exists until D-2a, so no test checks that a `Python:` line names a step or a function that exists.
-- Older code predates the form: the 14 linted modules hold 192 procedures: 0 have a `Rule:` line, 0 a `Source:` line and 44 a `Python:` line, and those 44 name the Python counterpart in free text, not as `module:function`. Plan unit D-2b gives them full headers, and drops the `Python:` line of each one that is not a registered step.
+- Older code predates the form: the 14 linted modules hold 192 procedures: 0 have a `Rule:` line, 0 a `Source:` line and 44 a `Python:` line, and those 44 name the Python counterpart in free text, not as `module:qualname`. Plan unit D-2b gives them full headers, and drops the `Python:` line of each one that is not a registered step.
+
+The old runner, `RunMarketRisk.bas`, is not one of the 14 modules and is not held to this form: the lint finds 40 procedures there with no header comment, counts them and does not refuse them.
 
 ## How the VBA engine is checked (decision A9)
 

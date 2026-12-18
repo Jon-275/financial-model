@@ -242,13 +242,22 @@ def _rule_21_section() -> str:
 
 
 def _defines(dotted: str) -> bool:
-    """Say whether a ``package.module:function`` name is a top-level function of a file under tools/."""
-    module, _, name = dotted.partition(':')
+    """Say whether a ``package.module:qualname`` name is a function or method of a file under tools/.
+
+    The qualname is a top-level function, or a class and a method of it joined by a dot.
+    """
+    module, _, qualname = dotted.partition(':')
     path = ROOT / 'tools' / (module.replace('.', '/') + '.py')
-    if not path.exists():
+    if not path.exists() or not qualname:
         return False
-    tree = ast.parse(path.read_text(encoding='utf-8'))
-    return any(isinstance(node, ast.FunctionDef) and node.name == name for node in tree.body)
+    body: list[ast.stmt] = ast.parse(path.read_text(encoding='utf-8')).body
+    *owners, name = qualname.split('.')
+    for owner in owners:
+        found = [node for node in body if isinstance(node, ast.ClassDef) and node.name == owner]
+        if not found:
+            return False
+        body = found[0].body
+    return any(isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name for node in body)
 
 
 class TestPortRule21Record(unittest.TestCase):
@@ -288,6 +297,33 @@ class TestPortRule21Record(unittest.TestCase):
         module = procedure.group(1).split('_')[0]
         source = (ROOT / 'tools/vba/engine' / f'{module}.bas').read_text(encoding='ascii')
         self.assertIn(procedure.group(0), source, 'the example is a real engine procedure')
+
+    def test_a_python_name_resolves_to_a_function_or_a_method(self) -> None:
+        section = _rule_21_section()
+        method = re.search(r'`(risk_engine\.[\w.]+:\w+\.\w+)`', section)
+        assert method is not None, 'the section gives a method as an example of module:qualname'
+        self.assertIn('as `module:qualname`', section)
+        self.assertTrue(_defines(method.group(1)), method.group(1))
+        self.assertTrue(_defines('risk_engine.facts:plan_facts'))
+        for missing in ('risk_engine.tax:TaxTables.for_years', 'risk_engine.tax:TaxTable.for_year',
+                        'risk_engine.taxes:TaxTables.for_year', 'risk_engine.tax:'):
+            self.assertFalse(_defines(missing), missing)
+
+    def test_the_section_names_every_open_gap(self) -> None:
+        section = ' '.join(_rule_21_section().split())
+        self.assertIn('not a comment-only line with text. A bare `\'` line, code with a comment after it and a '
+                      'blank line each count as no header. It does not read the fields yet.', section)
+        for gap in ("The lint's list of rules left to review does not name rule 21, although its fields are "
+                    'reviewed.',
+                    'No `table:` id exists until plan unit L-2b adds the `Tax_Tables` source blocks',
+                    'No step register exists until D-2a, so no test checks that a `Python:` line names a step',
+                    'name the Python counterpart in free text, not as `module:qualname`.'):
+            self.assertIn(gap, section)
+        record = ' '.join(RECORD.read_text(encoding='utf-8').split())
+        self.assertIn('The header fields of rule 21 are also left to review, and the list does not name them '
+                      '(see [rule 21 headers](#rule-21-headers)).', record)
+        guide = ' '.join((ROOT / 'tests/README.md').read_text(encoding='utf-8').split())
+        self.assertIn('**Not in that list: the header fields of rule 21.**', guide)
 
 
 if __name__ == '__main__':
