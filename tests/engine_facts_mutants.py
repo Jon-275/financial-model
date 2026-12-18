@@ -14,7 +14,9 @@ What must hold, for every mutant (``problems``):
    of the whole fixture. An equivalent one cannot be caught by any fixture; a gap is a
    wrong port the fixture lets through, named with the input that would catch it.
 2. A mutant named in ``REFUSED`` stops a household with a run-time error.
-3. Every other mutant fails by field: every expected value is compared, none is missing or
+3. A mutant named in ``MISKEYED`` writes values under other keys: some expected values are
+   missing, others are extra, and some differ.
+4. Every other mutant fails by field: every expected value is compared, none is missing or
    extra, and at least one differs.
 
 So a gap that a new household closes, and a mutant that starts to pass, each fail the
@@ -429,10 +431,16 @@ GAPS: dict[str, str] = {
     'aca_bands_before_2027_row': 'no plan year comes before 2027, so the earlier premium bands (row 204) are never read',
     'roth_rows_before_2027': 'no plan year comes before 2027, so the earlier Roth phase-out rows (256 to 259) are never read',
 }
-# Mutants that stop a household with a run-time error instead of moving a value.
+# Mutants that stop a household with a run-time error instead of moving a value. (``divisor_row_off`` moves
+# values in the first-stage households, so it is caught by field; on the whole fixture it also stops the
+# household that reads the last divisor, whose next row is blank.)
 REFUSED: dict[str, str] = {
     'law254_present_ignored': 'the constructed law has no direct Roth contribution table, so its cell is refused',
-    'divisor_row_off': 'the row after the last life-expectancy divisor is blank',
+}
+
+# Mutants that write values under other keys, so the comparison counts values missing and extra.
+MISKEYED: dict[str, str] = {
+    'opening_year_has130_ignored': 'the plan starts in another year, so its year facts are keyed to other years',
 }
 
 OTHER, CARE = fixture.OTHER_LAW, fixture.CARE_AND_FIXED
@@ -521,9 +529,10 @@ REFUSAL_MUTANTS: tuple[tuple[Mutant, tuple[str, ...]], ...] = (
 class Run:
     """How one mutant ended on one fixture.
 
-    ``field``: every value compared and some differ. ``refusal``: a household stopped with a
-    run-time error. ``passes``: every value and every refusal answer equal. ``answers``: every
-    value equal and a refusal case answered differently. Anything else is the run's own status.
+    ``field``: every value compared and some differ. ``keys``: some values missing or extra.
+    ``refusal``: a household stopped with a run-time error. ``passes``: every value and every
+    refusal answer equal. ``answers``: every value equal and a refusal case answered
+    differently. Anything else is the run's own status.
     """
 
     label: str
@@ -568,7 +577,7 @@ def run_mutant(profile: Path, folder: Path, total: int, mutant: Mutant | None, s
     moved = {name: sorted(one.by_field) for name, one in report.households.items() if one.by_field}
     complete = (report.count('compared'), report.count('missing'), report.count('extra')) == (total, 0, 0)
     status = ('answers' if report.refusals else 'passes') if report.values_pass else (
-        'field' if complete and moved else 'incomplete')
+        'field' if complete and moved else 'keys')
     return Run(label, stage, status, moved, report.count('differing'), report.summary(), round(outcome.seconds, 1))
 
 
@@ -614,16 +623,16 @@ def final(runs: Iterable[Run]) -> dict[str, Run]:
 def problems(runs: Iterable[Run], labels: Sequence[str] | None = None) -> list[str]:
     """What the review run contradicts in the lists of this module; an empty list when nothing does."""
     ended = final(runs)
-    found = [f'{name}: named as both equivalent and a gap, or as passing and refused'
-             for name in sorted((set(EQUIVALENT) & set(GAPS)) | ((set(EQUIVALENT) | set(GAPS)) & set(REFUSED)))]
-    found += [f'{name}: named in a list and not seeded' for name in sorted({*EQUIVALENT, *GAPS, *REFUSED, *PINNED}
-                                                                          - set(BY_LABEL))]
+    named = [*EQUIVALENT, *GAPS, *REFUSED, *MISKEYED]
+    found = [f'{name}: named in more than one list' for name, times in sorted(Counter(named).items()) if times > 1]
+    found += [f'{name}: named in a list and not seeded' for name in sorted({*named, *PINNED} - set(BY_LABEL))]
     baseline = ended.get('baseline')
     if baseline is None or (baseline.stage, baseline.status) != ('whole', 'passes'):
         found.append('baseline: the modules as written must pass on the whole fixture')
     for label in (BY_LABEL if labels is None else labels):
         run = ended.get(label)
-        want = 'passes' if label in EQUIVALENT or label in GAPS else 'refusal' if label in REFUSED else 'field'
+        want = ('passes' if label in EQUIVALENT or label in GAPS else 'refusal' if label in REFUSED
+                else 'keys' if label in MISKEYED else 'field')
         if run is None:
             found.append(f'{label}: not run')
         elif run.status != want or (want == 'passes' and run.stage != 'whole'):
@@ -637,9 +646,10 @@ def counts(runs: Iterable[Run]) -> str:
     ended = {label: run for label, run in final(runs).items() if label in BY_LABEL}
     by = Counter(run.status for run in ended.values())
     passing = [label for label, run in ended.items() if run.status == 'passes']
-    other = len(ended) - by['field'] - by['refusal'] - by['passes']
-    return (f'{len(ended)} of {len(SEEDED)} seeded mutants run: {by["field"]} fail by field and {by["refusal"]} by a '
-            f'refusal ({by["field"] + by["refusal"]} caught); {by["passes"]} pass on the whole fixture, '
+    caught = by['field'] + by['keys'] + by['refusal']
+    other = len(ended) - caught - by['passes']
+    return (f'{len(ended)} of {len(SEEDED)} seeded mutants run: {by["field"]} fail by field, {by["keys"]} by values '
+            f'under other keys and {by["refusal"]} by a refusal ({caught} caught); {by["passes"]} pass on the whole fixture, '
             f'{sum(label in EQUIVALENT for label in passing)} named equivalent and '
             f'{sum(label in GAPS for label in passing)} named gaps; {other} ended another way')
 

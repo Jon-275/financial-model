@@ -1061,14 +1061,15 @@ class Mutants(TestCase):
         self.assertEqual(len(changes), len(mutants.SEEDED) + len(mutants.REFUSAL_MUTANTS))
         with self.assertRaisesRegex(ValueError, 'occurs 0 times in EngineFacts, not once'):
             mutants.Mutant('absent', 'other', 'EngineFacts', 'no such text', '').apply(sources)
-        named = (mutants.EQUIVALENT, mutants.GAPS, mutants.REFUSED)
-        self.assertEqual([len(one) for one in named], list(MUTANT_COUNTS[1:4]))
+        named = (mutants.EQUIVALENT, mutants.GAPS, mutants.REFUSED, mutants.MISKEYED)
+        self.assertEqual([len(one) for one in named], [*MUTANT_COUNTS[1:4], MUTANT_COUNTS[5]])
         self.assertEqual((len(labels), len(labels) - sum(map(len, named))), (MUTANT_COUNTS[0], MUTANT_COUNTS[4]))
         self.assertEqual(sum(len(set(one) & set(other)) for one in named for other in named if one is not other), 0)
         self.assertLessEqual({*mutants.EQUIVALENT, *mutants.GAPS, *mutants.REFUSED, *mutants.PINNED}, set(labels))
         self.assertTrue(all(len(reason) > 20 for one in named for reason in one.values()))
         print(f'\nfacts mutants: {MUTANT_COUNTS[0]} seeded; named to end as {MUTANT_COUNTS[4]} caught by field, '
-              f'{MUTANT_COUNTS[3]} by a refusal, {MUTANT_COUNTS[1]} equivalent and {MUTANT_COUNTS[2]} gaps; '
+              f'{MUTANT_COUNTS[5]} by values under other keys, {MUTANT_COUNTS[3]} by a refusal, {MUTANT_COUNTS[1]} '
+              f'equivalent and {MUTANT_COUNTS[2]} gaps; '
               f'{len(mutants.PINNED) + 1} run on every pull request')
 
     def test_every_household_a_pinned_mutant_needs_is_in_the_fixture(self) -> None:
@@ -1079,7 +1080,8 @@ class Mutants(TestCase):
         self.assertEqual(needed, set(mutants.HOUSEHOLDS) - {'texas-example'})
         self.assertTrue(all(fields_moved for expected in mutants.PINNED.values() for fields_moved in expected.values()))
         # A pinned mutant must be caught by field, so it is none of the ones named to pass or to stop a household.
-        self.assertFalse({*mutants.PINNED, mutants.SHORT_INDEX} & {*mutants.EQUIVALENT, *mutants.GAPS, *mutants.REFUSED})
+        self.assertFalse({*mutants.PINNED, mutants.SHORT_INDEX}
+                         & {*mutants.EQUIVALENT, *mutants.GAPS, *mutants.REFUSED, *mutants.MISKEYED})
         self.assertNotIn(mutants.SHORT_INDEX, mutants.PINNED)
         cases = {case.label for case in fixture.REFUSAL_CASES}
         self.assertTrue(all(named and set(named) <= cases for _, named in mutants.REFUSAL_MUTANTS))
@@ -1089,12 +1091,14 @@ class Mutants(TestCase):
             """The run the lists of the module name for one mutant."""
             if label in mutants.EQUIVALENT or label in mutants.GAPS:
                 return mutants.Run(label, 'whole', 'passes')
-            return mutants.Run(label, 'pinned', 'refusal' if label in mutants.REFUSED else 'field', {'texas-example': ['x']})
+            status = 'refusal' if label in mutants.REFUSED else 'keys' if label in mutants.MISKEYED else 'field'
+            return mutants.Run(label, 'pinned', status, {'texas-example': ['x']})
 
         good = [mutants.Run('baseline', 'whole', 'passes'), *(ended(mutant.label) for mutant in mutants.SEEDED)]
         self.assertEqual(mutants.problems(good), [])
-        self.assertIn(f'{MUTANT_COUNTS[0]} of {MUTANT_COUNTS[0]} seeded mutants run: {MUTANT_COUNTS[4]} fail by field and '
-                      f'{MUTANT_COUNTS[3]} by a refusal ({MUTANT_COUNTS[4] + MUTANT_COUNTS[3]} caught); '
+        self.assertIn(f'{MUTANT_COUNTS[0]} of {MUTANT_COUNTS[0]} seeded mutants run: {MUTANT_COUNTS[4]} fail by field, '
+                      f'{MUTANT_COUNTS[5]} by values under other keys and {MUTANT_COUNTS[3]} by a refusal '
+                      f'({sum(MUTANT_COUNTS[3:])} caught); '
                       f'{MUTANT_COUNTS[1] + MUTANT_COUNTS[2]} pass on the whole fixture, {MUTANT_COUNTS[1]} named '
                       f'equivalent and {MUTANT_COUNTS[2]} named gaps; 0 ended another way', mutants.counts(good))
         gap, caught, stopped = next(iter(mutants.GAPS)), mutants.SHORT_INDEX, next(iter(mutants.REFUSED))
@@ -1111,6 +1115,8 @@ class Mutants(TestCase):
         self.assertEqual(len(with_run(mutants.Run(caught, 'whole', 'answers'))), 1)
         self.assertEqual(len(with_run(mutants.Run(caught, 'pinned', 'timeout'))), 1)
         self.assertEqual(len(with_run(mutants.Run(stopped, 'pinned', 'field'))), 1)
+        self.assertEqual(len(with_run(mutants.Run(caught, 'pinned', 'keys'))), 1)
+        self.assertEqual(len(with_run(mutants.Run(next(iter(mutants.MISKEYED)), 'pinned', 'field'))), 1)
         self.assertEqual(mutants.problems(good[:-1]), [f'{mutants.SEEDED[-1].label}: not run'])
         self.assertEqual(mutants.problems(good[1:]), ['baseline: the modules as written must pass on the whole fixture'])
         self.assertEqual(mutants.problems(good[:3], [good[1].label]), [])
@@ -1130,8 +1136,9 @@ class Mutants(TestCase):
                 self.assertEqual(mutants.main(['--check', scratch]), 1)
 
 
-# The seeded mutants: all, named equivalent, named gaps, named to stop a household, and the rest (caught by field).
-MUTANT_COUNTS = (103, 12, 9, 2, 80)
+# The seeded mutants: all, named equivalent, named gaps, named to stop a household, the rest (caught by field),
+# and named to write values under other keys.
+MUTANT_COUNTS = (103, 12, 9, 1, 80, 1)
 
 
 class FactsInLibreOffice(TestCase):
@@ -1243,8 +1250,8 @@ class FactsInLibreOffice(TestCase):
 class MutantReviewInLibreOffice(TestCase):
     """The review run: every seeded mutant on the whole fixture, in two stages. About an hour of LibreOffice.
 
-    Run for release qualification, and after a change to the fixture or to a facts module,
-    with ``ENGINE_FACTS_ALL_MUTANTS=1``; otherwise skipped by name.
+    Run by hand after a change to the fixture or to a facts module, with
+    ``ENGINE_FACTS_ALL_MUTANTS=1``; otherwise skipped by name. No CI job sets it.
     """
 
     def test_every_seeded_mutant_ends_as_named_on_the_whole_fixture(self) -> None:
