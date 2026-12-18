@@ -27,26 +27,42 @@ HISTORICAL_CASES = (
 )
 STRESS_CASE = 'california_published_surtax_at_threshold'
 FIXTURES = Path(__file__).with_name('phase2-fixtures.json')
+# FTB Form 540, AGI Limitation Worksheet (R&TC 17054.1): each exemption credit falls by $6 for
+# each $2,500 of federal AGI over the threshold, or part of one. Tax_Tables B194 and B195.
+CREDIT_STEP = 2500
+CREDIT_REDUCTION = 6
+# The modeled joint threshold in the age-65 year of the credit cases.
+CREDIT_THRESHOLD = 521561
+# California's joint ordinary rates in this workbook, Tax_Tables B30:B38.
+JOINT_RATES_ZERO = {f'B{row}': 0 for row in range(30, 39)}
+
+
+def form_540_credit(credit: int, exemptions: int, over: int) -> int:
+    """Return the exemption credit after the Form 540 AGI limitation: $6 per exemption for each $2,500, or part of one, over the threshold."""
+    steps = -(-max(0, over) // CREDIT_STEP)
+    return credit - exemptions * CREDIT_REDUCTION * steps
 
 
 def threshold_cases() -> list[dict]:
     """Isolate the model's published California exemption credit and surtax."""
-    # One senior in a joint household gets $316 + $158. Above the modeled
-    # threshold, 3 exemptions lose $6 per $2,500 of excess federal AGI.
+    # One senior in a joint household gets $316 + $158, three exemptions. Over the
+    # threshold of $521,561 the credit falls in Form 540 steps: $25 over is one step.
     age = {'D8': 64, 'D9': 62, 'D10': 65, 'D53': 65}
     thresholds = []
-    for label, income, credit in (('below', 521536, 474), ('at', 521561, 474), ('above', 521586, 473.82)):
+    for label, over in (('below', -25), ('at', 0), ('above', 25)):
+        income = CREDIT_THRESHOLD + over
         thresholds.append(case(
             f'california_published_credit_{label}_threshold', {**age, 'D52': income},
             {'Tax_Tables': {'B219': 1}},
-            checks=by_age(65, AK=income, CD=credit),
+            checks=by_age(65, AK=income, CD=form_540_credit(474, 3, over)),
         ))
-    # Published CA standard deduction is $11,800 in this fictional fixture.
-    # The common fixture zeros ordinary CA rates, isolating the 1% surtax.
+    # Published CA standard deduction is $11,800 in this fictional fixture. The
+    # common fixture zeros the single CA rates (B160:B168); a joint return in this
+    # workbook reads B30:B38, zeroed here, so the 1% surtax is the whole CA tax.
     for label, taxable, surtax in (('below', 999900, 0), ('at', 1000000, 0), ('above', 1000100, 1)):
         thresholds.append(case(
             f'california_published_surtax_{label}_threshold', {**age, 'D52': taxable + 11800},
-            {'Tax_Tables': {'B219': 1, 'B44': .01, 'B45': 1000000}},
+            {'Tax_Tables': {'B219': 1, 'B44': .01, 'B45': 1000000, **JOINT_RATES_ZERO}},
             checks=by_age(65, AS=taxable, AT=surtax, CD=0),
         ))
     return thresholds
