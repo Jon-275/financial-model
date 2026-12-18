@@ -547,6 +547,32 @@ class RepositorySourceTests(unittest.TestCase):
         self.assertIn(f'| The port-rule lint on {modules} modules |', record)
         self.assertNotIn('nine engine modules', record)
 
+    def test_the_record_says_what_rule_21_checks_today_and_counts_the_headers(self) -> None:
+        # The record says rule 21 reads no header field yet. When D-2a makes it read them,
+        # the first assertion fails and the record's rule 21 section is rewritten with the lint.
+        no_fields = f"{HEAD}' Keep the sample.\nPublic Sub Keep()\nEnd Sub\n"
+        self.assertEqual(lint_module(module('kernel'), no_fields), [])
+        procedures = 0
+        tagged: Counter[str] = Counter()
+        for listed in (*vba_modules.ENGINE, *vba_modules.HARNESS):
+            lines = listed.path.read_text(encoding='ascii').splitlines()
+            for number, line in enumerate(lines):
+                if not vba_lint.PROCEDURE_LINE.match(line):
+                    continue
+                procedures += 1
+                above = number - 1
+                header: list[str] = []
+                while above >= 0 and lines[above].lstrip().startswith("'"):
+                    header.append(lines[above].lstrip()[1:].strip())
+                    above -= 1
+                tagged.update({field for field in ('Rule', 'Source', 'Python')
+                               if any(text.startswith(f'{field}:') for text in header)})
+        record = ' '.join((ROOT / 'docs' / 'decisions' / 'engine-architecture.md').read_text(encoding='utf-8').split())
+        self.assertIn('It does not read the fields yet.', record)
+        self.assertIn(f'the {len(vba_modules.ENGINE) + len(vba_modules.HARNESS)} linted modules hold {procedures} '
+                      f'procedures: {tagged["Rule"]} have a `Rule:` line, {tagged["Source"]} a `Source:` line and '
+                      f'{tagged["Python"]} a `Python:` line', record)
+
 
 if __name__ == '__main__':
     unittest.main()
