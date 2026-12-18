@@ -32,19 +32,21 @@ from __future__ import annotations
 
 import random
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from functools import cache
 from hashlib import sha256
 from math import ceil, floor, ulp
+from types import SimpleNamespace
 from typing import Any
-from unittest import TestCase
+from unittest import TestCase, mock
 
 import jump_inventory as inventory
 import schedule_cases
 from reference import cent_oracle
 from reference.legal_requests import Edge, cent_jumps, draw_owner, edge_cents, exhaustion_points, is_legal, legal_set
-from risk_engine import allocation, schedule_rules
+from risk_engine import allocation, schedule, schedule_rules
 from risk_engine.funding import solve_funding
 from risk_engine.quote import QuoteFacts, quote_cash
 from risk_engine.state_schedules import year_schedules
@@ -93,8 +95,18 @@ REPORT: list[str] = []
 LEVEL = 'stepped ends on a level measure (measure-side owner kept)'
 
 
+# The side-before reads (E3) when the module starts, so its own are printed.
+SIDE_START: Counter[str] = Counter()
+
+
+def setUpModule() -> None:
+    """Note the side-before reads made before this module runs."""
+    SIDE_START.update(inventory.SIDE_BEFORE)
+
+
 def tearDownModule() -> None:
     """Print what was compared and everything counted but not compared."""
+    REPORT.append(inventory.side_before_line(SIDE_START))
     print('\njump inventory: ' + '; '.join(REPORT))
 
 
@@ -222,7 +234,10 @@ def _edges(found: TwoWay, where: str, facts: QuoteFacts, convert: bool, pieces: 
     """J5 and J6 at one stepped end: the adjacent cents show the jump between the legal set's two edge cents.
 
     The rule's owner is on its measure's side; it is turned round for a measure that falls as
-    the draw rises (``draw_owner``), so the pair is right whichever way the measure runs.
+    the draw rises (``draw_owner``), so the pair is right whichever way the measure runs. The
+    piece end is the knot as the local quote reports it, and ``edge_cents`` reads it by the exact
+    rule, not the walk's I13: a knot a rounding error off its cent would be listed as unseen
+    (red), never passed. None is met in the recorded years.
     """
     piece = pieces[0]
     limit = threshold(facts)
@@ -566,6 +581,57 @@ class MeasureDirectionTests(TestCase):
         self.assertIs(rising((piece(87.5, 87.5), piece(87.5, 90.0)), jump), True)
         self.assertIsNone(rising((piece(87.5, 87.5), piece(87.5, 87.5)), jump))
         self.assertEqual(draw_owner(jump.owner, rising=False), 'left')
+
+
+class SideBeforeTests(TestCase):
+    """E3: a state measure is read on the piece before only for a ratio's denominator just before a split knot."""
+
+    def test_the_piece_before_is_read_only_just_before_a_split_knot(self) -> None:
+        """A denominator refusal just ahead of a knot reads the piece before, counting every rule read there.
+
+        The same refusal far from a knot, and any other refusal just ahead of one, are raised.
+        """
+
+        class Refusing:
+            """Measures whose piece after every draw needs review; the piece before reads two rules."""
+
+            def __init__(self, reason: str = 'a ratio needs a positive denominator.') -> None:
+                """Keep the reason the piece after is refused."""
+                self.reason = reason
+
+            @contextmanager
+            def active(self) -> Iterator[Refusing]:
+                """Record nothing."""
+                yield self
+
+            def at(self, facts: Any, draw: float, convert: bool,
+                   side: int = 1) -> tuple[None, dict[str, tuple[float, ...]]]:
+                """Refuse the piece after; give the piece before's measures."""
+                if side == 1:
+                    raise schedule.NeedsReview(f'Fictional: {self.reason}')
+                return None, {'Fictional': (0.5,), 'Other': (7.0,)}
+        facts: Any = SimpleNamespace(allocation=SimpleNamespace(), cash=None)
+        knot = 2_600_000.0
+        draw = 2_599_999.999998999  # 1.0012e-6 short of the knot: past one probe offset, within two (seed v4-10405)
+        with mock.patch.object(inventory, 'split_knots', lambda allocation, convert: (knot,)):
+            memo: dict[float, Any] = {}
+            refusing: Any = Refusing()
+            fictional = inventory._reader(facts, False, 'Fictional', 'fictional', refusing, memo)
+            other = inventory._reader(facts, False, 'Other', 'other', refusing, memo)
+            before = Counter(inventory.SIDE_BEFORE)
+            priced: Any = SimpleNamespace(draw=draw)
+            self.assertEqual((fictional(priced), other(priced), fictional(priced)), (0.5, 7.0, 0.5))
+            self.assertEqual(inventory.SIDE_BEFORE - before, Counter({'Fictional': 1, 'Other': 1}))  # once per draw
+            far: Any = SimpleNamespace(draw=2_599_999.999997)  # 3e-6 short: past two probe offsets
+            with self.assertRaises(schedule.NeedsReview):
+                fictional(far)
+            cubic: Any = Refusing('a cubic term.')
+            other_reason = inventory._reader(facts, False, 'Fictional', 'fictional', cubic, {})
+            with self.assertRaises(schedule.NeedsReview):
+                other_reason(priced)
+        self.assertIn('2 (draw, rule) reads, Fictional 1, Other 1', inventory.side_before_line(before))
+        inventory.SIDE_BEFORE.clear()
+        inventory.SIDE_BEFORE.update(before)  # the fictional reads are not figures of the run
 
 
 class _Fixed(random.Random):

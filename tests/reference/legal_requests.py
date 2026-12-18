@@ -138,7 +138,16 @@ def draw_owner(owner: str, *, rising: bool) -> str:
 
 
 def edge_cents(edge: Edge) -> tuple[int, int]:
-    """Return the two whole cents either side of a jump; a jump at the double ``k / 100`` needs its draw-side owner."""
+    """Return the two whole cents either side of a jump; a jump at the double ``k / 100`` needs its draw-side owner.
+
+    The test side's rule is exact: a jump is on a cent only when its double is ``k / 100``. That
+    is right for an edge given at its true knot. The walk's invariant I13 (its own cent test) is
+    looser on purpose: it takes a knot within its reprice threshold of a cent as on the cent,
+    because the walk reads knots from local quotes that can put them a rounding error off. The
+    two agree on true knots; a caller that hands this function a reported knot (a piece end
+    read from a local quote, as ``test_risk_h3_jump_inventory._edges`` does) gets the exact
+    rule, and a W3-shaped knot there shows up as an unseen edge, not a silent pass.
+    """
     at = Fraction(edge.at)
     near = round(at * 100)
     if near / 100 != edge.at:

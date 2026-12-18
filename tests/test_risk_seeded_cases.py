@@ -71,8 +71,18 @@ PINNED = {
 FIXED = frozenset({'W1', 'W2', 'W3', 'E1', 'E2', 'E3'})
 
 
+# The side-before reads (E3) when the module starts, so its own are printed.
+SIDE_START: Counter[str] = Counter()
+
+
+def setUpModule() -> None:
+    """Note the side-before reads made before this module runs."""
+    SIDE_START.update(jump_inventory.SIDE_BEFORE)
+
+
 def tearDownModule() -> None:
-    """Print what the seeded run found."""
+    """Print what the seeded run found, and every measure the enumerator read on the piece before a knot."""
+    REPORT.append('module: ' + jump_inventory.side_before_line(SIDE_START))
     print('\nH3-2 seeded cases:\n  ' + '\n  '.join(REPORT))
 
 
@@ -321,7 +331,8 @@ class PlantedSeedTests(TestCase):
         10,000 seeds and none in these, so ``test_risk_funding_direct`` plants it on a synthetic margin.
         The kept seeds of the fixed classes run too, as seed -1 (pinned to no class), after each is
         shown clean unplanted: since W2 no seeded case in these seeds posts a cent beside a real jump,
-        and v1-821 ($356,331.59) and v4-8425 ($234.62) do, so a dropped jump is seen on them.
+        and v1-821 ($356,331.59), v4-8425 ($234.62) and v4-6916 ($27,441.99, since W3 was fixed) do,
+        so a dropped jump is seen on them: 2 of the cases, both kept seeds.
         """
         from test_risk_funding_direct import planted
         plants = ('no -1e-9 rule', 'an exhaustion point rounded to the dollar', 'one dollar late',
@@ -375,7 +386,8 @@ class SeededCaseTests(TestCase):
         problems, allowance = [], []
         unbuilt: dict[str, list[int]] = defaultdict(list)
         tries: Counter[str] = Counter()
-        swept, worst = 0, 0.0
+        swept, worst, raised_checks = 0, 0.0, 0
+        side_start = Counter(jump_inventory.SIDE_BEFORE)
         for seed in range(FIRST, FIRST + COUNT):
             attempt = seeded.attempt(seed)
             tries.update(attempt.tries)
@@ -386,6 +398,7 @@ class SeededCaseTests(TestCase):
             checked, raised = checked_case(seed, attempt.case)
             if checked is None:
                 problems += raised
+                raised_checks += 1
                 continue
             state, target, yielding, outcome = checked.stratum
             cells[(state, target, yielding)] += 1
@@ -419,6 +432,9 @@ class SeededCaseTests(TestCase):
         for name in seeded.KNOWN:
             REPORT.append(f'{name[:2]}: {len(known[name[:2]])} cases (pinned {len(PINNED[name[:2]])} in 10,000), '
                           f'seeds {known[name[:2]]}')
+        # E3 is no class of ``seeded.KNOWN``: a check that raises is a problem (red), counted here by itself.
+        REPORT.append(f'E3: {raised_checks} checks raised (each red, named below); '
+                      + jump_inventory.side_before_line(side_start))
         REPORT.append(f'red: {len(problems)}')
         REPORT.extend(problems)
         self.assertEqual(problems, [])

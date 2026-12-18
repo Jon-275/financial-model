@@ -60,7 +60,8 @@ from risk_engine import annual, funding, funding_direct, schedule
 from risk_engine.annual import YearNeedsReview, YearResult
 from risk_engine.funding import solve_funding_counted
 from risk_engine.funding_direct import (
-    DrawAboveCentLimit, Legal, WalkNeedsReview, edge_pair, legal_below, next_legal_request, pays, reprice_threshold,
+    DrawAboveCentLimit, Legal, WalkNeedsReview, cent_of, edge_pair, legal_below, next_legal_request, pays,
+    reprice_threshold,
 )
 from walk_synthetic import Margin, reference, walked, with_capacity
 
@@ -234,24 +235,34 @@ class LegalSetTests(TestCase):
 
     def test_both_cents_at_a_jump_and_the_owner_on_a_cent(self) -> None:
         """Between cents: the cent below and the cent above. On a cent: the owning side's pair."""
-        self.assertEqual(edge_pair(1_000.004, True), (1_000.0, 1_000.01))
-        self.assertEqual(edge_pair(1_000.5, True), (1_000.5, 1_000.51))
-        self.assertEqual(edge_pair(1_000.5, False), (1_000.49, 1_000.5))
-        self.assertEqual(edge_pair(0.1 + 0.2, True), (0.3, 0.31))
+        self.assertEqual(edge_pair(1_000.004, True, None), (1_000.0, 1_000.01))
+        self.assertEqual(edge_pair(1_000.5, True, 100_050), (1_000.5, 1_000.51))
+        self.assertEqual(edge_pair(1_000.5, False, 100_050), (1_000.49, 1_000.5))
+        self.assertEqual(edge_pair(0.1 + 0.2, True, 30), (0.3, 0.31))
 
     def test_a_knot_within_a_rounding_error_of_a_cent_is_on_the_cent(self) -> None:
         """I13: within ``near`` of a whole cent the knot is on it, and the owner decides; farther off, the cents around it."""
         late = nextafter(nextafter(27_442.0, inf), inf)
-        self.assertEqual(funding_direct.cent_of(late, 1e-6), 2_744_200)
-        self.assertEqual(edge_pair(late, False, 1e-6), (27_441.99, 27_442.0))
-        self.assertEqual(edge_pair(late, True, 1e-6), (27_442.0, 27_442.01))
-        self.assertEqual(edge_pair(late, False), (27_442.0, 27_442.01))
-        self.assertEqual(edge_pair(1_000.29, True, 1e-6), (1_000.29, 1_000.3))
-        self.assertEqual(edge_pair(1_000.29, False, 1e-6), (1_000.28, 1_000.29))
-        self.assertEqual(edge_pair(1_000.29, True), (1_000.28, 1_000.29))
-        self.assertIsNone(funding_direct.cent_of(1_000.004, 1e-6))
-        self.assertEqual(edge_pair(1_000.004, False, 1e-6), (1_000.0, 1_000.01))
-        self.assertEqual(edge_pair(1_000.0000011, False, 1e-6), (1_000.0, 1_000.01))
+        self.assertEqual(cent_of(late, 1e-6, 0.0, 30_000.0), 2_744_200)
+        self.assertEqual(edge_pair(late, False, cent_of(late, 1e-6, 0.0, 30_000.0)), (27_441.99, 27_442.0))
+        self.assertEqual(edge_pair(late, True, cent_of(late, 1e-6, 0.0, 30_000.0)), (27_442.0, 27_442.01))
+        self.assertEqual(edge_pair(late, False, cent_of(late, 0.0, 0.0, 30_000.0)), (27_442.0, 27_442.01))
+        self.assertEqual(edge_pair(1_000.29, True, cent_of(1_000.29, 1e-6, 0.0, 3_000.0)), (1_000.29, 1_000.3))
+        self.assertEqual(edge_pair(1_000.29, False, cent_of(1_000.29, 1e-6, 0.0, 3_000.0)), (1_000.28, 1_000.29))
+        self.assertEqual(edge_pair(1_000.29, True, cent_of(1_000.29, 0.0, 0.0, 3_000.0)), (1_000.28, 1_000.29))
+        self.assertIsNone(cent_of(1_000.004, 1e-6, 0.0, 3_000.0))
+        self.assertEqual(edge_pair(1_000.004, False, cent_of(1_000.004, 1e-6, 0.0, 3_000.0)), (1_000.0, 1_000.01))
+        self.assertEqual(edge_pair(1_000.0000011, False, cent_of(1_000.0000011, 1e-6, 0.0, 3_000.0)),
+                         (1_000.0, 1_000.01))
+
+    def test_a_cent_outside_the_draw_range_is_not_the_knot_s_cent(self) -> None:
+        """I13 bounded: a cent above capacity or below the forced distribution is no cent the knot can sit on."""
+        below_cap = nextafter(1_000.0, 0.0)
+        self.assertEqual(cent_of(below_cap, 1e-6, 0.0, 1_000.0), 100_000)
+        self.assertIsNone(cent_of(below_cap, 1e-6, 0.0, below_cap))
+        self.assertEqual(edge_pair(below_cap, False, cent_of(below_cap, 1e-6, 0.0, below_cap)), (999.99, 1_000.0))
+        self.assertIsNone(cent_of(500.0001, 1.2e-4, 500.00005, 3_000.0))
+        self.assertEqual(cent_of(500.0001, 1.2e-4, 500.0, 3_000.0), 50_000)
 
     def test_the_paying_rule_is_minus_one_billionth_inclusive(self) -> None:
         """-1e-9 pays; the next double below it does not."""
@@ -403,6 +414,49 @@ class HandPricedTests(TestCase):
         self.assertEqual((found.counters.edges, found.counters.edges_on_a_cent), (1, 1))
         self.assertEqual(reference(margin), (1_000.29, True))
         SEEN['synthetic'] += 1
+
+    def test_a_knot_near_a_cent_outside_the_range_prices_no_draw_outside_it(self) -> None:
+        """I13 bounded: a cent within ``near`` of a knot but above capacity or below M is never priced.
+
+        A jump at a capacity one last place below $1,000.00 is within ``near`` of that cent; the
+        cent is above capacity, which has no account split (``allocation.local_draws`` refuses it),
+        so it cannot decide the knot's owner. The knot is read between cents and capacity funds:
+        a jump at capacity owned by the right makes capacity itself a paying request the piece
+        does not predict (also when capacity is on the cent, $1,000.00), where the walk had gone to
+        review (MissedKnot, "the listed request pays and the walk passed it").
+        Likewise a knot $0.0001 past a cent that lies below a forced distribution of $500.00005
+        (spending of $1e11 makes ``near`` about $0.00012): $500.01 funds, and $500.00 is not priced.
+        """
+        capped = Margin(knots=(nextafter(1_000.0, 0.0),), pieces=((-5.0, 0.0, 0.0), (10.0, 0.0, 0.0)),
+                        owners=('right',), jumps=(True,), cash=with_capacity(nextafter(1_000.0, 0.0)))
+        # Spending of $1e11 sets the year's scale, so ``near`` is about $0.00012.
+        floored = Margin(knots=(500.0001,), pieces=((-5.0, 0.0, 0.0), (10.0, 0.0, 0.0)), owners=('right',),
+                         jumps=(True,), cash=replace(with_capacity(3_000.0, mandatory=500.00005), required_spending=1e11))
+        self.assertGreater(reprice_threshold(1e11), 1e-4)
+        # Capacity on the cent itself, the jump at capacity owned by the right: capacity is the first paying request.
+        on_cent = Margin(knots=(1_000.0,), pieces=((-5.0, 0.0, 0.0), (10.0, 0.0, 0.0)), owners=('right',),
+                         jumps=(True,), cash=with_capacity(1_000.0))
+        for margin, expected in ((capped, (nextafter(1_000.0, 0.0), True)), (floored, (500.01, True)),
+                                 (on_cent, (1_000.0, True))):
+            allocation = margin.allocation
+            outside: list[float] = []
+            original = synthetic.cash
+
+            def bounded(year: Any, draw: float, convert: bool) -> Any:
+                """Price a draw inside the range; a draw outside it is refused, as the engine's split refuses one."""
+                if not allocation.mandatory <= draw <= allocation.capacity:
+                    outside.append(draw)
+                    raise ValueError('A draw outside the range has no account split.')
+                return original(year, draw, convert)
+            with self.subTest(capacity=allocation.capacity), mock.patch.object(synthetic, 'cash', bounded):
+                self.assertEqual((walked(margin), reference(margin)), (expected, expected))
+                self.assertEqual(outside, [])
+        # The same step at capacity with no declared jump is a rule the schedules left out: review, never funded.
+        undeclared = replace(on_cent, jumps=(False,))
+        with self.assertRaises(WalkNeedsReview) as review, synthetic.patched():
+            funding_direct.walk(synthetic.facts(undeclared), False)
+        self.assertEqual(review.exception.rule, 'MissedKnot')
+        SEEN['synthetic'] += 3
 
     def test_an_exhaustion_point_with_cents_is_taken_exactly(self) -> None:
         """The brokerage account ends at $1,234.56 and pays there; the walk takes $1,234.56, not $1,235."""
@@ -575,7 +629,8 @@ def planted(name: str) -> ExitStack:
         stack.enter_context(mock.patch.object(funding_direct._Pass, 'jumps', lambda self, end, pos, piece, after: True))
     elif name == 'a knot read on a cent only when exact':
         original_cent = funding_direct.cent_of
-        stack.enter_context(mock.patch.object(funding_direct, 'cent_of', lambda at, near: original_cent(at, 0.0)))
+        stack.enter_context(mock.patch.object(funding_direct, 'cent_of',
+                                              lambda at, near, low, high: original_cent(at, 0.0, low, high)))
     elif name == 'a fallback on review':
         original_walk = funding.walk
 

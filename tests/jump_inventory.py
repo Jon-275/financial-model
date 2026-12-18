@@ -42,6 +42,7 @@ from reference import cent_oracle
 from reference.legal_requests import exhaustion_points, first_legal_request
 from reference.legal_requests import jump_threshold as legal_jump_threshold
 from risk_engine import annual, quote_local, schedule
+from risk_engine.allocation import split_knots
 from risk_engine import oregon_shared_quote as oregon
 from funding_s3 import _FundingSearch, tax_floor
 from risk_engine.funding import FundingInputs
@@ -265,8 +266,29 @@ class Measures:
         return local, {rule: tuple(values) for rule, values in self.seen.items()}
 
 
-# State measures read on the piece before a draw because the piece after it needs review, by rule (``_reader``).
+# State measures read on the piece before a draw because the piece after it needs review (``_reader``): each
+# rule once per such draw, so a rule that only rode along on the quote is counted too.
 SIDE_BEFORE: Counter[str] = Counter()
+
+
+def side_before_line(start: Counter[str]) -> str:
+    """Name the state measures read on the piece before a split knot since ``start`` (E3), by rule: never hidden."""
+    found = SIDE_BEFORE - start
+    return (f'measures read on the piece before a split knot (E3): {sum(found.values())} (draw, rule) reads'
+            + (', ' + ', '.join(f'{rule} {count}' for rule, count in sorted(found.items())) if found else ''))
+
+
+# How far ahead of a draw a split knot may lie for a refused ratio to be read on the piece before (E3): two
+# probe offsets. The ratio's denominator is checked ``T0`` past the draw and reaches zero at the knot; at
+# v4-10405 the knot lies 1.0012e-6 ahead, just past one offset, so one offset is not enough.
+SIDE_BEFORE_REACH = 2 * schedule.T0
+DENOMINATOR = 'a ratio needs a positive denominator'
+
+
+def _falls_back(facts: QuoteFacts, draw: float, convert: bool, refused: schedule.NeedsReview) -> bool:
+    """Say whether a refused local quote is read on the piece before: a ratio's denominator just before a split knot."""
+    return (DENOMINATOR in str(refused)
+            and any(draw < knot <= draw + SIDE_BEFORE_REACH for knot in split_knots(facts.allocation, convert)))
 
 
 @dataclass(frozen=True)
@@ -298,7 +320,7 @@ class _Cutoff:
 
 
 def _reader(facts: QuoteFacts, convert: bool, rule: str, measure: str, measures: Measures,
-            memo: dict[float, dict[str, tuple[float, ...]]]) -> Callable[[_Priced], float]:
+            memo: dict[float, tuple[dict[str, tuple[float, ...]], set[str] | None]]) -> Callable[[_Priced], float]:
     """Return how a cutoff reads its measure: from the cash quote for federal AGI and MAGI, else from the local quote."""
     if measure == 'federal_agi':
         return lambda priced: priced.federal_agi
@@ -311,27 +333,35 @@ def _reader(facts: QuoteFacts, convert: bool, rule: str, measure: str, measures:
     def state(priced: _Priced) -> float:
         """Read a state measure at the draw from the recorded local quote.
 
-        The measure is read at the draw itself, so either side's piece gives it. The piece after
-        is read first; a draw less than ``T0`` before a knot, which the enumerator's halving can
-        reach between two cents, may have no piece after it the schedules can describe (a
-        Missouri owner share whose denominator rises from zero at a full sale, seed v4-10405),
-        and is then read on the piece before (``SIDE_BEFORE`` counts these).
+        The piece after the draw is read first. The piece before is read only when the piece
+        after is refused for a ratio's denominator and a split knot lies after the draw within
+        ``SIDE_BEFORE_REACH`` (E3, seed v4-10405: the enumerator's halving reached
+        $2,599,999.999998999, 1.0012e-6 short of the brokerage exhaustion point; the Missouri
+        owner share's denominator, $4.75e-8 there, falls to zero at the full sale, so ``T0``
+        past the draw it is not positive). Any other refusal is raised. Every rule read from
+        such a quote is counted in ``SIDE_BEFORE``, once per draw.
         """
         if priced.draw not in memo:
             with measures.active():
                 try:
-                    memo[priced.draw] = measures.at(facts, priced.draw, convert)[1]
-                except schedule.NeedsReview:
-                    SIDE_BEFORE[rule] += 1
-                    memo[priced.draw] = measures.at(facts, priced.draw, convert, -1)[1]
-        return memo[priced.draw].get(rule, (0.0,))[0]
+                    memo[priced.draw] = (measures.at(facts, priced.draw, convert)[1], None)
+                except schedule.NeedsReview as refused:
+                    if not _falls_back(facts, priced.draw, convert, refused):
+                        raise
+                    memo[priced.draw] = (measures.at(facts, priced.draw, convert, -1)[1], set())
+        found, counted = memo[priced.draw]
+        if counted is not None and rule not in counted:
+            counted.add(rule)
+            SIDE_BEFORE[rule] += 1
+        return found.get(rule, (0.0,))[0]
     return state
 
 
 def oracle_cutoffs(facts: QuoteFacts, convert: bool) -> tuple[_Cutoff, ...]:
     """Return every inventory jump of the year as a cutoff; the Marketplace ones as the engine states them."""
     tax, income = facts.tax, facts.income
-    measures, memo = Measures(), {}
+    measures = Measures()
+    memo: dict[float, tuple[dict[str, tuple[float, ...]], set[str] | None]] = {}
     found = []
     for jump in jump_inventory(facts):
         if jump.rule.startswith('Marketplace') and jump.measure == 'marketplace_ratio' and not facts.marketplace:
