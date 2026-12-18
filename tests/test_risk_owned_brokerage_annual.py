@@ -90,7 +90,11 @@ class OwnedBrokerageAnnualTests(TestCase):
         self.assertEqual(model.run(SinglePassPath(), audit=True), model.run(ZERO, audit=True))
 
     def test_funds_the_earliest_fractional_exhaustion_before_the_next_cent(self) -> None:
-        """Independently enumerate legal request amounts and check the prior cent."""
+        """Independently enumerate legal request amounts and check the legal request before it.
+
+        Since P-5 the legal requests are whole dollars of the total draw and each exhaustion
+        point exactly: here the first owner's 10.005 and the pool's 20.
+        """
         model = NativeAnnualModel(self.scenario)
         request = FundingInputs(
             0, 10.005, 0, 0, 20, 0, 0, 0, 0, 0, .8002, 0, 1, False,
@@ -98,7 +102,7 @@ class OwnedBrokerageAnnualTests(TestCase):
         )
         income = TaxInputs(0)
         year = model.periods[0].year_tax
-        choices = sorted({D(cents) / 100 for cents in range(2001)} | {D('10.005')})
+        choices = sorted({D(dollars) for dollars in range(21)} | {D('10.005')})
         self.assertEqual(year.evaluate(income, 0, 0, -2.001).total_tax, 0)
         expected = next(amount for amount in choices if amount - D('10.005') >= 0)
         priced = solve_funding(year, income, request)
@@ -108,41 +112,57 @@ class OwnedBrokerageAnnualTests(TestCase):
         self.assertEqual(tuple(sale.basis_removed for sale in priced.brokerage_sales), (D('12.006'), D(0)))
         self.assertAlmostEqual(priced.realized_gain, -2.001, delta=1e-9)
         adjacent = solve_funding(year, income, replace(request, required_spending=10.006))
-        self.assertEqual((adjacent.lower_draw, adjacent.requested_draw), (D('10.005'), D('10.01')))
+        self.assertEqual((adjacent.lower_draw, adjacent.requested_draw), (D('10.005'), D('11')))
 
     def test_common_base_and_market_keep_the_owner_basis_and_federal_loss(self) -> None:
-        """Post the same selected sale once and carry its actual remaining balances."""
+        """Post the same selected sale once and carry its actual remaining balances.
+
+        Costs of 12.34 a year with no tax: the first legal request is the whole dollar 13 (P-5),
+        10.005 from the first owner and 2.995 from the second at a basis ratio of 0.4, and the
+        0.66 left over is deposited with the second owner, value and basis.
+        """
         model = NativeAnnualModel(self.scenario)
         base = model.run(ZERO, audit=True)
         self.assertEqual(price_path(model, (0., 0.)).run(ZERO, audit=True), base)
         adverse = price_path(model, (0., 0.)).run(((-.5, 0., 0., 0.), ZERO[1]), audit=True)
         first, second = base.years
-        self.assertEqual(tuple(s.proceeds for s in first.brokerage.sales), (D('10.005'), D('2.335')))
-        self.assertEqual(tuple(s.basis_removed for s in first.brokerage.sales), (D('12.006'), D('.934')))
-        self.assertEqual(first.brokerage.closing, (BrokerageAmounts(D(0), D(0)), BrokerageAmounts(D('7.66'), D('3.064'))))
+        self.assertEqual(tuple(s.proceeds for s in first.brokerage.sales), (D('10.005'), D('2.995')))
+        self.assertEqual(tuple(s.basis_removed for s in first.brokerage.sales), (D('12.006'), D('1.198')))
+        self.assertEqual(first.brokerage.closing, (BrokerageAmounts(D(0), D(0)), BrokerageAmounts(D('7.66'), D('3.46'))))
         self.assertEqual(second.brokerage.opening, first.brokerage.closing)
-        self.assertAlmostEqual(first.audit['Projection']['AE'], -.6, delta=1e-9)
-        self.assertAlmostEqual(first.audit['Projection']['BW'], .6, delta=1e-9)
+        # Realized: a loss of 2.001 on the first owner's sale, a gain of 2.995 - 1.198 on the second's.
+        self.assertAlmostEqual(first.audit['Projection']['AE'], -.204, delta=1e-9)
+        self.assertAlmostEqual(first.audit['Projection']['BW'], .204, delta=1e-9)
         self.assertAlmostEqual(second.audit['Projection']['AK'], 3.996, delta=1e-9)
         self.assertEqual(second.audit['Projection']['BW'], 0)
         self.assertAlmostEqual(second.nominal_shortfall, 4.68, delta=1e-9)
-        self.assertEqual(adverse.years[0].brokerage.closing[1].value, D('3.83'))
+        # Half of the 7 the second owner keeps is lost, and the 0.66 deposit follows the return.
+        self.assertEqual(adverse.years[0].brokerage.closing[1].value, D('4.16'))
         self.assertEqual(adverse.years[1].brokerage.opening, adverse.years[0].brokerage.closing)
-        self.assertAlmostEqual(adverse.years[1].nominal_shortfall, 8.51, delta=1e-9)
+        self.assertAlmostEqual(adverse.years[1].nominal_shortfall, 8.18, delta=1e-9)
         self.assertEqual(model.run(ZERO, audit=True), base)
 
     def test_confirmed_deposit_owner_receives_residual_after_account_growth(self) -> None:
-        """Post the sub-cent surplus once, after returns on the retained account."""
+        """Post the surplus once, after returns on the retained account.
+
+        Since P-5 the request is the whole dollar 11: 10.005 and 0.995 sold, 0.994 left over.
+        """
         # Living costs of 10.006 a year; only the first year is read.
         model = NativeAnnualModel(replace(self.scenario, inputs=self.scenario.inputs | {37: 10.006}))
         outcome = model.run(((.5, 0., 0., 0.), ZERO[1]), audit=True).years[0]
         self.assertEqual(outcome.brokerage.closing[0], BrokerageAmounts(D(0), D(0)))
-        self.assertAlmostEqual(float(outcome.brokerage.closing[1].value), 14.989, delta=1e-7)
-        self.assertAlmostEqual(float(outcome.brokerage.closing[1].basis), 4., delta=1e-7)
-        self.assertAlmostEqual(outcome.audit['Projection']['CF'], .004, delta=1e-7)
+        # (9.995 - 0.995) grown by half, then the 0.994 deposit; basis 3.998 - 0.398 + 0.994.
+        self.assertAlmostEqual(float(outcome.brokerage.closing[1].value), 14.494, delta=1e-7)
+        self.assertAlmostEqual(float(outcome.brokerage.closing[1].basis), 4.594, delta=1e-7)
+        self.assertAlmostEqual(outcome.audit['Projection']['CF'], .994, delta=1e-7)
 
     def test_cent_candidate_and_fractional_exhaustion_keep_separate_cash_identities(self) -> None:
-        """A market return can put an exact balance on either side of a float-equal cent."""
+        """A market return can put an exact balance on either side of a float-equal cent.
+
+        Since P-5 no legal request lies between the whole dollar 10 and the account's exact end,
+        so the year sells the whole account on either side: it pays at the -1e-9 rule, its
+        excess is deposited back with the owner and a shortfall below it is kept as it is.
+        """
         owned = BrokerageOwnership((BrokerageAmounts(D(10), D(10)), BrokerageAmounts(D(0), D(0))),
                                    first_owner=1, deposit_owner=1)
         # Nothing to pay in the first year and one expense of 10.30 in the second.
@@ -153,14 +173,15 @@ class OwnedBrokerageAnnualTests(TestCase):
         for rate in (1.03 - 1, .029999999999999995):
             with self.subTest(rate=rate):
                 expected_balance = D(10) * (1 + D(str(rate)))
-                available = min(D('10.30'), expected_balance)
+                available = expected_balance
                 expected_shortfall = max(D(0), D('10.30') - expected_balance)
+                surplus = max(D(0), expected_balance - D('10.30'))
                 path = price_path(model, (0., 0.)).run(((rate, 0., 0., 0.), ZERO[1]), audit=True)
                 previous, current = path.years
                 self.assertEqual(float(expected_balance), 10.30)
                 self.assertEqual(previous.brokerage.closing[0].value, expected_balance)
                 self.assertEqual(current.brokerage.sales[0].proceeds, available)
-                self.assertEqual(current.brokerage.closing[0].value, expected_balance - available)
+                self.assertEqual(current.brokerage.closing[0].value, expected_balance - available + surplus)
                 self.assertEqual(D(str(current.nominal_shortfall)), expected_shortfall)
 
     def horizon(self, age: int, rate: float, expense: float, spouse_value: int = 0) -> NativeAnnualModel:
@@ -215,7 +236,12 @@ class OwnedBrokerageAnnualTests(TestCase):
             self.assertEqual(balances, (10 * expected, expected))
 
     def test_signed_small_returns_preserve_the_final_cent_and_fractional_liquidation(self) -> None:
-        """A valid subnormal can leave a cent above or below an owner or pooled endpoint."""
+        """A valid subnormal can leave a cent above or below an owner or pooled endpoint.
+
+        Since P-5 the first owner's exact end is a legal request that pays at the -1e-9 rule even
+        when it is short of the bill by far less than a cent, so the spouse's account is never
+        sold for the remainder: the remainder is kept as the year's shortfall, exactly.
+        """
         for magnitude in (1e-25, 5e-324):
             for rate, spouse_value in ((magnitude, 0), (-magnitude, 0), (-magnitude, 1)):
                 with self.subTest(rate=rate, spouse_value=spouse_value):
@@ -230,12 +256,10 @@ class OwnedBrokerageAnnualTests(TestCase):
                     self.assertTrue(Fraction(settled.brokerage.sales[0].proceeds) == primary_sale, 'Primary sale differs')
                     self.assertTrue(Fraction(settled.brokerage.closing[0].value) == balance - primary_sale,
                                     'Primary closing differs')
-                    spouse_sale = remaining_bill if spouse_value else 0
-                    self.assertTrue(Fraction(settled.brokerage.sales[1].proceeds) == spouse_sale, 'Spouse sale differs')
-                    self.assertEqual(settled.nominal_shortfall, float(remaining_bill - spouse_sale))
-                    if rate < 0 and spouse_value:
-                        self.assertGreater(spouse_sale, 0)
-                        self.assertLess(spouse_sale, Fraction('.01'))
+                    self.assertTrue(Fraction(settled.brokerage.sales[1].proceeds) == 0, 'Spouse sale differs')
+                    self.assertEqual(settled.nominal_shortfall, float(remaining_bill))
+                    if rate < 0:
+                        self.assertTrue(0 < remaining_bill < Fraction('1e-9'))
 
     def test_owned_cash_bound_checks_exact_capacity_before_certifying_zero_income_tax(self) -> None:
         """A reporting float equal to the deduction cannot conceal greater actual proceeds."""
@@ -274,7 +298,12 @@ class OwnedBrokerageAnnualTests(TestCase):
         self.assertEqual(solve_funding(year, TaxInputs(0), comparable), solve_funding(year, TaxInputs(0), request))
 
     def test_exact_pool_and_exhaustion_survive_a_differently_scaled_owner_balance(self) -> None:
-        """Neither ambient Decimal precision nor an owner deposit can conceal an overdraw."""
+        """Neither ambient Decimal precision nor an owner deposit can conceal an overdraw.
+
+        The year needs 7e-27 more than the whole dollar 11 and the pool holds 6e-27 more: since
+        P-5 the whole dollar 11 pays at the -1e-9 rule and is the first legal request, so the year
+        is Funded with its exact margin of -7e-27, never rounded away.
+        """
         second = D('1.000000000000000000000000006')
         exact = D('11.000000000000000000000000006')
         owned = BrokerageOwnership((BrokerageAmounts(D(10), D(10)), BrokerageAmounts(second, second)),
@@ -293,7 +322,7 @@ class OwnedBrokerageAnnualTests(TestCase):
             )
             priced = solve_funding(year, TaxInputs(0), request)
             self.assertEqual((priced.requested_draw, priced.margin, priced.status),
-                             (exact, D('-0.000000000000000000000000001'), 'Unfunded'))
+                             (D(11), D('-7E-27'), 'Funded'))
         forged = (sale[0], BrokerageSale(D('1.00000000000000000000000001'), second))
         with self.assertRaisesRegex(ValueError, 'owner.*opening'):
             owned.post(forged, 0, D(20))
@@ -301,10 +330,10 @@ class OwnedBrokerageAnnualTests(TestCase):
             owned.propose(D('11.00000000000000000000000001'))
 
     def test_reverses_order_and_refuses_an_unconfirmed_pool_or_yield(self) -> None:
-        """Change the proposed owner without inventing a different pooling rule."""
+        """Change the proposed owner without inventing a different pooling rule (13 drawn since P-5)."""
         spouse_first = replace(OWNERS, first_owner=2)
         first = NativeAnnualModel(replace(self.scenario, brokerage_ownership=spouse_first)).run(ZERO).years[0]
-        self.assertEqual(tuple(s.proceeds for s in first.brokerage.sales), (D('2.345'), D('9.995')))
+        self.assertEqual(tuple(s.proceeds for s in first.brokerage.sales), (D('3.005'), D('9.995')))
         bad = replace(self.scenario, inputs=self.scenario.inputs | {25: 21})
         with self.assertRaisesRegex(ValueError, 'reconcile.*opening'):
             NativeAnnualModel(bad).run(ZERO)

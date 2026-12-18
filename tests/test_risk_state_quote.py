@@ -5,11 +5,13 @@ from __future__ import annotations
 from dataclasses import replace
 from unittest import TestCase
 
+import state_plain
 from risk_engine.california_exemption import CaliforniaExemptionPolicy
 from risk_engine.state_quote import (
-    CONTRACT, CaliforniaQuote, KansasFacts, KansasQuote, LegacyGrid, NoStateIncomeTax, StateQuoteRequest,
+    CONTRACT, CaliforniaQuote, KansasFacts, KansasQuote, NoStateIncomeTax, StateQuoteRequest,
 )
 from risk_engine.tax import KansasTaxInputs, TaxInputs, TaxTables
+from risk_engine.workbook_cent_requests import LegacyGrid, search_boundaries
 from state_policy import (
     CALIFORNIA_POLICY_V1,
     CALIFORNIA_POLICY, FLORIDA_POLICY, KANSAS_PLANNING_POLICY, TEXAS_POLICY,
@@ -62,14 +64,14 @@ class StateQuoteContractTests(TestCase):
         for state, quote in self.quotes().items():
             facts = request(kansas=self.kansas_facts if state == 'KS' else None)
             before = repr(facts)
-            first = quote.price(facts, detail=True)
-            self.assertEqual(first, quote.price(facts, detail=True), state)
+            first = state_plain.price(quote, facts, detail=True)
+            self.assertEqual(first, state_plain.price(quote, facts, detail=True), state)
             self.assertEqual(repr(facts), before, state)
 
     def test_compact_quotes_leave_the_carry_for_settlement(self) -> None:
         """Only a detailed quote computes the closing carry; the tax is the same either way."""
         quote = self.quotes()['CA']
-        compact, detailed = quote.price(request(), detail=False), quote.price(request(), detail=True)
+        compact, detailed = state_plain.price(quote, request(), detail=False), state_plain.price(quote, request(), detail=True)
         self.assertEqual(compact.closing_state_loss, 0.0)
         self.assertEqual(replace(detailed, closing_state_loss=0.0), compact)
 
@@ -78,21 +80,21 @@ class StateQuoteContractTests(TestCase):
         for state, quote in self.quotes().items():
             facts = request(kansas=self.kansas_facts if state == 'KS' else None)
             moved = replace(facts, federal_income_tax=0.0, conversion=5_000.0)
-            self.assertEqual(quote.price(facts, detail=True), quote.price(moved, detail=True), state)
+            self.assertEqual(state_plain.price(quote, facts, detail=True), state_plain.price(quote, moved, detail=True), state)
 
     def test_florida_and_texas_charge_nothing(self) -> None:
         """No income tax, payroll, carry or deduction, and no search steps."""
         for state in ('FL', 'TX'):
             quote = self.quotes()[state]
-            self.assertEqual(quote.price(request(), detail=True).income_tax, 0.0)
+            self.assertEqual(state_plain.price(quote, request(), detail=True).income_tax, 0.0)
             self.assertEqual(quote.payroll(200_000.0, 100_000.0), 0.0)
             self.assertFalse(quote.charges_state_tax)
-            self.assertIsInstance(quote.search_boundaries(), LegacyGrid)
+            self.assertIsInstance(search_boundaries(quote), LegacyGrid)
 
     def test_every_quote_reports_its_return_steps(self) -> None:
         """Taxable income and tax follow from the steps the workbook shows; FL and TX steps are 0."""
         for state, quote in self.quotes().items():
-            result = quote.price(request(kansas=self.kansas_facts if state == 'KS' else None), detail=False)
+            result = state_plain.price(quote, request(kansas=self.kansas_facts if state == 'KS' else None), detail=False)
             with self.subTest(state=state):
                 self.assertEqual(result.income_tax, max(0.0, result.tax_before_credit - result.exemption_credit))
                 if state == 'CA':
@@ -108,9 +110,9 @@ class StateQuoteContractTests(TestCase):
         """Kansas facts are refused elsewhere, and Kansas refuses a request without them."""
         for state in ('CA', 'FL', 'TX'):
             with self.subTest(state=state), self.assertRaisesRegex(ValueError, 'require the Kansas policy'):
-                self.quotes()[state].price(request(kansas=self.kansas_facts), detail=False)
+                state_plain.price(self.quotes()[state], request(kansas=self.kansas_facts), detail=False)
         with self.assertRaisesRegex(ValueError, 'requires explicit Kansas income facts'):
-            self.quotes()['KS'].price(request(), detail=False)
+            state_plain.price(self.quotes()['KS'], request(), detail=False)
         with self.assertRaisesRegex(ValueError, 'requires explicit Kansas income facts'):
             self.years['KS'].evaluate(TaxInputs(50_000.0), 0, 0, 0)
 
@@ -127,8 +129,8 @@ class StateQuoteContractTests(TestCase):
     def test_kansas_starts_from_federal_agi_less_taxable_social_security(self) -> None:
         """Raising taxable Social Security by a dollar lowers Kansas tax by the marginal rate or less."""
         quote = self.quotes()['KS']
-        low = quote.price(request(kansas=self.kansas_facts, federal_agi=90_000.0), detail=False)
-        exempt = quote.price(request(kansas=self.kansas_facts, federal_agi=90_000.0,
+        low = state_plain.price(quote, request(kansas=self.kansas_facts, federal_agi=90_000.0), detail=False)
+        exempt = state_plain.price(quote, request(kansas=self.kansas_facts, federal_agi=90_000.0,
                                      federal_taxable_social_security=20_000.0), detail=False)
         self.assertLess(exempt.income_tax, low.income_tax)
         self.assertIsNotNone(exempt.kansas)
@@ -153,7 +155,7 @@ class CaliforniaThresholdTests(TestCase):
         income = taxable + self.quote.deduction
         facts = request(ordinary_before_ss=income, hsa_contribution=0.0, qualified_dividends=0.0,
                         realized_gain=0.0, opening_state_loss=0.0, federal_agi=10_000_000.0)
-        return self.quote.price(facts, detail=False).income_tax
+        return state_plain.price(self.quote, facts, detail=False).income_tax
 
     def test_mental_health_surcharge_starts_above_one_million(self) -> None:
         """The surcharge adds exactly its rate on each dollar above $1,000,000 of taxable income."""
@@ -173,7 +175,7 @@ class CaliforniaThresholdTests(TestCase):
         self.assertEqual(self.quote.credit, round(self.quote.credit))
 
         def credit(agi: float) -> float:
-            return self.quote.price(request(federal_agi=agi), detail=False).exemption_credit
+            return state_plain.price(self.quote, request(federal_agi=agi), detail=False).exemption_credit
 
         full = n * self.quote.credit
         self.assertEqual(credit(threshold), full)
@@ -190,7 +192,7 @@ class CaliforniaThresholdTests(TestCase):
             self.assertLessEqual(value, previous)
             self.assertEqual((full - value) % (6 * n) if value else 0, 0)
             previous = value
-        self.assertIsInstance(self.quote.search_boundaries(), LegacyGrid)
+        self.assertIsInstance(search_boundaries(self.quote), LegacyGrid)
 
     def test_a_ca_individual_v1_workbook_keeps_its_continuous_phaseout(self) -> None:
         """A saved v1 workbook is checked against the phaseout it was built with, from the unrounded amounts."""
@@ -206,7 +208,7 @@ class CaliforniaThresholdTests(TestCase):
             with self.subTest(agi=agi):
                 reduction = cells['B195'] * max(0.0, agi - threshold) / cells['B194']
                 expected = max(0.0, credit - 3 * reduction)
-                self.assertAlmostEqual(quote.price(request(federal_agi=agi), detail=False).exemption_credit,
+                self.assertAlmostEqual(state_plain.price(quote, request(federal_agi=agi), detail=False).exemption_credit,
                                        expected, places=9)
 
     def test_sdi_is_uncapped_payroll_and_not_income_tax(self) -> None:

@@ -18,6 +18,7 @@ CODES: dict[str, dict[str, int]] = {
     'coverage': {'None': 1, 'Marketplace': 2, 'Other': 3, 'COBRA': 4, 'Medicare': 5, 'Legacy budget': 6, 'Working budget': 7, 'Not covered': 8},
 }
 BLOCKS: tuple[str, ...] = ('Plan', 'Law', 'Mix', 'OneOffs', 'Rules', 'Market', 'View', 'Samples')
+OPTIONAL_BLOCKS: tuple[str, ...] = ('Payroll',)
 PLAN_ROW_TOTAL = 141
 LAW_ROW_TOTAL = 265
 LAW_COLUMN_TOTAL = 8
@@ -51,10 +52,36 @@ MARKET_ROW_INFLATION_LOWER = 12
 MARKET_ROW_INFLATION_UPPER = 13
 MARKET_ROW_STRESS_RETURNS = 14
 MARKET_FIXED_ROWS = 13
+PAYROLL_COLUMN_STATE = 1
+PAYROLL_COLUMN_YEAR = 2
+PAYROLL_COLUMN_QUOTE_YEAR = 3
+PAYROLL_COLUMN_FILING_STATUS = 4
+PAYROLL_COLUMN_NET_CASH = 5
+PAYROLL_COLUMN_SOCIAL_SECURITY = 6
+PAYROLL_COLUMN_MEDICARE = 7
+PAYROLL_COLUMN_ADDITIONAL_MEDICARE = 8
+PAYROLL_COLUMN_SDI = 9
+PAYROLL_COLUMN_DIRECT_HSA = 10
+PAYROLL_COLUMN_SPOUSE = 11
+PAYROLL_COLUMN_PRIMARY_AGE = 12
+PAYROLL_COLUMN_PRIMARY_GROSS = 13
+PAYROLL_COLUMN_PRIMARY_FEDERAL_WAGES = 14
+PAYROLL_COLUMN_PRIMARY_CALIFORNIA_WAGES = 15
+PAYROLL_COLUMN_PRIMARY_WORKPLACE = 16
+PAYROLL_COLUMN_PRIMARY_COMMITTED = 17
+PAYROLL_COLUMN_PRIMARY_FIXED_EMPLOYER = 18
+PAYROLL_COLUMN_PRIMARY_ROTH = 19
+PAYROLL_COLUMN_PRIMARY_TRADITIONAL = 20
+PAYROLL_COLUMN_PRIMARY_MATCH = 21
+PAYROLL_COLUMN_PRIMARY_HSA = 22
+PAYROLL_COLUMN_PRIMARY_HSA_DEPOSIT = 23
+PAYROLL_OWNER_COLUMNS = 12
+PAYROLL_COLUMN_TOTAL = 35
 LAYOUT_MIX: tuple[str, ...] = ('asset_names', 'means', 'volatilities', 'ordinary_yields', 'qualified_yields', 'correlation', 'working', 'retirement')
 LAYOUT_ONEOFFS: tuple[str, ...] = ('year', 'amount')
 LAYOUT_RULES: tuple[str, ...] = ('real_wage_growth', 'benefit_floor', 'retained_basis', 'dated_history')
 LAYOUT_MARKET: tuple[str, ...] = ('stress_years', 'guardrail_1', 'guardrail_2', 'guardrail_3', 'return_basis', 'pairs', 'seed', 'volatility', 'vary_inflation', 'inflation_sd', 'persistence', 'inflation_lower', 'inflation_upper', 'stress_returns')
+LAYOUT_PAYROLL: tuple[str, ...] = ('state', 'year', 'quote_year', 'filing_status', 'net_cash', 'social_security', 'medicare', 'additional_medicare', 'sdi', 'direct_hsa', 'spouse', 'primary_age', 'primary_gross', 'primary_federal_wages', 'primary_california_wages', 'primary_workplace', 'primary_committed', 'primary_fixed_employer', 'primary_roth', 'primary_traditional', 'primary_match', 'primary_hsa', 'primary_hsa_deposit', 'spouse_age', 'spouse_gross', 'spouse_federal_wages', 'spouse_california_wages', 'spouse_workplace', 'spouse_committed', 'spouse_fixed_employer', 'spouse_roth', 'spouse_traditional', 'spouse_match', 'spouse_hsa', 'spouse_hsa_deposit')
 
 SPECS: dict[str, tuple[Spec, ...]] = {
     'year': (
@@ -200,6 +227,19 @@ SPECS: dict[str, tuple[Spec, ...]] = {
         ('E92', 'number', 'usd_nominal', (), False, ''),
         ('E93', 'number', 'usd_nominal', (), False, ''),
         ('E94', 'number', 'usd_nominal', (), False, ''),
+    ),
+    'payroll': (
+        ('pre_tax_cash', 'number', 'usd_nominal', (), False, ''),
+        ('federal_income', 'number', 'usd_nominal', (), False, ''),
+        ('federal_compensation', 'number', 'usd_nominal', (), False, ''),
+        ('california_addback', 'number', 'usd_nominal', (), False, ''),
+        ('federal_payroll_tax', 'number', 'usd_nominal', (), False, ''),
+        ('sdi', 'number', 'usd_nominal', (), False, ''),
+        ('traditional_deferral', 'number', 'usd_nominal', (), False, ''),
+        ('employer_match', 'number', 'usd_nominal', (), False, ''),
+        ('hsa_deposit', 'number', 'usd_nominal', (), False, ''),
+        ('workplace_roth', 'number', 'usd_nominal', ('primary', 'spouse'), False, ''),
+        ('fixed_employer_cents_by_owner', 'whole', 'usd_cents', ('primary', 'spouse'), True, ''),
     ),
 }
 VALUES: dict[str, tuple[str, ...]] = {
@@ -397,9 +437,25 @@ VALUES: dict[str, tuple[str, ...]] = {
         'E93',
         'E94',
     ),
+    'payroll': (
+        'pre_tax_cash',
+        'federal_income',
+        'federal_compensation',
+        'california_addback',
+        'federal_payroll_tax',
+        'sdi',
+        'traditional_deferral',
+        'employer_match',
+        'hsa_deposit',
+        'workplace_roth_primary',
+        'workplace_roth_spouse',
+        'fixed_employer_cents_by_owner_present',
+        'fixed_employer_cents_by_owner_primary',
+        'fixed_employer_cents_by_owner_spouse',
+    ),
 }
-LISTS: dict[str, str] = {'year': 'Year', 'policy': 'Policy', 'opening': 'Opening', 'assumptions': 'Assume', 'law': 'Law'}
-BASES: dict[str, int] = {'year': 0, 'policy': 51, 'opening': 105, 'assumptions': 127, 'law': 140}
+LISTS: dict[str, str] = {'year': 'Year', 'policy': 'Policy', 'opening': 'Opening', 'assumptions': 'Assume', 'law': 'Law', 'payroll': 'Pay'}
+BASES: dict[str, int] = {'year': 0, 'policy': 51, 'opening': 105, 'assumptions': 127, 'law': 140, 'payroll': 184}
 FIELDS: tuple[str, ...] = tuple(f'{LISTS[group]}!{name}' for group, names in VALUES.items() for name in names)
 KINDS: dict[str, str] = {
     'Year!year': 'whole',
@@ -586,6 +642,20 @@ KINDS: dict[str, str] = {
     'Law!E92': 'number',
     'Law!E93': 'number',
     'Law!E94': 'number',
+    'Pay!pre_tax_cash': 'number',
+    'Pay!federal_income': 'number',
+    'Pay!federal_compensation': 'number',
+    'Pay!california_addback': 'number',
+    'Pay!federal_payroll_tax': 'number',
+    'Pay!sdi': 'number',
+    'Pay!traditional_deferral': 'number',
+    'Pay!employer_match': 'number',
+    'Pay!hsa_deposit': 'number',
+    'Pay!workplace_roth_primary': 'number',
+    'Pay!workplace_roth_spouse': 'number',
+    'Pay!fixed_employer_cents_by_owner_present': 'flag',
+    'Pay!fixed_employer_cents_by_owner_primary': 'whole',
+    'Pay!fixed_employer_cents_by_owner_spouse': 'whole',
 }
 
 # Year: risk_engine.facts.YearFacts
@@ -786,3 +856,20 @@ LAW_E92 = 42
 LAW_E93 = 43
 LAW_E94 = 44
 LAW_TOTAL = 44
+
+# Pay: risk_engine.annual_payroll.AnnualPay of a confirmed year
+PAY_PRE_TAX_CASH = 1
+PAY_FEDERAL_INCOME = 2
+PAY_FEDERAL_COMPENSATION = 3
+PAY_CALIFORNIA_ADDBACK = 4
+PAY_FEDERAL_PAYROLL_TAX = 5
+PAY_SDI = 6
+PAY_TRADITIONAL_DEFERRAL = 7
+PAY_EMPLOYER_MATCH = 8
+PAY_HSA_DEPOSIT = 9
+PAY_WORKPLACE_ROTH_PRIMARY = 10
+PAY_WORKPLACE_ROTH_SPOUSE = 11
+PAY_FIXED_EMPLOYER_CENTS_BY_OWNER_PRESENT = 12
+PAY_FIXED_EMPLOYER_CENTS_BY_OWNER_PRIMARY = 13
+PAY_FIXED_EMPLOYER_CENTS_BY_OWNER_SPOUSE = 14
+PAY_TOTAL = 14

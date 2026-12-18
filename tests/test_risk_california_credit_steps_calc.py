@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase, skipUnless
 
 from author_model import author
+import state_plain
 from risk_engine.state_quote import CaliforniaQuote, StateQuoteRequest
 from risk_engine.tax import TaxTables
 from state_policy import CALIFORNIA_POLICY
@@ -88,7 +89,7 @@ class CaliforniaCreditStepCalcTests(TestCase):
         """The same whole-dollar credit on both sides of every step, in every year."""
         for (year, agi), value in zip(cases(), self.values, strict=True):
             with self.subTest(year=year, agi=agi):
-                expected = quote(*year).price(replace(REQUEST, federal_agi=agi), detail=False).exemption_credit
+                expected = state_plain.price(quote(*year), replace(REQUEST, federal_agi=agi), detail=False).exemption_credit
                 self.assertEqual(value, expected)
 
     def test_the_credit_falls_by_six_per_exemption_at_each_step(self) -> None:
@@ -96,7 +97,7 @@ class CaliforniaCreditStepCalcTests(TestCase):
         for year in YEARS:
             state = quote(*year)
             n = state.credit_count
-            price = [state.price(replace(REQUEST, federal_agi=agi), detail=False).exemption_credit
+            price = [state_plain.price(state, replace(REQUEST, federal_agi=agi), detail=False).exemption_credit
                      for agi in edges(state)]
             with self.subTest(year=year):
                 self.assertEqual(price[:4], [n * state.credit] * 3 + [n * (state.credit - 6)])

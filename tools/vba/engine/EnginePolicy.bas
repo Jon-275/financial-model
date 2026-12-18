@@ -147,7 +147,6 @@ Private Sub YearPolicy(ByVal k As Long)
         If calendarYear >= FIRST_PUBLISHED_YEAR Then published = True
     End If
     If published Then
-        If 1 + inflation = 0 Then Refuse "The dating rate cannot be -100%."
         factor = taxIndex / (1 + inflation)
     Else
         factor = taxIndex
