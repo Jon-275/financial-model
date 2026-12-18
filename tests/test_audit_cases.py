@@ -615,8 +615,9 @@ class EngineLegTests(TestCase):
         receipt = {**engine(walk_first_failure_age=67), 'first_yielding_sale_year': None, 'years_reconciled': 5,
                    'known_h2_years': 0, 'known_h2_values': 0, 'values_compared': 5760, 'known_walk_values_differing': 85,
                    'known_walk_years_differing': 5, 'known_walk_max_difference': 2609.4701}
-        self.assertEqual(audit.judge(entry, {'Projection!J6': 30750, audit.SUMMARY: line}, receipt).messages, ())
-        moved = audit.judge(entry, {'Projection!J6': 30750, audit.SUMMARY: line}, {**receipt, 'walk_first_failure_age': 41})
+        cells = {entry['checks'][0]['cell']: 30750, audit.SUMMARY: line}
+        self.assertEqual(audit.judge(entry, cells, receipt).messages, ())
+        moved = audit.judge(entry, cells, {**receipt, 'walk_first_failure_age': 41})
         self.assertEqual(moved.messages, ('engine first shortfall age with whole-dollar requests is 41, pinned 67',))
 
 

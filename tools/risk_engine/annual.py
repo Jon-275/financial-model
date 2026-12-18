@@ -813,7 +813,7 @@ def held_to_workbook(saved_years: Sequence[Any], held: Sequence[Any], shown: Seq
     ``shown`` and either of the others refuses a run: what the walk moves is counted and
     named (values of ``shown`` against ``held``, the years, the first year, the largest and
     its cell), and so are the first shortfall ages of the workbook's rows (a cent or more
-    unpaid in ``Cash_Flow!V``) and of ``shown``, and the values of ``shown`` that differ
+    unpaid in the cash sheet's shortfall column) and of ``shown``, and the values of ``shown`` that differ
     from the workbook.
 
     ``ended`` is the calendar year the workbook's rule could not finish and its reason;
