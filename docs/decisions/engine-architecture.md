@@ -1194,7 +1194,7 @@ The state is the block's in both engines: Python's block reader and the VBA plan
 What it does not prove:
 
 - Excel. Excel not yet run: the Mac route's pins are now 71 households, 656,842 values and 29 refusal cases, and no receipt exists for them.
-- The review run of every seeded mutant on the whole fixture (`ENGINE_FACTS_ALL_MUTANTS=1`, about an hour) was last run for K-3 on its 67 households. It has not been run again with the four payroll households, so the 21 mutants named equivalent or a gap are not shown to pass on those four.
+- The review run of every seeded mutant on the whole fixture (`ENGINE_FACTS_ALL_MUTANTS=1`, about an hour) was last run for K-3 on its 67 households. With the four payroll households it was run in part, on the 71 households: the 16 payroll mutants (13 fail by field, 3 stop a household), the 12 named equivalent and 8 of the 9 named gaps (all 20 pass) ended as named. `roth_rows_before_2027` and the 82 other mutants of K-3 were not run again on the 71.
 - A route from the sheets. Payroll has no cell in the workbook; only the harness fills the `Payroll` block. Python's own route is the test interface too.
 - The funding kernel's use of payroll. K-3p computes the year's payroll values and offers them to the kernel (`EnginePlan_PayrollTotal`, `EngineFacts_PayConfirmed`, `EngineFacts_Pay`). The opening state's `workplace_years` (Inputs rows 93 and 94 under confirmed payroll) is state, not a fact, and is left to K-5d.
 
