@@ -3,6 +3,7 @@
 from bisect import bisect_right
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
+from copy import copy
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from itertools import accumulate
@@ -238,6 +239,10 @@ class AnnualModel:
     # TRANSITIONAL, deleted by unit K-5: the rule that chooses a year's request in place of the
     # walk. Only ``workbook_cent_requests.run`` sets it, on a copy of the model, for ``reconcile``.
     _request_rule: Callable[[YearTax, TaxInputs, FundingInputs], FundingResult] | None = None
+    # The year whose funding question ``asked_in`` keeps, on a copy of the model; None on every
+    # model that produces shown results. Keeping it changes nothing the run computes.
+    _asked_year: int | None = None
+    _asked: list[tuple['Period', TaxInputs, FundingInputs, FundingResult]]
 
     def __init__(
         self, scenario: Scenario, *, confirmed_payroll: Mapping[int, PayrollReturnQuote] | None = None,
@@ -379,6 +384,8 @@ class AnnualModel:
                 raise ValueError('The Missouri brokerage preview requires retired, ordinary nonpayroll income.')
             cash = replace(cash, missouri_at_par=facts)
         funding = (self._request_rule or solve_funding)(period.year_tax, income, cash)
+        if period.sheet.year == self._asked_year:
+            self._asked.append((period, income, cash, funding))
         if funding.status not in ('Funded', 'Unfunded'):
             raise ValueError(f'Funding for {period.sheet.year} ended in {funding.status}.')
         return _CashSettlement(
@@ -389,6 +396,21 @@ class AnnualModel:
             interest=funding.interest, dividends=funding.dividends, unfunded=funding.status == 'Unfunded',
             walk=funding.walk,
         )
+
+    def asked_in(self, year: int, returns: Sequence[Any]) -> tuple[PathResult, Period, TaxInputs, FundingInputs,
+                                                                    FundingResult]:
+        """Run the plan on ``returns`` with its audit rows, on a copy, and return the run with year ``year``'s funding question.
+
+        The question is the period, income and cash facts the run passed to the solver in that
+        year, and the result it posted: the very objects, not rebuilt. The model itself is not
+        changed; the run is the plan's own run of the path (the conversion comparison, P-6).
+        """
+        model = copy(self)
+        model._asked_year, model._asked = year, []
+        run = model.run(returns, audit=True)
+        if len(model._asked) != 1:
+            raise ValueError(f'The plan has no year {year} to compare.')
+        return (run, *model._asked[0])
 
     def _payroll_for_period(self, period: Period) -> AnnualPay | None:
         """Use the confirmed payroll amounts for this year, when present."""
