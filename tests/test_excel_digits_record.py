@@ -236,6 +236,8 @@ class Record(TestCase):
         self.assertIn('79,719 of the 136,001 sampled values need 16 or 17 digits. Excel kept 79,349 of them bit for '
                       'bit', text)
         self.assertIn('counted 0 cent flips and 0 dollar flips, so shipped money cells keep full precision', text)
+        self.assertIn('No value of 6 of the 8 classes moved or was refused on any of these channels: `dollars`, '
+                      '`cents`, `engine17`, `grown`, `unit`, `tie` (134,000 values).', text)
 
     def test_the_command_refuses_evidence_that_does_not_verify(self) -> None:
         with TemporaryDirectory() as scratch:

@@ -167,6 +167,11 @@ def decision(evidence: Mapping[str, Any]) -> list[str]:
              f'{flips["dollar_flips"]:,} dollar flips, so shipped money cells '
              + ('are rounded to cents (requests to whole dollars).' if any(flips.values())
                 else 'keep full precision and are not rounded.')]
+    still = [label for label in evidence['classes']
+             if not any(channels[name]['classes'][label][kind] for name in CELLS for kind in ('moved', 'refused'))]
+    lines.append(f'- **Where the moved values are.** No value of {len(still)} of the {len(evidence["classes"])} classes '
+                 f'moved or was refused on any of these channels: {", ".join(f"`{label}`" for label in still)} '
+                 f'({sum(digits.COUNTS[label] for label in still):,} values).')
     if all(channels[name]['moved_is_every_tiny'] or not total(channels[name], 'moved') for name in CELLS) \
             and tiny_only(evidence, CELLS):
         tiny = sum(digits.is_tiny(value) for value in long)
