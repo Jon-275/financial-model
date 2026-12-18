@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import h2_undone
 import json
+import math
 from collections import Counter
 from contextlib import nullcontext
 from dataclasses import fields, replace
@@ -241,6 +242,39 @@ class FactTests(TestCase):
             with self.subTest(rate=rate), self.assertRaisesRegex(
                     ValueError, r'^Each inflation rate must be finite and greater than -100%\.$'):
                 facts.plan_facts(self.inputs, (0.02,) * (len(self.plan.years) - 1) + (rate,))
+
+    def test_an_entered_rate_that_is_not_finite_or_not_above_minus_100_percent_is_refused(self) -> None:
+        """The entered rate is refused on its own path and on a price path, with the VBA engine's reason.
+
+        Before the refusal an entered rate of -100% on a price path divided by zero, and an
+        entered rate of infinity or NaN on a price path gave facts.
+        """
+        count = len(self.plan.years)
+        path = tuple(0.02 + 0.01 * (position % 3) for position in range(count))
+        for rate in (-1, -1.0, -2.5, float('inf'), float('-inf'), float('nan')):
+            entered = replace(self.inputs, values={**self.inputs.values, 14: rate})
+            for rates in (None, path, (0.02,) * count):
+                with self.subTest(rate=rate, path=rates is not None), self.assertRaisesRegex(
+                        ValueError, r'^The entered inflation rate must be finite and greater than -100%\.$'):
+                    facts.plan_facts(entered, rates)
+        # The smallest rate above -100% is read: one plus it is not zero, so nothing divides by zero.
+        least = replace(self.inputs, values={**self.inputs.values, 14: math.nextafter(-1.0, 0.0)})
+        self.assertEqual(len(facts.plan_facts(least, path).years), count)
+
+    def test_the_account_owner_must_be_the_primary_or_the_spouse(self) -> None:
+        """Inputs row 97 is 1 or 2; anything else is refused, as the VBA engine refuses it.
+
+        Before the refusal 3 was an ``IndexError``, 0 and -1 read the spouse and the primary
+        through a negative index, and 1.5 read as 1.
+        """
+        for owner in (0, -1, -2, 3, 1.5, 2.5, float('nan')):
+            with self.subTest(owner=owner), self.assertRaisesRegex(
+                    ValueError, r'^The account owner must be the primary or the spouse\.$'):
+                facts.plan_facts(replace(self.inputs, values={**self.inputs.values, 97: owner}))
+        for owner in (1, 2):
+            entered = replace(self.inputs, values={**self.inputs.values, 97: owner})
+            self.assertEqual(facts.plan_facts(replace(entered, values={**entered.values, 97: float(owner)})),
+                             facts.plan_facts(entered))
 
     def test_an_entered_coverage_choice_must_be_a_whole_number_from_0_to_4(self) -> None:
         """A negative or fractional choice is refused, as the VBA engine refuses it; a whole one in a float is read.

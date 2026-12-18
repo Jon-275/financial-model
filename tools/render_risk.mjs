@@ -63,6 +63,12 @@ function paragraph(page, address, text, height = 28) {
   row.format.verticalAlignment = "center";
 }
 
+// The reconciliation statement names what was held and what was counted, so its length varies with the
+// plan. About 95 characters fit one line of A:E at this size; a line takes 18 px, with 14 px of padding.
+function statementHeight(text) {
+  return Math.max(64, 14 + 18 * Math.ceil(text.length / 95));
+}
+
 function grid(page, start, end, last, headings, rows) {
   const header = page.getRange(`A${start}:${last}${start}`);
   header.values = [headings];
@@ -126,7 +132,7 @@ paragraph(overview, "A17:E17", "A path has a shortfall when it leaves at least o
 paragraph(overview, "A18:E18", "The two spending policies use the same market paths. The flexible policy can cut part of the recurring retirement budget. Mortgage payments, healthcare, taxes and one-time expenses stay outside the cut.", 38);
 paragraph(overview, "A19:E19", "The simulation interval reflects sampling variation under the chosen return assumptions. Different market assumptions can change the result.", 36);
 band(overview, "A21:E21", "Reconciliation");
-paragraph(overview, "A22:E22", check.statement, 64);
+paragraph(overview, "A22:E22", check.statement, statementHeight(check.statement));
 paragraph(overview, "A23:E23", "This report is a snapshot. Rerun the risk analysis after changing workbook inputs.");
 
 title(paths, "I", "Market paths by age",

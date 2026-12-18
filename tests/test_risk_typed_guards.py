@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 import native_bootstrap
 import v170_price_path
+import funding_s3
 from risk_engine import annual, funding
 from risk_engine.funding_domain import CashQuote, _after_tax
 
@@ -30,10 +31,10 @@ class GuardTests(TestCase):
 
     def test_the_grid_search_takes_scalar_margins(self) -> None:
         """A candidate of the grid search with an exact margin is refused; a scalar one is passed on."""
-        search = object.__new__(funding._FundingSearch)
+        search = object.__new__(funding_s3._FundingSearch)
         for margin, refused in ((Decimal('1'), True), (1.5, False)):
             scored = CashQuote(margin, 0.0 if not refused else Decimal(0), 0.0 if not refused else Decimal(0), 7.0, 8.0)
-            with patch.object(funding._FundingSearch, '_score', lambda *unused, scored=scored: scored):
+            with patch.object(funding_s3._FundingSearch, '_score', lambda *unused, scored=scored: scored):
                 if refused:
                     with self.assertRaises(TypeError):
                         search._quote(0.0, False)

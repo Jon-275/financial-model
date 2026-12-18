@@ -16,9 +16,11 @@ from shutil import which
 from subprocess import run
 from sys import executable
 from tempfile import TemporaryDirectory
+from typing import Any
 
 from single_profile_acceptance import BASE, ROOT
-from native_model_acceptance import TrialScope
+import funding_s3
+from native_model_acceptance import TrialScope, walk_moves
 from filing_profile import MARKET_DISABLED_REASON
 from model_acceptance import validate_model
 from risk_engine.annual import compared_prefix
@@ -125,20 +127,31 @@ def compare_trial(path: Path, profile: str, trial: int) -> None:
                                            annual.baseline_returns)
         else:
             returns = annual.baseline_returns
-        options = {}
-        if trial == 2101:
-            baseline = calendar.run(calendar.baseline_returns)
-            options = {
-                'guardrail': Guardrail(*(scenario.sequence[i] for i in (6, 7, 8))),
-                'planned_openings': calendar.planned_openings(baseline),
-            }
-        expected = annual.run(returns, audit=True, **options)
+        def run_plan() -> Any:
+            """Run the trial's path on the engine as it stands, with the planned openings of its own baseline."""
+            options = {}
+            if trial == 2101:
+                baseline = calendar.run(calendar.baseline_returns)
+                options = {
+                    'guardrail': Guardrail(*(scenario.sequence[i] for i in (6, 7, 8))),
+                    'planned_openings': calendar.planned_openings(baseline),
+                }
+            return annual.run(returns, audit=True, **options)
+
+        # The trial sheets choose each draw to the cent, so they are held to the engine with the cent search
+        # put back (the walk undone); the engine as it runs is counted beside it, never held to the sheet
+        # (lead ruling of 2026-12-17, until unit K-5).
+        with funding_s3.undone():
+            expected = run_plan()
+        shown = run_plan()
+        walk_differing, walk_values, walk_years, walk_largest = walk_moves([year.audit for year in shown.years],
+                                                                 [year.audit for year in expected.years])
         sold = [{column: scope['Projection'][f'{column}{row}'].value or 0 for column in ('V', 'AC', 'AF')}
                 for row in range(6, 6 + len(expected.years))]
         # One rule for both sides, as reconcile has: a disagreement is compared up to the earlier year only
         # when the two taxable withdrawals agree there, and refused otherwise.
         prefix = compared_prefix(sold, [year.audit['Projection'] for year in expected.years])[0]
-        cuts = reserves = count = later = differing = 0
+        cuts = reserves = count = later = h2_differing = 0
         for position, (row, (year, period)) in enumerate(enumerate(zip(expected.years, annual.periods, strict=True), 6)):
             cuts += year.real_cut > 0
             reserves += scope['Healthcare'][f'AH{row}'].value > 0
@@ -158,7 +171,7 @@ def compare_trial(path: Path, profile: str, trial: int) -> None:
                     for column, value in values.items():
                         later += 1
                         actual = scope[sheet][f'{column}{row}'].value
-                        differing += not isinstance(actual, (int, float)) or abs(value - actual) > .01
+                        h2_differing += not isinstance(actual, (int, float)) or abs(value - actual) > .01
                 continue
             # The cut follows the balances, which H2 moves from the first sale on.
             close(year.real_cut * period.cpi, market[f'AE{row + 1}'].value, ('spending cut', row))
@@ -173,7 +186,9 @@ def compare_trial(path: Path, profile: str, trial: int) -> None:
         assert later == VALUES_A_YEAR * (len(expected.years) - prefix), (path.stem, later)
         print(f'PASS {path.stem}: {count} annual values in {prefix} years, {cuts} years with cuts, {reserves} with a '
               f'reserve; {later} values in {len(expected.years) - prefix} years from the first brokerage sale with a '
-              f'yield are known H2 differences ({differing} differ by more than a cent).', flush=True)
+              f'yield are known H2 differences ({h2_differing} differ by more than a cent); held to the engine under '
+              f'cent requests; whole-dollar requests move {walk_differing} of {walk_values} values by more than a cent in '
+              f'{walk_years} years (largest {walk_largest:.2f}).', flush=True)
 
 
 def main() -> None:

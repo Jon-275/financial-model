@@ -332,12 +332,16 @@ def _calendar(inputs: PlanInputs, inflation: Sequence[float] | None, end_age: in
 
     With no inflation path, or one that repeats a single rate, an index is that rate
     compounded (``compound``); otherwise it compounds year by year, which is the same rule. Healthcare prices move with the path as they
-    do with the entered rate. Pay follows the entered rate on every path.
+    do with the entered rate. Pay follows the entered rate on every path. The entered rate
+    and every rate of the path must be finite and greater than -100%: one plus such a rate
+    is never zero, so no index divides by zero.
     """
     opening_age = int(_number(inputs, 8))
     years = int(_number(inputs, 53) if end_age is None else end_age) - opening_age
     opening_year = int(_number(inputs, 130)) if 130 in inputs.values else BASE_YEAR
     base = _number(inputs, 14)
+    if not isfinite(base) or base <= -1:
+        raise ValueError('The entered inflation rate must be finite and greater than -100%.')
     medical = _number(inputs, 132) if 132 in inputs.values else base
     single = inputs.values.get(PROFILE_ROW) == 'Single'
     rates = tuple(inflation) if inflation is not None else (base,) * max(0, years)
@@ -552,6 +556,8 @@ def _year_facts(inputs: PlanInputs, cells: Cells, rates: Mapping[int, float], ta
 
     i = inputs.values
     step, year, age, spouse_age = int(p('A')), int(p('B')), int(p('C')), int(p('D'))
+    if entered(97) not in (1, 2):
+        raise ValueError('The account owner must be the primary or the spouse.')
     owner = int(entered(97)) - 1
     owner_age = (age, spouse_age)[owner]
     working, filing_status = cells['Projection', 'E'] == 'Working', str(cells['Projection', 'F'])

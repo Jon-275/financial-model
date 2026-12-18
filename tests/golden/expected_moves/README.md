@@ -5,6 +5,8 @@ after its unit (`<slug>.json`). `tests/baseline_diff.py` compares a run with the
 and `check` fails unless the observed moves and the listed moves are the same set.
 At CP0 there were no files. `h2-brokerage-income.json` (unit H2-1) lists the two Example
 plan figures that H2 moves: its real ending and its outcomes digest.
+`p5-whole-dollar-requests.json` (unit P-5, stage S4) follows it and moves the same two again,
+from the values after H2 to the values after S4.
 
 ## Format
 
@@ -12,6 +14,7 @@ plan figures that H2 moves: its real ending and its outcomes digest.
 {
   "unit": "H4-1",
   "base": "v1.7.0",
+  "follows": "optional: the earlier unit's file whose moves this one continues",
   "reviewer": "who reviewed the figures",
   "reason": "why the figures move",
   "moves": [
@@ -44,6 +47,10 @@ plan figures that H2 moves: its real ending and its outcomes digest.
 - `old` must equal the baseline and `new` must equal the run, within the baseline's own
   tolerance (`tests/shared_state_baseline.py`). NaN and error text equal nothing.
 - A move listed twice, in one file or in two, fails. So does a name repeated in one JSON object.
+- The one exception is a chain of units: a later unit's file names the earlier file in
+  `follows` and lists the same key with `old` equal to the earlier file's `new`. The first
+  file's `old` must be the baseline and the last file's `new` the run, so each unit's file
+  keeps its own values.
 - `counts` must match the listed moves.
 - A file whose moves match nothing observed fails, so a stale file cannot stay. A file may
   list no moves only when it names audit checks.

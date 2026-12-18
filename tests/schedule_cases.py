@@ -83,7 +83,8 @@ def constructed() -> tuple[Year, ...]:
 
     Each changes a few facts of a recorded Texas year: brokerage sold at a loss with a loss
     carried in, a small Marketplace premium that caps the credit, benefits with little other
-    income, and a year with nothing to draw.
+    income, and a year with nothing to draw. A changed Roth balance carries its own access
+    layers, so the layers still add up to the Roth access.
     """
     credit = next(year for year in years('x-tx-single-aca') if year.result.premium_credit > 0)
     plain = years('texas-example')[-1]
@@ -100,10 +101,10 @@ def constructed() -> tuple[Year, ...]:
                                                              opening_traditional=90000.0)),
         _variant('c-benefits-only', plain, replace(plain.income, ordinary_income=0.0, social_security=30000.0),
                  replace(plain.cash, taxable_available=20000.0, traditional_available=150000.0, roth_available=5000.0,
-                         mandatory=0.0, opening_traditional=150000.0, basis_ratio=0.5)),
+                         mandatory=0.0, opening_traditional=150000.0, basis_ratio=0.5, roth_access=(5000.0,))),
         _variant('c-nothing-to-draw', plain, plain.income,
                  replace(plain.cash, taxable_available=0.0, traditional_available=0.0, roth_available=0.0,
-                         mandatory=0.0, opening_traditional=0.0)),
+                         mandatory=0.0, opening_traditional=0.0, roth_access=())),
     )
 
 

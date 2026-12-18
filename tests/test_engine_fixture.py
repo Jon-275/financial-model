@@ -333,7 +333,8 @@ def sample_inputs(**changes: object) -> fixture.PlanInputs:
     from risk_engine.scenario import Allocation
     from state_policy import CALIFORNIA_POLICY
 
-    values = {7: 'Fictional plan', 8: 60, 14: 0.025, 25: LARGEST, 46: -0.0, 52: TINY, 53: 64, 137: 'Joint',
+    # The largest double sits in a rate row (13): the money-input cap refuses it in a money row.
+    values = {7: 'Fictional plan', 8: 60, 13: LARGEST, 14: 0.025, 46: -0.0, 52: TINY, 53: 64, 137: 'Joint',
               138: None, 139: 'MFJ', 140: None, 141: 2026}
     law = {'A1': 'Fictional table · Joint', 'B6': 0.1, 'C7': -0.0, 'D8': TINY, 'B219': 1, 'H265': -LARGEST}
     mix = Allocation(('Shares', 'Bonds'), (0.07, 0.04), (0.16, 0.06), (0.0, 0.04), (0.02, 0.0),
@@ -410,7 +411,7 @@ class FactsBlocks(TestCase):
         self.assertEqual([fixture.bits(rate) for rate in rates], [fixture.bits(rate) for rate in path])
         # Negative zero and the smallest and largest magnitudes come back with their bits.
         self.assertEqual(cell_bits(fixture.plan_blocks(back, rates)), cell_bits(blocks))
-        for row, value in ((46, -0.0), (52, TINY), (25, LARGEST)):
+        for row, value in ((46, -0.0), (52, TINY), (13, LARGEST)):
             self.assertEqual(fixture.bits(back.values[row]), fixture.bits(value))
         self.assertEqual((fixture.bits(back.law['C7']), fixture.bits(back.law['H265']), fixture.bits(back.one_offs[2029])),
                          (fixture.bits(-0.0), fixture.bits(-LARGEST), fixture.bits(-0.0)))
@@ -464,9 +465,11 @@ class FactsBlocks(TestCase):
             ('a law cell past row 265', {'law': MappingProxyType({**inputs.law, 'A266': 1.0})}, 'Law block cannot hold'),
             ('an empty law text', {'law': MappingProxyType({**inputs.law, 'A2': ''})}, 'Law block cannot hold'),
             ('a logical law value', {'law': MappingProxyType({**inputs.law, 'A2': True})}, 'logical value'),
-            ('an infinite input', {'values': MappingProxyType({**inputs.values, 46: math.inf})}, 'finite number'),
+            # In a rate row: in a money row the money-input cap refuses these first, as InputAboveCap.
+            ('an infinite input', {'values': MappingProxyType({**inputs.values, 14: math.inf})}, 'finite number'),
             ('a NaN law value', {'law': MappingProxyType({**inputs.law, 'B7': math.nan})}, 'finite number'),
-            ('a whole number past 2^53', {'values': MappingProxyType({**inputs.values, 46: (1 << 53) + 1})}, 'exactly'),
+            ('a whole number past 2^53', {'values': MappingProxyType({**inputs.values, 14: (1 << 53) + 1})}, 'exactly'),
+            ('an infinite money input', {'values': MappingProxyType({**inputs.values, 46: math.inf})}, 'InputAboveCap'),
             ('a name that is not ASCII', {'values': MappingProxyType({**inputs.values, 7: 'Café'})}, 'ASCII'),
             ('an asset row too short', {'allocation': replace(inputs.allocation, means=(0.07,))}, 'Mix block'),
             ('a switch that is a number', {'risk': replace(inputs.risk, vary_inflation=0)}, 'logical values'),

@@ -55,7 +55,11 @@ class SharedMissouriOwnedQuoteTests(TestCase):
             NativeAnnualModel(source, confirmed_payroll={FACTS.year: quote})
 
     def test_state_bill_moves_the_funded_cent_across_an_owner_exhaustion(self) -> None:
-        """Reconcile a nonzero state quote, exact owner draws and annual settlement."""
+        """Reconcile a nonzero state quote, exact owner draws and annual settlement.
+
+        Since P-5 the legal requests are whole dollars of the total draw and the owners' exact
+        account ends, so the request is the first of those at or above the need.
+        """
         # 2027 federal Joint standard deduction and first two rates from the pinned schedule.
         federal = D(25600) * D('.10') + (D(60000) - D(33200) - D(25600)) * D('.12')
         state_taxable = D(60000) - D(33200) - federal * D('.15')
@@ -65,9 +69,10 @@ class SharedMissouriOwnedQuoteTests(TestCase):
         state = (D(271) + (primary_taxable - D(9737)) * D('.047')
                  + D(104) + (spouse_taxable - D(5564)) * D('.035'))
         need = D(63000) - D(60000) + federal + state
-        draws = (D(cent) / 100 for cent in range(1_200_402))
+        draws = sorted({D(dollars) for dollars in range(12_005)} | {OWNER_VALUE, D('12004.01')})
         expected = next(draw for draw in draws if draw >= need)
-        self.assertEqual((federal, state, expected), (D(2704), D('883.9746'), D('6587.98')))
+        lower = max(draw for draw in draws if draw < expected)
+        self.assertEqual((federal, state, expected, lower), (D(2704), D('883.9746'), D('6588'), D('6587')))
 
         model = NativeAnnualModel(self.source)
         schedule = model.periods[0].year_tax
@@ -76,12 +81,12 @@ class SharedMissouriOwnedQuoteTests(TestCase):
             opening_brokerage_basis=12004.01, brokerage_ownership=BROKERAGE, missouri_at_par=FACTS,
         )
         selected_draw = solve_funding(schedule, TaxInputs(60_000), request)
-        self.assertEqual((selected_draw.lower_draw, selected_draw.requested_draw), (expected - D('.01'), expected))
+        self.assertEqual((selected_draw.lower_draw, selected_draw.requested_draw), (lower, expected))
         base = model.run(ZERO, audit=True)
         self.assertEqual(price_path(model, (0.,)).run(ZERO, audit=True), base)
         year = base.years[0]
         self.assertGreaterEqual(expected - need, 0)
-        self.assertLess(expected - D('.01') - need, 0)
+        self.assertLess(lower - need, 0)
         self.assertEqual(tuple(sale.proceeds for sale in year.brokerage.sales), (OWNER_VALUE, expected - OWNER_VALUE))
         self.assertEqual(tuple(sale.basis_removed for sale in year.brokerage.sales), (OWNER_VALUE, expected - OWNER_VALUE))
         self.assertEqual(year.audit['Projection']['AE'], 0)
@@ -98,13 +103,13 @@ class SharedMissouriOwnedQuoteTests(TestCase):
         self.assertLess(D(str(federal_draw)), OWNER_VALUE)
 
     def test_single_quote_uses_only_the_confirmed_owner_and_filing_schedule(self) -> None:
-        """Reconcile the Single deduction and the resulting exact funded cent."""
+        """Reconcile the Single deduction and the resulting funded request (the next whole dollar since P-5)."""
         single = self.single(45_000, 46_000)
         federal = D(12800) * D('.10') + (D(45000) - D(16600) - D(12800)) * D('.12')
         taxable = D(45000) - D(16600) - federal * D('.25')
         state = D(271) + (taxable - D(9737)) * D('.047')
         year = NativeAnnualModel(single).run(ZERO, audit=True).years[0]
-        self.assertEqual(tuple(sale.proceeds for sale in year.brokerage.sales), (D('5263.13'),))
+        self.assertEqual(tuple(sale.proceeds for sale in year.brokerage.sales), (D('5264'),))
         self.assertAlmostEqual(year.audit['Projection']['AT'], float(state), delta=1e-7)
         self.assertAlmostEqual(year.audit['Projection']['AV'], float(federal + state), delta=1e-7)
 
@@ -118,18 +123,21 @@ class SharedMissouriOwnedQuoteTests(TestCase):
         )
 
     def test_a_whole_cent_tax_bill_cannot_move_the_first_funded_cent(self) -> None:
-        """Preserve the 2,612 federal and 905.97 Missouri liability at the cash boundary."""
+        """Preserve the 2,612 federal and 905.97 Missouri liability at the cash boundary.
+
+        The bill is 3,517.97; since P-5 the request is the whole dollar 3,518 and 0.03 is left over.
+        """
         year = NativeAnnualModel(self.single(40_500, 40_500)).run(ZERO, audit=True).years[0]
-        self.assertEqual(year.brokerage.sales[0].proceeds, D('3517.97'))
-        self.assertEqual(year.audit['Projection']['CF'], 0)
+        self.assertEqual(year.brokerage.sales[0].proceeds, D('3518'))
+        self.assertAlmostEqual(year.audit['Projection']['CF'], .03, delta=1e-9)
         self.assertEqual(year.audit['Projection']['AV'], 3517.97)
 
     def test_exact_taxable_income_selects_the_correct_forecast_bracket(self) -> None:
-        """Carry each amount above an inclusive chart ceiling into the next band."""
+        """Carry each amount above an inclusive chart ceiling into the next band (the draw is a whole dollar since P-5)."""
         for ordinary, limit, taxable, tax, draw in (
-            (19482.901554404147, 2782, '2782.000000000001855', '28.000000000000046375', '316.30'),
-            (23807.253886010363, 6955, '6955.000000000000295', '153.0000000000000118', '873.73'),
-            (26586.666666666668, 9737, '9737.0000000000013', '271.0000000000000611', '1269.67'),
+            (19482.901554404147, 2782, '2782.000000000001855', '28.000000000000046375', '317'),
+            (23807.253886010363, 6955, '6955.000000000000295', '153.0000000000000118', '874'),
+            (26586.666666666668, 9737, '9737.0000000000013', '271.0000000000000611', '1270'),
         ):
             with self.subTest(ordinary=ordinary):
                 source = self.single(ordinary, ordinary)

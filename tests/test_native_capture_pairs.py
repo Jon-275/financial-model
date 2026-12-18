@@ -175,10 +175,37 @@ class H2CaptureTests(unittest.TestCase):
         sheet.rows[row] = {column: Cell(f'{col_letter(column)}{row}', value, 'n')
                            for column, value in enumerate(values, 1) if value is not None}
 
-    def compare(self, first_sale: int | None = 0) -> tuple[int, list[str]]:
-        """Compare the stand-in rows as the release check does, with the first yielding sale in year ``first_sale``."""
-        rows = EngineRows(self.h2, self.undone, first_sale, lambda column: column - 3 if column >= 3 else None)
-        return compare_h2_rows(self.live, self.saved, 7, 8, 5, 1, rows)
+    def compare(self, first_sale: int | None = 0,
+                cents: tuple[object, ...] | None = None) -> tuple[int, list[str]] | tuple[int, list[str], list[str]]:
+        """Compare the stand-in rows as the release check does, with the first yielding sale in year ``first_sale``.
+
+        ``cents`` is the run with only the walk undone; without it the engine's own run stands
+        for it (no walk cell), and the count and the H2 cells are returned as before.
+        """
+        rows = EngineRows(self.h2, self.undone, first_sale, lambda column: column - 3 if column >= 3 else None, cents)
+        count, moved, walked = compare_h2_rows(self.live, self.saved, 7, 8, 5, 1, rows)
+        return (count, moved) if cents is None else (count, moved, walked)
+
+    def test_a_cell_whole_dollar_requests_move_is_named_apart_from_the_h2_cells(self) -> None:
+        """The walk moves D in year 1 before the first sale in year 2: named as a walk cell, never refused as H2."""
+        self.h2, self.undone = (1, 10, 21.0, 30.4, 40.9), (1, 10, 21.0, 30.0, 41.5)
+        cents = (1, 10, 21.0, 30.0, 40.5)
+        self.fill(self.saved, 8, self.h2)
+        self.fill(self.live, 7, self.undone)
+        self.assertEqual(self.compare(first_sale=2, cents=cents), (5, ['E8'], ['D8', 'E8']))
+        # The same row judged without the cent run is the defect this fixes: the walk's move is refused as H2's.
+        with self.assertRaisesRegex(AssertionError, 'Risk_Trials!D8 moves under H2 in year 1'):
+            self.compare(first_sale=2)
+        # H2 itself may still not move a year before the sale.
+        with self.assertRaisesRegex(AssertionError, 'Risk_Trials!E8 moves under H2 in year 2'):
+            self.compare(first_sale=3, cents=cents)
+
+    def test_a_path_with_no_yielding_sale_may_still_move_by_the_walk(self) -> None:
+        """No sale: H2 moves nothing; the walk's cells are named and the captured row is not held to the worksheet there."""
+        self.h2, self.undone = (1, 10, 21.0, 30.4, None), (1, 10, 21.0, 30.0, None)
+        self.fill(self.saved, 8, self.h2)
+        self.fill(self.live, 7, self.undone)
+        self.assertEqual(self.compare(first_sale=None, cents=self.undone), (5, [], ['D8']))
 
     def test_old_direct_comparison_refuses_an_h2_trial(self) -> None:
         """The CI failure: the direct comparison names the cell H2 moved."""

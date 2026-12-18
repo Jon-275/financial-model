@@ -96,6 +96,32 @@ class FilingBootstrapTest(unittest.TestCase):
                 self.assertEqual(existing.read_text(), 'prior')
                 calculate.assert_not_called()
 
+    def test_each_base_field_of_the_filing_receipt_is_its_own_reconcile_figure(self) -> None:
+        """Ten distinct reconcile figures arrive under their own names; a swapped pair is seen."""
+        source = {
+            'years': 4, 'values_compared': 96, 'first_yielding_sale_year': 2028, 'known_h2_years': 3,
+            'known_h2_values': 288, 'known_h2_values_differing': 55, 'held_to': 'cent requests',
+            'known_walk_values': 384, 'known_walk_values_differing': 33, 'known_walk_max_difference': 1.25,
+        }
+        self.assertEqual(len({repr(value) for value in source.values()}), len(source))
+        fields = native_bootstrap.filing_base_fields({**source, 'tolerance_dollars': 0.01})
+        self.assertEqual(fields, {
+            'base_years': 4, 'base_values_compared': 96, 'base_first_yielding_sale_year': 2028,
+            'base_known_h2_years': 3, 'base_known_h2_values': 288, 'base_known_h2_values_differing': 55,
+            'base_held_to': 'cent requests', 'base_known_walk_values': 384,
+            'base_known_walk_values_differing': 33, 'base_known_walk_max_difference': 1.25,
+        })
+        self.assertEqual(fields, {f'base_{name}': value for name, value in source.items()})
+        with self.assertRaises(KeyError):
+            native_bootstrap.filing_base_fields({name: value for name, value in source.items() if name != 'held_to'})
+
+    def test_the_comparator_writes_the_base_fields_of_the_reconciliation_it_ran(self) -> None:
+        """The receipt's base fields are those of the comparator's own reconcile receipt, and no other figure's."""
+        text = (ROOT / 'tools' / 'native_bootstrap.py').read_text()
+        self.assertEqual(text.count('filing_base_fields('), 2)
+        self.assertEqual(text.count('**filing_base_fields(baseline_receipt),'), 1)
+        self.assertEqual(text.count("'base_"), 11)
+
     def test_default_command_remains_on_the_release_bootstrap(self) -> None:
         """The comparator needs its own explicit CLI flag and separate writer."""
         with patch.object(native_bootstrap, 'bootstrap') as release, patch.object(

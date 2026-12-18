@@ -378,6 +378,10 @@ def observations(before: str, reopened: str, name: str, slot: int, seed: int, ra
         raise ValueError(f'{name}: the native observations differ from the requested completed capture.')
 
 
+# The receipt key that counts the base-plan values the whole-dollar walk moves (optional until the CP3 gate).
+WALK_COUNT = 'base_known_walk_values_differing'
+
+
 def independent_result(output: str) -> dict:
     """Require a machine-readable result covering all paths after financial comparison."""
     lines = output.strip().splitlines()
@@ -397,7 +401,20 @@ def independent_result(output: str) -> dict:
     if any(not isinstance(result.get(key), str) or not re.fullmatch(r'[a-f0-9]{64}', result[key])
                       for key in SHARED_MARKET_TAPES):
         raise ValueError('Independent verification must identify the compared return and inflation tapes.')
+    moved = result.get(WALK_COUNT)
+    if WALK_COUNT in result and (type(moved) is not int or moved < 0):
+        raise ValueError('Independent verification must count the base values the whole-dollar walk moves as a whole number.')
     return result
+
+
+def without_walk_count(records: list[dict]) -> list[str]:
+    """Name the audited cases whose receipt does not count what the whole-dollar walk moves.
+
+    TRANSITIONAL: the count (``base_known_walk_values_differing``) exists since the lead ruling
+    of 2026-12-17 and is optional until the CP3 gate, where the Mac receipts are recorded again;
+    a receipt without it is counted and named here, never passed silently.
+    """
+    return [record['case'] for record in records if WALK_COUNT not in record.get('independent', {})]
 
 
 def worksheet_formulas(archive: ZipFile, part: str) -> dict[str, tuple[str, str | None, str]]:
@@ -659,7 +676,10 @@ def main() -> None:
         audit(args.bundle, args.case)
     else:
         _, records = checked_matrix(args.bundle)
-        print(f'Verified {len(records)} audited state and filing cases.')
+        missing = without_walk_count(records)
+        print(f'Verified {len(records)} audited state and filing cases. {len(missing)} of them do not count what the '
+              f'whole-dollar walk moves in the base plan (required from the CP3 gate)'
+              + (f': {", ".join(missing)}.' if missing else '.'))
 
 
 if __name__ == '__main__':
