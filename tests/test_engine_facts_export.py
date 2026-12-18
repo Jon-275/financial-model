@@ -709,6 +709,10 @@ class Export(TestCase):
         self.assertEqual(len(set(MUTANT_HOUSEHOLDS)), len(MUTANT_HOUSEHOLDS))
         needed = {name for *_, expected in MUTANTS.values() for name in expected}
         self.assertEqual(needed, set(MUTANT_HOUSEHOLDS) - {'texas-example'})
+        # Every payroll value is moved by some mutant.
+        payroll = {name for name in parity_fields.FACT_FIELDS if name.startswith('Pay!')}
+        self.assertEqual((len(payroll), payroll - {field for *_, expected in MUTANTS.values()
+                                                   for moved in expected.values() for field in moved}), (14, set()))
         sources = parity.loader_sources()
         for label, (module, text, replacement, expected) in {**MUTANTS, 'short': (*SHORT_INDEX, {'-': []})}.items():
             with self.subTest(label):
@@ -966,7 +970,8 @@ MUTANTS: dict[str, tuple[str, str, str, dict[str, list[str]]]] = {
         'mPay(k, PAY_FIXED_EMPLOYER_CENTS_BY_OWNER_PRESENT) = 0', {PAY_FIXED: ['Pay!fixed_employer_cents_by_owner_present']}),
     'cents passed on as dollars': (
         'EngineFacts', 'Dollars = cents / 100', 'Dollars = cents',
-        {name: ['Pay!federal_compensation', 'Pay!pre_tax_cash'] for name in fixture.PAYROLL}),
+        {name: ['Pay!federal_compensation', 'Pay!pre_tax_cash', *(['Pay!sdi'] if name == PAY_CA else [])]
+         for name in fixture.PAYROLL}),
     'the employer match added to the deferral': (
         'EngineFacts', 'match = match + OwnerCents(r, owner, PAYROLL_COLUMN_PRIMARY_MATCH)',
         'traditional = traditional + OwnerCents(r, owner, PAYROLL_COLUMN_PRIMARY_MATCH)',
