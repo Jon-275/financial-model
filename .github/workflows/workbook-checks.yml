@@ -191,9 +191,10 @@ jobs:
           python -m unittest discover -s tests -p 'test_r1_one_model.py'
       - name: Lint the VBA port rules and test the engine packaging, skeleton and parity harness
         # No LibreOffice here: test_engine_parity skips its thirteen Calc tests by name,
-        # test_engine_facts_export its three facts parity tests, test_engine_payroll_facts its
-        # two refusal tests, and test_engine_fixture skips one test on a file system that tells
-        # casings apart.
+        # test_engine_facts_export its four facts parity tests (the review of every seeded
+        # mutant among them, which also needs ENGINE_FACTS_ALL_MUTANTS=1), test_engine_payroll_facts
+        # its two refusal tests, and test_engine_fixture skips one test on a file system that
+        # tells casings apart.
         # test_engine_state_mac and test_engine_facts_mac check the Excel for Mac drivers' own
         # parts; Excel is not started, and test_engine_facts_mac skips its two Calc tests by name.
         run: |

@@ -6707,6 +6707,375 @@
      }
     }
    }
+  },
+  "S3": {
+   "what": "One state form: every pricing path pays state income tax from the schedules (state_schedules.price_state); the plain state classes are a test-side oracle.",
+   "against": "S2",
+   "file": "S3.json.gz",
+   "file_sha256": "b6fe473bde09e5698d7b1f491c18f1bd779144a8694674e2a3ea95a594b7886c",
+   "households": {
+    "plans": 52,
+    "plans_with_a_move": 6,
+    "amounts": 300219,
+    "moved": 132,
+    "largest_move": "2.9103830456733704e-11",
+    "largest_move_at": "x-or-joint-o2-conv ledger.years[11].audit.Cash_Flow.T",
+    "largest_relative_move_of_a_dollar_or_more": "2.0099330425918642e-13",
+    "largest_relative_move_at": "audit-edge-oregon funding[0].margin",
+    "moved_amounts_under_a_dollar": 7,
+    "moves_of_half_a_cent_or_more": 0,
+    "zero_to_nonzero": {
+     "count": 0,
+     "each": []
+    },
+    "nonzero_to_zero": {
+     "count": 0,
+     "each": []
+    },
+    "largest_amount_crossing_zero": "0.0",
+    "sign_changes": {
+     "count": 0,
+     "each": []
+    },
+    "cent_flips": {
+     "count": 0,
+     "each": []
+    },
+    "dollar_flips": {
+     "count": 0,
+     "each": []
+    },
+    "worst_share_of_the_bound": "0.0625",
+    "worst_share_of_the_bound_at": "audit-edge-oregon funding[0].margin",
+    "moves_outside_the_bound": 0,
+    "statuses_moved": 0,
+    "first_shortfall_ages_moved": 0,
+    "other_values_moved": [],
+    "selection_flips": {
+     "count": 0,
+     "each": []
+    },
+    "requests_moved": {
+     "count": 0,
+     "each": []
+    },
+    "moved_without_state_tax": {
+     "count": 0,
+     "each": []
+    },
+    "moves_held_to_u3": 132,
+    "moves_after_a_selection_flip": 0,
+    "moved_by_plan": {
+     "audit-edge-oregon": 20,
+     "audit-other-oregon": 20,
+     "audit-control-smaller": 12,
+     "x-or-joint-o2-conv": 42,
+     "x-or-single-o2-conv": 9,
+     "x-or-single-loss-late-open": 29
+    },
+    "values_by_plan": {}
+   },
+   "older_plans": {
+    "plans": 3,
+    "plans_with_a_move": 0,
+    "amounts": 3571,
+    "moved": 0,
+    "largest_move": "0.0",
+    "largest_move_at": "",
+    "largest_relative_move_of_a_dollar_or_more": "0.0",
+    "largest_relative_move_at": "",
+    "moved_amounts_under_a_dollar": 0,
+    "moves_of_half_a_cent_or_more": 0,
+    "zero_to_nonzero": {
+     "count": 0,
+     "each": []
+    },
+    "nonzero_to_zero": {
+     "count": 0,
+     "each": []
+    },
+    "largest_amount_crossing_zero": "0.0",
+    "sign_changes": {
+     "count": 0,
+     "each": []
+    },
+    "cent_flips": {
+     "count": 0,
+     "each": []
+    },
+    "dollar_flips": {
+     "count": 0,
+     "each": []
+    },
+    "worst_share_of_the_bound": "0.0",
+    "worst_share_of_the_bound_at": "",
+    "moves_outside_the_bound": 0,
+    "statuses_moved": 0,
+    "first_shortfall_ages_moved": 0,
+    "other_values_moved": [],
+    "selection_flips": {
+     "count": 0,
+     "each": []
+    },
+    "requests_moved": {
+     "count": 0,
+     "each": []
+    },
+    "moved_without_state_tax": {
+     "count": 0,
+     "each": []
+    },
+    "moves_held_to_u3": 0,
+    "moves_after_a_selection_flip": 0,
+    "moved_by_plan": {},
+    "values_by_plan": {}
+   },
+   "release_endings": {
+    "machine": "darwin-arm64",
+    "plans": 1,
+    "plans_with_a_move": 0,
+    "amounts": 2000,
+    "moved": 0,
+    "largest_move": "0.0",
+    "largest_move_at": "",
+    "largest_relative_move_of_a_dollar_or_more": "0.0",
+    "largest_relative_move_at": "",
+    "moved_amounts_under_a_dollar": 0,
+    "moves_of_half_a_cent_or_more": 0,
+    "zero_to_nonzero": {
+     "count": 0,
+     "each": []
+    },
+    "nonzero_to_zero": {
+     "count": 0,
+     "each": []
+    },
+    "largest_amount_crossing_zero": "0.0",
+    "sign_changes": {
+     "count": 0,
+     "each": []
+    },
+    "cent_flips": {
+     "count": 0,
+     "each": []
+    },
+    "dollar_flips": {
+     "count": 0,
+     "each": []
+    },
+    "worst_share_of_the_bound": "0.0",
+    "worst_share_of_the_bound_at": "",
+    "moves_outside_the_bound": 0,
+    "statuses_moved": 0,
+    "first_shortfall_ages_moved": 0,
+    "other_values_moved": [],
+    "selection_flips": {
+     "count": 0,
+     "each": []
+    },
+    "requests_moved": {
+     "count": 0,
+     "each": []
+    },
+    "moved_without_state_tax": {
+     "count": 0,
+     "each": []
+    },
+    "moves_held_to_u3": 0,
+    "moves_after_a_selection_flip": 0,
+    "failing_trials_moved": 0,
+    "outcome_digest_moved": false,
+    "before": {
+     "endings_sha256": "2d6cc6826abaa782dd7dcab01d39236bed4278a8b245647fde5001f8f4fc6bf5",
+     "outcomes_sha256": "95d11021a9651160611b5c57fafa2282051e28fb7041be275509fe5235bca677",
+     "fixed_failed": 4,
+     "flexible_failed": 1
+    },
+    "after": {
+     "endings_sha256": "2d6cc6826abaa782dd7dcab01d39236bed4278a8b245647fde5001f8f4fc6bf5",
+     "outcomes_sha256": "95d11021a9651160611b5c57fafa2282051e28fb7041be275509fe5235bca677",
+     "fixed_failed": 4,
+     "flexible_failed": 1
+    },
+    "moved_by_plan": {},
+    "failing_trials": {
+     "before": {
+      "fixed": [
+       154,
+       403,
+       734,
+       849
+      ],
+      "flexible": [
+       403
+      ]
+     },
+     "after": {
+      "fixed": [
+       154,
+       403,
+       734,
+       849
+      ],
+      "flexible": [
+       403
+      ]
+     }
+    },
+    "failing_trials_changed": {
+     "now_failing": [],
+     "no_longer_failing": []
+    },
+    "values_by_plan": {}
+   },
+   "price_paths": {
+    "machine": "darwin-arm64",
+    "plans": 52,
+    "plans_with_a_move": 8,
+    "amounts": 1261296,
+    "moved": 824,
+    "largest_move": "1.0477378964424133e-09",
+    "largest_move_at": "x-or-joint-o2-conv reserve 25,000.2042:Cash_Flow:Y",
+    "largest_relative_move_of_a_dollar_or_more": "2.779380001733789e-13",
+    "largest_relative_move_at": "x-or-joint-o2-conv reserve 25,000.2042:Projection:CF",
+    "moved_amounts_under_a_dollar": 68,
+    "moves_of_half_a_cent_or_more": 0,
+    "zero_to_nonzero": {
+     "count": 0,
+     "each": []
+    },
+    "nonzero_to_zero": {
+     "count": 0,
+     "each": []
+    },
+    "largest_amount_crossing_zero": "0.0",
+    "sign_changes": {
+     "count": 0,
+     "each": []
+    },
+    "cent_flips": {
+     "count": 0,
+     "each": []
+    },
+    "dollar_flips": {
+     "count": 0,
+     "each": []
+    },
+    "worst_share_of_the_bound": "0.2",
+    "worst_share_of_the_bound_at": "audit-edge-oregon 4%.2031:Cash_Flow:AV",
+    "moves_outside_the_bound": 0,
+    "statuses_moved": 0,
+    "first_shortfall_ages_moved": 0,
+    "other_values_moved": [],
+    "selection_flips": {
+     "count": 0,
+     "each": []
+    },
+    "requests_moved": {
+     "count": 16,
+     "each": [
+      "x-or-joint-o2-conv reserve 25,000.2038:Projection:V: 6722.446584916906 -> 6722.446584916848 (-5.82e-11)",
+      "x-or-joint-o2-conv reserve 25,000.2040:Projection:V: 154299.21574274922 -> 154299.21574274916 (-5.82e-11)",
+      "x-or-joint-o2-conv reserve 25,000.2042:Projection:V: 160837.9877551783 -> 160837.98775517935 (+1.05e-09)",
+      "x-or-joint-o2-conv reserve 25,000.2043:Projection:V: 124535.95874013455 -> 124535.9587401344 (-1.46e-10)",
+      "x-or-joint-o2-conv reserve 25,000.2043:Projection:Y: 37331.82582745256 -> 37331.825827452645 (+8.73e-11)",
+      "x-or-joint-o2-conv reserve 25,000.2044:Projection:V: 8.627598799648694e-10 -> 8.319470271089812e-10 (-3.08e-11)",
+      "x-or-joint-o2-conv reserve 25,000.2044:Projection:Y: 163764.16535918223 -> 163764.1653591822 (-2.91e-11)",
+      "x-or-joint-o2-conv reserve 25,000.2045:Projection:V: 3.081285285588819e-10 -> 2.4650282284710555e-10 (-6.16e-11)",
+      "x-or-joint-o2-conv reserve 25,000.2045:Projection:Y: 167858.26949316214 -> 167858.2694931624 (+2.62e-10)",
+      "x-or-joint-o2-conv reserve 25,000.2046:Projection:V: 1.2325141142355277e-10 -> 3.081285285588819e-10 (+1.85e-10)",
+      "x-or-joint-o2-conv reserve 25,000.2046:Projection:Y: 37973.00166870261 -> 37973.001668702236 (-3.71e-10)",
+      "x-or-joint-retry 5%.2029:Projection:V: 2.3109639641916144e-10 -> 2.1568996999121736e-10 (-1.54e-11)",
+      "x-or-joint-retry 5%.2029:Projection:Y: 52439.74598877795 -> 52439.745988777955 (+7.28e-12)",
+      "x-or-joint-retry 5%.2030:Projection:Y: 30260.90045472575 -> 30260.900454725743 (-7.28e-12)",
+      "x-or-single-loss-late-open 5%.2047:Projection:V: 1.2325141142355277e-10 -> 9.243855856766459e-11 (-3.08e-11)",
+      "x-or-single-loss-late-open 5%.2047:Projection:W: 91451.86291737069 -> 91451.86291737072 (+2.91e-11)"
+     ]
+    },
+    "moved_without_state_tax": {
+     "count": 0,
+     "each": []
+    },
+    "moves_held_to_u3": 824,
+    "moves_after_a_selection_flip": 0,
+    "moved_by_plan": {
+     "or-joint": 4,
+     "audit-edge-oregon": 74,
+     "audit-other-oregon": 79,
+     "audit-control-smaller": 66,
+     "x-or-joint-o2-conv": 385,
+     "x-or-single-o2-conv": 56,
+     "x-or-joint-retry": 53,
+     "x-or-single-loss-late-open": 107
+    },
+    "outcomes_before_sha256": "8025a513cde42ff41b28ed4f1230458610d8e4c968133efbf3006c7fbe328a07",
+    "outcomes_after_sha256": "8025a513cde42ff41b28ed4f1230458610d8e4c968133efbf3006c7fbe328a07",
+    "outcome_digest_moved": false,
+    "values_by_plan": {},
+    "path_returns_moved": {
+     "count": 0,
+     "each": []
+    }
+   },
+   "stress_codes": {
+    "machine": "darwin-arm64",
+    "plans": 1,
+    "plans_with_a_move": 0,
+    "amounts": 33,
+    "moved": 0,
+    "largest_move": "0.0",
+    "largest_move_at": "",
+    "largest_relative_move_of_a_dollar_or_more": "0.0",
+    "largest_relative_move_at": "",
+    "moved_amounts_under_a_dollar": 0,
+    "moves_of_half_a_cent_or_more": 0,
+    "zero_to_nonzero": {
+     "count": 0,
+     "each": []
+    },
+    "nonzero_to_zero": {
+     "count": 0,
+     "each": []
+    },
+    "largest_amount_crossing_zero": "0.0",
+    "sign_changes": {
+     "count": 0,
+     "each": []
+    },
+    "cent_flips": {
+     "count": 0,
+     "each": []
+    },
+    "dollar_flips": {
+     "count": 0,
+     "each": []
+    },
+    "worst_share_of_the_bound": "0.0",
+    "worst_share_of_the_bound_at": "",
+    "moves_outside_the_bound": 0,
+    "statuses_moved": 0,
+    "first_shortfall_ages_moved": 0,
+    "other_values_moved": [],
+    "selection_flips": {
+     "count": 0,
+     "each": []
+    },
+    "requests_moved": {
+     "count": 0,
+     "each": []
+    },
+    "moved_without_state_tax": {
+     "count": 0,
+     "each": []
+    },
+    "moves_held_to_u3": 0,
+    "moves_after_a_selection_flip": 0,
+    "moved_by_plan": {},
+    "outcomes_before_sha256": "a5728f6884155f614ce89471820365ea93b64e8abcb131f384cf63089e92a3c9",
+    "outcomes_after_sha256": "a5728f6884155f614ce89471820365ea93b64e8abcb131f384cf63089e92a3c9",
+    "outcome_digest_moved": false,
+    "values_by_plan": {}
+   }
   }
  }
 }

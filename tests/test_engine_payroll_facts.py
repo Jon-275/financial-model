@@ -12,23 +12,29 @@ What must hold, and the test that shows it:
    (``test_the_block_alone_gives_every_payroll_value``).
 2. Payroll values exist under a confirmed year only, 14 a year and path, and the confirmed
    years are the working years (``test_payroll_values_exist_under_confirmed_years_only``).
-   ``test_engine_facts_export`` pins that the 62 households without payroll kept their counts.
+   ``test_engine_facts_export`` pins that the 67 households without payroll kept their counts.
 3. A money cell is whole cents below 10^15, so each sum of cents is exact in a double; the
    exporter refuses any other amount (``test_a_money_cell_is_whole_cents_below_the_limit``).
 4. The wage rule the VBA engine uses gives the cents of ``annual_payroll._cents`` for every
    wage below a trillion dollars, and both engines refuse a wage at or past it
    (``test_the_wage_rule_gives_the_cents_python_gives``).
 5. Each receipt Python refuses has one reason, and the block route gives the reason the
-   engine gives (``test_python_refuses_each_case_with_its_reason``).
-6. The VBA facts refuse what Python refuses with the same reason, and a port wrong by a
-   seeded change that breaks a check stops the household by name (``PayrollInLibreOffice``).
-   The seeded changes that move a value are in ``test_engine_facts_export.MUTANTS``, and
-   the values of the payroll households are compared there with every other household's.
+   engine gives (``test_python_refuses_each_case_with_its_reason``). Every condition of
+   every check has a case that only it refuses (``REFUSED``, ``CHECK_MUTANTS``).
+6. The VBA facts refuse what Python refuses with the same reason, a block the Python
+   reader refuses is refused with the reader's reason (``BLOCK_REFUSED``), a port with
+   one condition of a check dropped answers exactly the cases named another way, and a
+   port wrong by a seeded change that breaks a check stops the household by name
+   (``PayrollInLibreOffice``). The seeded changes that move a value are in
+   ``engine_facts_mutants.PAYROLL_PINNED``; ``test_engine_facts_export`` runs them, and
+   compares the values of the payroll households with every other household's.
 
 Named differences between the engines, each counted here: a block cannot say "confirmed, for
 no year", so Python's empty mapping has no VBA form (1); the VBA engine refuses an amount
 that is not whole cents or has 16 digits, which Python's receipts cannot hold or the
-exporter refuses (2).
+exporter refuses (2). The state is the block's in both engines, one state for every row;
+the plan's own state is not among the VBA facts, so the route that fills the block (K-5d)
+must write the plan's state into it.
 """
 
 from __future__ import annotations
@@ -48,6 +54,7 @@ from unittest import TestCase, main
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 
+import engine_facts_mutants as mutants
 import engine_fixture as fixture
 import engine_parity as parity
 import parity_fields
@@ -55,9 +62,9 @@ from risk_engine import fact_fields, facts
 from risk_engine.annual import AnnualModel
 from risk_engine.annual_payroll import WAGE_LIMIT, _cents
 
-CA, KS, FIXED = fixture.PAYROLL
+CA, KS, FIXED, CA_JOINT = fixture.PAYROLL
 PAY_BASE, PAY_TOTAL = fact_fields.BASES['payroll'], fact_fields.PAY_TOTAL
-CONFIRMED = {CA: 24, KS: 5, FIXED: 1}
+CONFIRMED = {CA: 24, KS: 5, FIXED: 1, CA_JOINT: 3}
 STATE = 'The annual payroll adapter requires a reviewed state.'
 RETURN = 'Payroll must match the annual return year, filing status and state.'
 AGES = 'Payroll must match the confirmed year-end ages for each active owner.'
@@ -67,6 +74,8 @@ POSTING = 'Confirmed fixed employer deposits require a verified annual posting.'
 EVERY_YEAR = 'Confirm dated payroll for every working year.'
 TRILLION = 'Payroll cannot be matched with projected wages of a trillion dollars or more.'
 WHOLE_CENTS = 'A payroll amount must be whole cents below 10^15.'
+ONE_STATE = 'The Payroll block must name one state.'
+IN_ORDER = 'The Payroll block must list its years in order, no year twice.'
 Blocks = dict[str, list[list[Any]]]
 
 
@@ -84,15 +93,54 @@ def last_row_dropped(blocks: Blocks) -> None:
     del blocks['Payroll'][-1]
 
 
-def another_state(blocks: Blocks) -> None:
-    """Move the household to Oregon, a state the payroll adapter has not reviewed."""
-    for row in blocks['Payroll']:
-        row[0] = 'OR'
+def another_state_of(state: str) -> Callable[[Blocks], None]:
+    """A change that names another state in every row."""
+    def change(blocks: Blocks) -> None:
+        """Write the state into each row."""
+        for row in blocks['Payroll']:
+            row[0] = state
+    return change
 
 
-def pay_of_trillions(blocks: Blocks) -> None:
-    """Enter household pay of four trillion dollars (Inputs row 12)."""
-    blocks['Plan'][11][0] = 4e12
+# Oregon is a state the payroll adapter has not reviewed.
+another_state = another_state_of('OR')
+
+
+def both(*changes: Callable[[Blocks], None]) -> Callable[[Blocks], None]:
+    """Several changes made one after another."""
+    def change(blocks: Blocks) -> None:
+        """Make each change in order."""
+        for one in changes:
+            one(blocks)
+    return change
+
+
+def pay_of_a_trillion(share: float) -> Callable[[Blocks], None]:
+    """Household pay of a trillion dollars, the most an entry may be (Inputs row 12), and the primary's share of it (row 126)."""
+    def change(blocks: Blocks) -> None:
+        """Enter the pay and the share."""
+        blocks['Plan'][11][0], blocks['Plan'][125][0] = 1e12, share
+    return change
+
+
+def one_more_row(blocks: Blocks) -> None:
+    """Add a receipt for the year after the last working year."""
+    row = list(blocks['Payroll'][-1])
+    for name in ('year', 'quote_year'):
+        row[fact_fields.LAYOUT_PAYROLL.index(name)] += 1
+    blocks['Payroll'].append(row)
+
+
+def in_california(blocks: Blocks) -> None:
+    """Move the household to California: the state of every row, and California wages for the primary."""
+    another_state_of('CA')(blocks)
+    cell(0, 'primary_california_wages', 5.0)(blocks)
+
+
+# A fixed deposit in 2028 with nothing else that needs a verified posting: no health savings account, no Roth deferral.
+FIXED_IN_2028 = both(cell(1, 'primary_fixed_employer', 5.0), cell(1, 'primary_roth', 0.0), cell(1, 'spouse_roth', 0.0),
+                     cell(1, 'primary_hsa', False), cell(1, 'primary_hsa_deposit'), cell(1, 'spouse_hsa', False),
+                     cell(1, 'spouse_hsa_deposit'))
 
 
 # Each receipt both engines must refuse: its label, the household it changes, the change and the reason.
@@ -111,28 +159,59 @@ REFUSED: tuple[tuple[str, str, Callable[[Blocks], None], str], ...] = (
     ('a fixed deposit after 2027', KS, cell(1, 'primary_fixed_employer', 5.0), POSTING),
     ('a working year with no receipt', CA, last_row_dropped, EVERY_YEAR),
     ('a receipt for a retired year', KS, cell(4, 'year', add=100.0), EVERY_YEAR),
-    ('pay of trillions', FIXED, pay_of_trillions, TRILLION),
+    ("the primary's pay of a trillion", FIXED, pay_of_a_trillion(1.0), TRILLION),
+    # Cases that isolate one condition each: only the condition named refuses the receipt.
+    ("the spouse's pay of a trillion", FIXED, pay_of_a_trillion(0.0), TRILLION),
+    ('a receipt after the last working year', KS, one_more_row, EVERY_YEAR),
+    ('a primary a year older', FIXED, cell(0, 'primary_age', add=1.0), AGES),
+    ("the spouse's committed additions", FIXED, cell(0, 'spouse_committed', 1.0), COMMITTED),
+    ('a fixed deposit beside a health savings account', FIXED,
+     both(cell(0, 'spouse_hsa', True), cell(0, 'spouse_hsa_deposit', 0.0)), POSTING),
+    ('a fixed deposit in California', FIXED, in_california, POSTING),
+    ('a fixed deposit in 2028 and nothing else', KS, FIXED_IN_2028, POSTING),
+)
+# Blocks the Python reader refuses before the engine sees a receipt (a ``TransportError``); the VBA
+# plan loader refuses each with the same reason.
+BLOCK_REFUSED: tuple[tuple[str, str, Callable[[Blocks], None], str], ...] = (
+    ('rows that name two states', KS, cell(0, 'state', 'TX'), ONE_STATE),
+    ('one year in two rows', KS, cell(1, 'year', add=-1.0), IN_ORDER),
 )
 # Amounts only the VBA engine can meet: Python's receipts hold whole cents, and the exporter refuses 16 digits.
 VBA_ONLY: tuple[tuple[str, str, Callable[[Blocks], None], str], ...] = (
     ('half a cent', KS, cell(0, 'net_cash', add=0.5), WHOLE_CENTS),
     ('sixteen digits', KS, cell(0, 'medicare', 1e15), WHOLE_CENTS),
 )
-# Seeded changes to the VBA port that break a check: the module, the text, its replacement, and the
-# households that stop with the reason.
-STOPPING_MUTANTS: dict[str, tuple[str, str, str, dict[str, str]]] = {
-    'the wage rounded from its double, not from its shortest text': (
-        'EngineFacts', '    c = MaxOf(0, Int(size * 100) - 1)\n    Do While size >= (2 * c + 1) / 200',
-        '    c = Int(size * 100 + 0.5)\n    Do While False', {FIXED: WAGES}),
-    "the spouse's cells read from the primary's columns": (
-        'EngineFacts', 'If owner = 2 Then OwnerColumn = primaryColumn + PAYROLL_OWNER_COLUMNS',
-        'If owner = 3 Then OwnerColumn = primaryColumn + PAYROLL_OWNER_COLUMNS', {KS: AGES, FIXED: AGES}),
-    # test_engine_facts_export.SHORT_INDEX: the wages of the first year are not indexed, so the household
-    # with one working year does not stop.
-    'a price index one year short': (
-        'EngineFacts', '    For k = 1 To times\n        result = result * factor',
-        '    For k = 2 To times\n        result = result * factor', {CA: WAGES, KS: WAGES}),
-}
+# Wrong ports of a check: one condition dropped or read from the other owner. Each changes the answer
+# to exactly the cases named: to no refusal (''), or to another reason.
+E, L = 'EngineFacts', 'EnginePlan'
+CHECK_MUTANTS: tuple[tuple[mutants.Mutant, dict[str, str]], ...] = (
+    (mutants.Mutant('posting_year_dropped', 'refusal', E, 'unverified = (quoteYear <> FIXED_POSTING_YEAR Or california)',
+                    'unverified = (california)'), {'a fixed deposit in 2028 and nothing else': ''}),
+    (mutants.Mutant('posting_california_dropped', 'refusal', E,
+                    'unverified = (quoteYear <> FIXED_POSTING_YEAR Or california)',
+                    'unverified = (quoteYear <> FIXED_POSTING_YEAR)'), {'a fixed deposit in California': ''}),
+    (mutants.Mutant('posting_hsa_dropped', 'refusal', E,
+                    '        If OwnerHas(r, owner, PAYROLL_COLUMN_PRIMARY_HSA) Then unverified = True\n', ''),
+     {'a fixed deposit beside a health savings account': ''}),
+    (mutants.Mutant('posting_roth_dropped', 'refusal', E,
+                    '            If OwnerCents(r, owner, PAYROLL_COLUMN_PRIMARY_ROTH) <> 0 Then unverified = True\n', ''),
+     {'a fixed deposit beside a Roth deferral': ''}),
+    (mutants.Mutant('committed_primary_only', 'refusal', E,
+                    'If OwnerCents(r, owner, PAYROLL_COLUMN_PRIMARY_COMMITTED) <> 0 Then',
+                    'If OwnerCents(r, 1, PAYROLL_COLUMN_PRIMARY_COMMITTED) <> 0 Then'), {"the spouse's committed additions": ''}),
+    (mutants.Mutant('primary_age_not_compared', 'refusal', E,
+                    'If OwnerCents(r, 1, PAYROLL_COLUMN_PRIMARY_AGE) <> mFact(k, FACT_AGE) Then', 'If False Then'),
+     {'a primary a year older': ''}),
+    (mutants.Mutant('more_rows_than_working_years', 'refusal', E,
+                    '    If bound <> total Then Refuse "Confirm dated payroll for every working year."\n', ''),
+     {'a receipt after the last working year': ''}),
+    (mutants.Mutant('spouse_wage_limit_not_checked', 'refusal', E,
+                    '        If Not (Abs(wage(owner)) < limit) Then', '        If Not (Abs(wage(1)) < limit) Then'),
+     {"the spouse's pay of a trillion": WAGES}),
+    (mutants.Mutant('two_states_allowed', 'refusal', L,
+                    'If StrComp(mPayrollText(r, PAYROLL_COLUMN_STATE), mPayrollText(1, PAYROLL_COLUMN_STATE), _\n'
+                    '                BINARY_COMPARE) <> 0 Then', 'If False Then'), {'rows that name two states': ''}),
+)
 
 
 def wage_cents(x: float) -> float:
@@ -285,16 +364,24 @@ class PayrollFixture(TestCase):
         for label, name, change, reason in REFUSED:
             with self.subTest(label):
                 self.assertEqual(python_reason(changed(name, change)), reason)
-        self.assertEqual(len({reason for *_, reason in REFUSED}), 8)
+        self.assertEqual((len(REFUSED), len({reason for *_, reason in REFUSED})), (22, 8))
+        self.assertEqual(len({label for label, *_ in (*REFUSED, *BLOCK_REFUSED, *VBA_ONLY)}),
+                         len(REFUSED) + len(BLOCK_REFUSED) + len(VBA_ONLY))
+        # A block the reader refuses never reaches the engine.
+        for label, name, change, reason in BLOCK_REFUSED:
+            with self.subTest(label), self.assertRaises(fixture.TransportError) as refused:
+                python_reason(changed(name, change))
+            self.assertEqual(str(refused.exception), reason)
         # The engine itself gives the two reasons the block route words: the binding, and the wage limit.
         inputs = Payroll.households[FIXED]
         receipts = fixture.confirmed_payroll(FIXED, inputs)
         assert receipts is not None
         with self.assertRaisesRegex(ValueError, EVERY_YEAR):
             AnnualModel.from_facts(inputs, facts.plan_facts(inputs), confirmed_payroll={})
-        rich = fixture.changed_plan(inputs, FIXED, {12: 4e12})
-        with self.assertRaisesRegex(ValueError, TRILLION):
-            AnnualModel.from_facts(rich, facts.plan_facts(rich), confirmed_payroll=receipts)
+        for share in (1.0, 0.0):
+            rich = fixture.changed_plan(inputs, FIXED, {12: 1e12, 126: share})
+            with self.subTest(share), self.assertRaisesRegex(ValueError, TRILLION):
+                AnnualModel.from_facts(rich, facts.plan_facts(rich), confirmed_payroll=receipts)
         # What only the VBA engine can meet is refused before a block is written, or is not whole cents.
         for label, name, change, _ in VBA_ONLY:
             with self.subTest(label):
@@ -302,12 +389,51 @@ class PayrollFixture(TestCase):
         with self.assertRaises(fixture.TransportError):
             python_reason(changed(KS, VBA_ONLY[0][2]))
 
+    def test_each_isolating_case_is_refused_by_one_condition_alone(self) -> None:
+        # The case's own condition undone, the receipt is accepted: nothing else in it is refused.
+        year = fact_fields.LAYOUT_PAYROLL.index('quote_year')
+        cases = {label: changed(name, change) for label, name, change, _ in REFUSED}
+
+        def wages(label: str) -> tuple[float, float]:
+            """The projected pay of the two owners in the first working year of a case."""
+            first = next(one for one in facts.plan_facts(fixture.load_blocks(cases[label])[0]).years if one.working)
+            return first.primary_wages, first.spouse_wages
+
+        self.assertEqual((wages("the primary's pay of a trillion"), wages("the spouse's pay of a trillion")),
+                         ((1e12, 0.0), (0.0, 1e12)))
+        undone: dict[str, Callable[[Blocks], None]] = {
+            'a receipt after the last working year': last_row_dropped,
+            'a primary a year older': cell(0, 'primary_age', add=-1.0),
+            "the spouse's committed additions": cell(0, 'spouse_committed', 0.0),
+            'a fixed deposit beside a health savings account': both(cell(0, 'spouse_hsa', False),
+                                                                    cell(0, 'spouse_hsa_deposit')),
+            'a fixed deposit in 2028 and nothing else': cell(1, 'primary_fixed_employer'),
+        }
+        for label, undo in undone.items():
+            with self.subTest(label):
+                blocks = deepcopy(cases[label])
+                undo(blocks)
+                self.assertEqual(python_reason(blocks), '')
+        # The fixed deposit in California is refused for the state alone: the same receipt in Florida,
+        # without the California wages, is the household's own. The 2028 receipt holds its own year.
+        self.assertEqual(changed(FIXED, both(in_california, another_state_of('FL'), cell(0, 'primary_california_wages'))),
+                         Payroll.blocks[FIXED])
+        self.assertEqual(cases['a fixed deposit in 2028 and nothing else']['Payroll'][1][year], 2028.0)
+        named = {label for _, answers in CHECK_MUTANTS for label in answers}
+        self.assertLessEqual(set(undone) | {'a fixed deposit in California', "the spouse's pay of a trillion"}, named)
+        self.assertLessEqual(named, {label for label, *_ in (*REFUSED, *BLOCK_REFUSED)})
+
     def test_every_seeded_change_is_in_the_source_once(self) -> None:
         sources = parity.loader_sources()
-        for label, (module, text, replacement, stopped) in STOPPING_MUTANTS.items():
+        self.assertEqual(len({mutant.label for mutant, _ in CHECK_MUTANTS}), len(CHECK_MUTANTS))
+        for mutant, answers in CHECK_MUTANTS:
+            with self.subTest(mutant.label):
+                self.assertNotEqual(mutant.apply(sources), sources)
+                self.assertTrue(answers)
+        for label, stopped in mutants.PAYROLL_STOPPING.items():
             with self.subTest(label):
-                self.assertEqual(sources[module].count(text), 1)
-                self.assertNotEqual(text, replacement)
+                self.assertNotEqual(mutants.BY_LABEL[label].apply(sources), sources)
+                self.assertTrue(stopped)
                 self.assertLessEqual(set(stopped), set(fixture.PAYROLL))
 
 
@@ -357,27 +483,45 @@ class PayrollInLibreOffice(TestCase):
         self.assertEqual(written, sorted(set(households) - {line.split(' ')[0] for line in found}))
         return found
 
+    def answers(self, cases: dict[str, Blocks]) -> dict[str, str]:
+        """Each case's answer from the VBA facts: the reason it is refused with, or '' when it is not refused."""
+        names = {f'case-{at:02d}': label for at, label in enumerate(cases, start=1)}
+        found = self.stopped({'unchanged': Payroll.blocks[KS], **{name: cases[label] for name, label in names.items()}})
+        answered = {label: '' for label in cases}
+        for line in found:
+            name, reason = line.split(' path 0: Error 20810: ', 1)
+            answered[names[name]] = reason
+        self.assertEqual(len(found), sum(reason != '' for reason in answered.values()))
+        return answered
+
     def test_vba_refuses_each_receipt_python_refuses_with_the_same_reason(self) -> None:
-        cases = {f'case-{at:02d}': (label, name, change, reason)
-                 for at, (label, name, change, reason) in enumerate((*REFUSED, *VBA_ONLY), start=1)}
-        households = {case: changed(name, change) for case, (_, name, change, _) in cases.items()}
-        found = self.stopped({'unchanged': Payroll.blocks[KS], **households})
-        self.assertEqual(found, [f'{case} path 0: Error 20810: {reason}' for case, (*_, reason) in cases.items()])
-        python = [python_reason(households[case]) for case in list(cases)[:len(REFUSED)]]
-        self.assertEqual([line.split(': ', 2)[2] for line in found[:len(REFUSED)]], python)
+        every = (*REFUSED, *BLOCK_REFUSED, *VBA_ONLY)
+        cases = {label: changed(name, change) for label, name, change, _ in every}
+        expected = {label: reason for label, *_, reason in every}
+        self.assertEqual(self.answers(cases), expected)
+        self.assertEqual({label: python_reason(cases[label]) for label, *_ in REFUSED},
+                         {label: reason for label, *_, reason in REFUSED})
         print(f'\npayroll refusals in LibreOffice: {len(REFUSED)} receipts refused with the reason Python gives, '
-              f'{len(VBA_ONLY)} amounts only VBA can meet refused, 1 unchanged household not refused')
+              f'{len(BLOCK_REFUSED)} blocks with the reason of the Python reader, {len(VBA_ONLY)} amounts only VBA can '
+              f'meet refused, 1 unchanged household not refused')
+        # A port with one condition of a check dropped answers exactly the cases named another way.
+        self.addCleanup(parity.install_profile, self.profile, parity.loader_sources())
+        for mutant, moved in CHECK_MUTANTS:
+            with self.subTest(mutant.label):
+                parity.install_profile(self.profile, mutant.apply(parity.loader_sources()))
+                self.assertEqual(self.answers(cases), {**expected, **moved})
+        print(f'payroll refusals in LibreOffice: {len(CHECK_MUTANTS)} wrong ports of a check each change the answers named')
 
     def test_a_port_that_breaks_a_check_stops_the_household_by_name(self) -> None:
         self.addCleanup(parity.install_profile, self.profile, parity.loader_sources())
-        for label, (module, text, replacement, stopped) in STOPPING_MUTANTS.items():
+        for label, stopped in mutants.PAYROLL_STOPPING.items():
             with self.subTest(label):
-                sources = parity.loader_sources()
-                parity.install_profile(self.profile, {**sources, module: sources[module].replace(text, replacement)})
+                parity.install_profile(self.profile, mutants.BY_LABEL[label].apply(parity.loader_sources()))
                 found = self.stopped(dict(Payroll.blocks))
                 self.assertEqual(found, [f'{name} path 0: Error 20810: {stopped[name]}'
                                          for name in Payroll.blocks if name in stopped])
-        print(f'\npayroll in LibreOffice: {len(STOPPING_MUTANTS)} seeded VBA mutants each stop the households they break')
+        print(f'\npayroll in LibreOffice: {len(mutants.PAYROLL_STOPPING)} seeded VBA mutants each stop the households '
+              f'they break')
 
 
 if __name__ == '__main__':

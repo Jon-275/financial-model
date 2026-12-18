@@ -22,10 +22,22 @@ Option Explicit
 '
 ' What is not ported: saved_rows (no fact), the portfolio returns of input_rows (rows 23
 ' and 24, which no fact reads), the end_age argument of plan_facts (the longevity stresses,
-' K-4) and scenario_inputs (the older-layout reader, which runs in Python). An entered
-' coverage choice that is not a whole number from 0 to 4 is refused here and in Python. A
-' plan whose selected life-expectancy divisor is blank is refused, as in Python; an
-' unselected divisor cell that is blank is not, where Python's table lookup would refuse it.
+' K-4) and scenario_inputs (the older-layout reader, which runs in Python).
+'
+' Refused here and in Python with one reason each: an entered inflation rate or a rate of
+' the Samples path that is not finite or not above -100%; a Samples path that is not one
+' rate a plan year; an opening year before 2026; an account owner (Inputs row 97) that is
+' not 1 or 2; and an entered coverage choice that is not a whole number from 0 to 4. One
+' plus a rate is never zero once the rate is above -100%, so the three divisions by it need
+' no guard of their own.
+'
+' Refused in both, but worded differently: a blank, a text or a logical value where a number
+' is read. Python names the Inputs row or the Tax_Tables cell; the kernel turns no number
+' into text (port rule 16), so EnginePlan gives one reason for any row and one for any law
+' cell. Known differences: a plan whose selected life-expectancy divisor is blank is refused
+' here as a law cell and in Python as "The distribution period"; an unselected divisor cell or
+' a direct Roth contribution cell that is blank is not refused here, where Python's table
+' lookup stops with a KeyError.
 '
 ' Confirmed payroll (the last section) ports tools/risk_engine/annual_payroll.py and the
 ' binding of AnnualModel._bind: a plan with a Payroll block must confirm every working year
@@ -109,6 +121,8 @@ Private mCell(1 To 35) As Double
 Private mBudgetHeld As Boolean
 Private mPayHeld() As Boolean
 Private mPay() As Double
+Private mLargest As Double
+Private mLargestReady As Boolean
 
 ' Stop with the engine's error number and a plain reason.
 ' Python: the ValueError facts raises.
@@ -147,23 +161,32 @@ Private Function OneIf(ByVal truth As Boolean) As Double
     If truth Then OneIf = 1
 End Function
 
-' True for a finite number: not infinity and not NaN. Python: math.isfinite in facts._calendar.
-' The test is two comparisons with the largest finite double, which is built here from exact
-' steps; it makes no infinity, so Excel raises no overflow for it. A NaN fails both comparisons.
-Private Function IsFiniteNumber(ByVal x As Double) As Boolean
+' The largest finite double, built once from exact steps and kept; it makes no infinity, so
+' Excel raises no overflow for it. Python: sys.float_info.max, the bound of math.isfinite.
+Private Function LargestNumber() As Double
     Dim k As Long
-    Dim largest As Double
     Dim unit As Double
-    largest = 1
-    For k = 1 To 1023
-        largest = largest * 2
-    Next k
-    unit = 1
-    For k = 1 To 52
-        unit = unit / 2
-    Next k
-    largest = largest * (2 - unit)
-    IsFiniteNumber = (x >= -largest And x <= largest)
+    If Not mLargestReady Then
+        mLargest = 1
+        For k = 1 To 1023
+            mLargest = mLargest * 2
+        Next k
+        unit = 1
+        For k = 1 To 52
+            unit = unit / 2
+        Next k
+        mLargest = mLargest * (2 - unit)
+        mLargestReady = True
+    End If
+    LargestNumber = mLargest
+End Function
+
+' True for a finite number: not infinity and not NaN. Python: math.isfinite in facts._calendar.
+' The test is two comparisons with the largest finite double. A NaN fails both comparisons.
+Private Function IsFiniteNumber(ByVal x As Double) As Boolean
+    Dim bound As Double
+    bound = LargestNumber()
+    IsFiniteNumber = (x >= -bound And x <= bound)
 End Function
 
 ' Port of facts.compound: start at 1 and multiply by the factor n times, left to right; n < 0 is refused.
@@ -225,6 +248,8 @@ Private Sub Calendar(ByVal onSamples As Boolean)
         openingYear = BASE_YEAR
     End If
     baseRate = Entered(14)
+    If Not IsFiniteNumber(baseRate) Then Refuse "The entered inflation rate must be finite and greater than -100%."
+    If baseRate <= -1 Then Refuse "The entered inflation rate must be finite and greater than -100%."
     If EnginePlan_Has(132) Then
         medical = Entered(132)
     Else
@@ -298,7 +323,6 @@ Private Sub Calendar(ByVal onSamples As Boolean)
         If rate = baseRate Then
             medicalRate = medical
         Else
-            If 1 + baseRate = 0 Then Refuse "The entered inflation rate cannot be -100%."
             medicalRate = (1 + medical) * (1 + rate) / (1 + baseRate) - 1
         End If
         If constant Then
@@ -821,10 +845,10 @@ Private Sub YearFacts(ByVal k As Long)
     Dim account As Long
     age = mCell(P_AGE)
     spouseAge = mCell(P_SPOUSE_AGE)
-    owner = EnginePlan_Whole(Entered(97)) - 1
-    If owner = 0 Or owner = -2 Then
+    owner = Entered(97)
+    If owner = 1 Then
         ownerAge = age
-    ElseIf owner = 1 Or owner = -1 Then
+    ElseIf owner = 2 Then
         ownerAge = spouseAge
     Else
         Refuse "The account owner must be the primary or the spouse."
@@ -922,7 +946,7 @@ Private Sub YearFacts(ByVal k As Long)
     End If
     divisorValue = 0
     If ownerAge >= MaxOf(72, Entered(67)) Then divisorValue = Divisor(MinOf(ownerAge, 120) - 72)
-    seppOwnerAge = EnginePlan_Whole(Entered(8 + owner)) + _
+    seppOwnerAge = EnginePlan_Whole(Entered(7 + owner)) + _
         MaxOf(1, EnginePlan_Whole(Entered(10)) - EnginePlan_Whole(Entered(8)))
     sepp = False
     If Entered(68) = 1 And Not working Then
@@ -936,7 +960,6 @@ Private Sub YearFacts(ByVal k As Long)
         If mCell(P_YEAR) >= FIRST_PUBLISHED_YEAR Then
             startRow = 260
             If singleFiler Then startRow = 262
-            If 1 + mDatingRate(k) = 0 Then Refuse "The dating rate cannot be -100%."
             factor = mCell(P_TAX_INDEX) / (1 + mDatingRate(k))
             limit = EnginePlan_Law(254, COLUMN_B) * factor
             catchup = EnginePlan_Law(255, COLUMN_B) * factor

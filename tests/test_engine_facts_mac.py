@@ -11,8 +11,9 @@ Excel is not started here: the route runs there only when a person runs
    the comparison counts a value with one bit changed as differing and a dropped line as
    missing (``Synthetic``, on a stand-in host that writes the expected values).
 4. ``--verify`` refuses a receipt from another host, of another commit, with a value
-   differing, a count short, a module changed since, or a household that stopped with an
-   error, and names each (``Synthetic``). It also recomputes the receipt from the files
+   differing, a count short, a module changed since, a household that stopped with an
+   error, or a refusal case answered differently from Python or not at all, and names each
+   (``Synthetic``). It also recomputes the receipt from the files
    saved beside it, and refuses an edited saved value, edited counts or outcome, and a
    saved workbook or fixture that is not the one named (``Evidence``). The host's name is
    the run's own statement: no saved file shows it.
@@ -63,10 +64,12 @@ class StandIn:
         return folder
 
     def run(self, workbook: Path, folder: Path) -> str:
-        """Write the expected values as the actual ones, an empty errors.txt and done.txt."""
+        """Write the expected values and refusal answers as the actual ones, an empty errors.txt and done.txt."""
         self.calls.append((workbook.name, folder.name))
         for name in (folder / 'households.txt').read_text(encoding='ascii').splitlines():
             (folder / name / 'actual_facts.txt').write_bytes((folder / name / 'expected_facts.txt').read_bytes())
+        refusals = folder / fixture.REFUSALS
+        (refusals / 'actual.txt').write_bytes((refusals / 'expected.txt').read_bytes())
         (folder / 'errors.txt').write_text('', encoding='ascii')
         (folder / 'done.txt').write_text('done\n', encoding='ascii')
         return 'stand-in'
@@ -129,11 +132,14 @@ class Packaging(TestCase):
         self.assertEqual((mac.HOUSEHOLDS, mac.VALUES), (facts_export.HOUSEHOLDS, facts_export.VALUES))
         self.assertEqual((Run.found['households'], Run.found['values']['expected']), (mac.HOUSEHOLDS, mac.VALUES))
         files = mac.fixture_files(Run.out / mac.FIXTURE)
-        self.assertEqual(len(files), 2 + 3 * mac.HOUSEHOLDS)
+        self.assertEqual(len(files), 2 + 3 * mac.HOUSEHOLDS + len(fixture.REFUSAL_FILES))
+        self.assertEqual((mac.REFUSALS, Run.found['refusals']), (facts_export.REFUSALS, {'cases': mac.REFUSALS, 'differing': []}))
         self.assertEqual(Run.found['fixture'], exported())
         self.assertEqual(Run.found['fixture_bytes'], sum((Run.out / mac.FIXTURE / one).stat().st_size for one in files))
         with TemporaryDirectory() as scratch:
-            for relative in ('manifest.txt', f'{fixture.SIGNED_ZERO}/inputs.txt', 'texas-example/expected_facts.txt'):
+            for relative in ('manifest.txt', f'{fixture.SIGNED_ZERO}/inputs.txt', 'texas-example/expected_facts.txt',
+                             f'{fixture.REFUSALS}/cases.txt', f'{fixture.REFUSALS}/blank_law.txt',
+                             f'{fixture.REFUSALS}/expected.txt'):
                 copy = Path(scratch) / relative.replace('/', '-')
                 copytree(Run.out / mac.FIXTURE, copy)
                 text = (copy / relative).read_bytes()
@@ -204,16 +210,38 @@ class Synthetic(TestCase):
         self.assertEqual(mac.verify(self.stand_in(), fixture=lambda: '0' * 64),
                          ['The fixture files differ from the ones this commit exports.'])
 
+    def test_a_refusal_answered_differently_or_not_at_all_is_refused(self) -> None:
+        with TemporaryDirectory() as scratch:
+            folder = Path(scratch) / 'fixture'
+            copytree(Run.out / mac.FIXTURE, folder)
+            actual = folder / fixture.REFUSALS / 'actual.txt'
+            lines = actual.read_text(encoding='ascii').splitlines()
+            self.assertEqual(lines[16], 'owner-0: Error 20810: The account owner must be the primary or the spouse.')
+            actual.write_text(''.join(f'{line}\n' for line in [*lines[:16], 'owner-0: none', *lines[17:]]), encoding='ascii')
+            found = compared(folder)
+            self.assertEqual(found['refusals'], {'cases': mac.REFUSALS, 'differing': [
+                f"expected {lines[16]!r}, got 'owner-0: none'"]})
+            self.assertEqual(self.problems(found), [f'The receipt holds {mac.REFUSALS} refusal cases with 1 answered '
+                                                    f'differently, not the pinned {mac.REFUSALS} with none.'])
+            self.assertIn(f"- refusal case: expected {lines[16]!r}, got 'owner-0: none'", mac.table(found))
+            actual.unlink()
+            self.assertEqual(len(compared(folder)['refusals']['differing']), mac.REFUSALS)
+        # A receipt written before the refusal cases were compared holds none, and is refused.
+        old = {key: value for key, value in self.stand_in().items() if key != 'refusals'}
+        self.assertEqual(self.problems(old), [f'The receipt holds None refusal cases with 0 answered differently, not '
+                                              f'the pinned {mac.REFUSALS} with none.'])
+
     def test_the_command_exits_by_the_receipt(self) -> None:
         with TemporaryDirectory() as scratch, patch.object(mac, 'current_fixture_digest', exported):
             out = Path(scratch) / 'run'
             copytree(Run.out, out)
-            for label, change, code in (('exact', {}, 0), ('short', {'households': 64}, 1)):
+            for label, change, code in (('exact', {}, 0), ('short', {'households': mac.HOUSEHOLDS - 1}, 1)):
                 path = out / f'{label}.json'
                 path.write_text(json.dumps({**self.stand_in(), **change}), encoding='utf-8')
                 with redirect_stdout(StringIO()) as said:
                     self.assertEqual(mac.main(['--verify', str(path)]), code, label)
-                self.assertIn('65 households' if code == 0 else '64 households', said.getvalue())
+                self.assertIn(f'{mac.HOUSEHOLDS - code} households', said.getvalue())
+                self.assertIn(f'Refusals: {mac.REFUSALS} cases, 0 answered differently from Python.', said.getvalue())
 
 
 class Evidence(TestCase):
@@ -250,6 +278,17 @@ class Evidence(TestCase):
         self.assertIn(f'The saved actual values give other counts than the receipt: {mac.VALUES} compared, '
                       '1 differing, 0 missing, 0 extra, 0 repeated.', said)
         self.assertIn('The saved actual values name other differences than the receipt.', said)
+
+    def test_an_edited_saved_refusal_answer_is_refused(self) -> None:
+        def unrefused(out: Path) -> None:
+            actual = out / mac.FIXTURE / fixture.REFUSALS / 'actual.txt'
+            lines = actual.read_text(encoding='ascii').splitlines()
+            actual.write_text(''.join(f'{line}\n' for line in ['rate-plus-infinity: none', *lines[1:]]), encoding='ascii')
+
+        code, said = self.verify_copy(unrefused)
+        self.assertEqual(code, 1)
+        self.assertIn(f'The saved refusal answers give {mac.REFUSALS} refusal cases, 1 answered differently, not what '
+                      'the receipt says.', said)
 
     def test_edited_counts_or_outcome_in_the_receipt_are_refused(self) -> None:
         def failed(out: Path) -> None:
@@ -349,9 +388,11 @@ class RouteInLibreOffice(TestCase):
         self.assertEqual((found['outcome'], found['detail'], found['household_errors']), ('done', '', []))
         self.assertEqual(found['values'], {'expected': mac.VALUES, 'compared': mac.VALUES, 'differing': 0,
                                            'missing': 0, 'extra': 0, 'repeated': 0})
+        self.assertEqual(found['refusals'], {'cases': mac.REFUSALS, 'differing': []})
         self.assertEqual(mac.verify(found, fixture=exported), ['The receipt is from LibreOffice, not Excel for Mac.'])
         print(f'\nfacts route in LibreOffice: {found["households"]} households, {found["values"]["compared"]} values, '
-              f'0 differing, in {found["seconds"]} s')
+              f'0 differing, {found["refusals"]["cases"]} refusal cases answered as Python answers them, in '
+              f'{found["seconds"]} s')
 
     def test_a_household_that_stops_is_named_and_the_others_compare(self) -> None:
         households = fixture.fixture_households()
@@ -381,6 +422,8 @@ class RouteInLibreOffice(TestCase):
         self.assertEqual(values['compared'], counts['fact_values'] + counts['policy_values'])
         self.assertEqual(values['compared'] + values['missing'], values['expected'])
         self.assertGreater(values['missing'], 0)
+        # The refusal cases are answered after the households, whatever stopped among them.
+        self.assertEqual(found['refusals'], {'cases': mac.REFUSALS, 'differing': []})
         self.assertIn('1 households stopped with an error.', mac.verify(found, fixture=lambda: found['fixture']))
         with self.assertRaisesRegex(ValueError, 'coverage choice'):
             facts_export.facts.plan_facts(stopped)

@@ -23,20 +23,22 @@ The route, step by step:
    and close the workbook without saving it.
 4. Read ``done.txt``, ``error.txt`` and ``errors.txt`` (one line a household that stopped
    with a run-time error, an overflow included: household, path and error), compare
-   every household's ``actual_facts.txt`` with ``expected_facts.txt``
-   (``engine_parity.compare_facts``), copy the fixture and the workbook into OUT_DIR and
-   remove the session folder.
+   every household's ``actual_facts.txt`` with ``expected_facts.txt`` and the host's answer
+   to every refusal case with Python's (``engine_parity.compare_facts``), copy the fixture
+   and the workbook into OUT_DIR and remove the session folder.
 
 The receipt holds the commit, the host (Excel's build, macOS's build, the architecture),
 the SHA-256 of every module source, of the files that decide the route (this driver, the
 script, the fixture exporter, the comparison and the fixture builder), of the packaged
 workbook and of the fixture files; the households; the values expected, compared,
-differing, missing, extra and repeated; every difference and every household error by
-name; and the time the run took. ``--verify`` exits 0 only for a receipt that names Excel
-for Mac, this commit and these files, with the run done, no household error, the pinned
-households and values compared and none differing, missing, extra or repeated, and whose
-counts, differences, outcome, fixture digest, workbook digest and module text the files
-saved beside it give again (``check_evidence``). The host, its build and the time are the
+differing, missing, extra and repeated; the refusal cases and each answered differently
+from Python; every difference and every household error by name; and the time the run
+took. ``--verify`` exits 0 only for a receipt that names Excel for Mac, this commit and
+these files, with the run done, no household error, the pinned households and values
+compared and none differing, missing, extra or repeated, the pinned refusal cases all
+answered as Python answers them, and whose counts, differences, refusal answers, outcome,
+fixture digest, workbook digest and module text the files saved beside it give again
+(``check_evidence``). The host, its build and the time are the
 run's own statement: no saved file can show which host wrote the values, so an edited
 host name is not caught.
 """
@@ -67,8 +69,9 @@ import engine_state_mac
 from engine_state_mac import commit, digest, macos_build, module_hashes
 
 # The fixture this commit compares: test_engine_facts_export pins the same counts.
-HOUSEHOLDS = 65
-VALUES = 580_210
+HOUSEHOLDS = 71
+VALUES = 656_842
+REFUSALS = 29
 EXCEL = 'Excel for Mac'
 WORKBOOK = 'engine-facts.xlsm'
 FIXTURE = 'fixture'
@@ -217,7 +220,10 @@ def expected_sources() -> dict[str, str]:
 def fixture_files(folder: Path) -> list[str]:
     """The files of a fixture that decide what is compared, by relative path, in a fixed order."""
     listed = (folder / 'households.txt').read_text(encoding='ascii').splitlines()
-    return ['manifest.txt', 'households.txt', *(f'{name}/{file}' for name in listed for file in HOUSEHOLD_FILES)]
+    refusals = [f'{engine_fixture.REFUSALS}/{file}' for file in engine_fixture.REFUSAL_FILES
+                if (folder / engine_fixture.REFUSALS).is_dir()]
+    return ['manifest.txt', 'households.txt', *(f'{name}/{file}' for name in listed for file in HOUSEHOLD_FILES),
+            *refusals]
 
 
 def fixture_digest(folder: Path) -> str:
@@ -292,6 +298,7 @@ def receipt(host: str, build: str, workbook: Path, folder: Path, manifest: engin
                    'extra': report.count('extra'), 'repeated': report.count('repeated')},
         'households_without_values': list(report.absent), 'folders_not_listed': list(report.unlisted),
         'differences': [*report.differences(), *report.named][:SHOWN],
+        'refusals': {'cases': report.refusal_cases, 'differing': list(report.refusals)},
         'outcome': status, 'detail': detail, 'household_errors': list(errors), 'seconds': round(seconds, 1),
     }
 
@@ -333,6 +340,10 @@ def verify(found: Mapping[str, Any], *, fixture: Callable[[], str] = current_fix
             problems.append(f'{values.get(count)} values {count}.')
     if found.get('households_without_values') != [] or found.get('folders_not_listed') != []:
         problems.append('A household has no values, or a folder that is not listed has some.')
+    refusals = found.get('refusals') if isinstance(found.get('refusals'), dict) else {}
+    if refusals != {'cases': REFUSALS, 'differing': []}:
+        problems.append(f'The receipt holds {refusals.get("cases")} refusal cases with '
+                        f'{len(refusals.get("differing") or [])} answered differently, not the pinned {REFUSALS} with none.')
     for name in ('host_build', 'macos_build', 'architecture', 'workbook'):
         if not found.get(name):
             problems.append(f'The receipt names no {name}.')
@@ -372,6 +383,8 @@ def check_evidence(out: Path, found: Mapping[str, Any]) -> list[str]:
             or found.get('folders_not_listed') != list(report.unlisted)
             or found.get('differences') != [*report.differences(), *report.named][:SHOWN]):
         problems.append('The saved actual values name other differences than the receipt.')
+    if found.get('refusals') != {'cases': report.refusal_cases, 'differing': list(report.refusals)}:
+        problems.append(f'The saved refusal answers give {report.refusal_summary()}, not what the receipt says.')
     status, detail, errors = outcome_of(folder)
     if (found.get('outcome'), found.get('detail'), found.get('household_errors')) != (status, detail, errors):
         problems.append(f'The saved run files say {status} {detail}'.rstrip()
@@ -382,6 +395,7 @@ def check_evidence(out: Path, found: Mapping[str, Any]) -> list[str]:
 def table(found: Mapping[str, Any]) -> str:
     """The receipt as the lines for the pull request."""
     values = found['values']
+    refusals = found.get('refusals') or {'cases': 0, 'differing': []}
     rows = [f'Commit `{found["commit"]}`, {found["host"]} {found["host_build"]}, macOS {found["macos_build"]}, '
             f'{found["architecture"]}.',
             f'Facts parity: {found["households"]} households, {values["compared"]} of {values["expected"]} values '
@@ -389,8 +403,10 @@ def table(found: Mapping[str, Any]) -> str:
             f'{values["repeated"]} repeated, in {found["seconds"]} s. Run: {found["outcome"]}'
             f'{" (" + found["detail"] + ")" if found["detail"] else ""}. Household errors: '
             f'{len(found["household_errors"])}.',
+            f'Refusals: {refusals["cases"]} cases, {len(refusals["differing"])} answered differently from Python.',
             f'Fixture {found["fixture_bytes"]:,} bytes, workbook {found["workbook_bytes"]:,} bytes.']
     rows.extend(f'- error: {line}' for line in found['household_errors'])
+    rows.extend(f'- refusal case: {line}' for line in refusals['differing'])
     rows.extend(f'- {line}' for line in found['differences'])
     return '\n'.join(rows) + '\n'
 

@@ -194,8 +194,10 @@ Private Sub LoadSamples()
 End Sub
 
 ' Copy the Payroll block when the plan has one: each cell kept as its own type, a logical value
-' as 1 or 0. The years must be whole and ascend, as the rows engine_fixture.payroll_block writes do.
-' Python: engine_fixture.payroll_quotes, which reads the block back.
+' as 1 or 0. The years must be whole and ascend, as the rows engine_fixture.payroll_block writes do,
+' and every row must name the state of the first: the block's one state is the plan's, as Python
+' passes one state for every receipt.
+' Python: engine_fixture.payroll_quotes, which reads the block back and refuses the same two things.
 Private Sub LoadPayroll()
     Dim b As Long
     Dim r As Long
@@ -225,6 +227,12 @@ Private Sub LoadPayroll()
             If PayrollWholeAt(r, PAYROLL_COLUMN_YEAR) <= PayrollWholeAt(r - 1, PAYROLL_COLUMN_YEAR) Then
                 Refuse "The Payroll block must list its years in order, no year twice."
             End If
+        End If
+    Next r
+    For r = 2 To mPayrollTotal
+        If StrComp(mPayrollText(r, PAYROLL_COLUMN_STATE), mPayrollText(1, PAYROLL_COLUMN_STATE), _
+                BINARY_COMPARE) <> 0 Then
+            Refuse "The Payroll block must name one state."
         End If
     Next r
 End Sub
