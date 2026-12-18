@@ -1,0 +1,1 @@
+A new record, `docs/development/excel-digits.md`, will hold what Excel for Mac does to 16- and 17-digit numbers. It says "not measured" and holds no figure until the driver has been run in Excel; a test holds every figure equal to the evidence. No workbook figure changes.

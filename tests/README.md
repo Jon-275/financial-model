@@ -463,6 +463,7 @@ cases run in headless LibreOffice on every pull request and in Excel for Mac whe
 | `test_engine_kernel_parity` | Every input block passes the typed store unchanged. A cell read as another type is an error. The four kernel modes fail only because the kernel is not built (9 tests in Calc, 4 of them expected failures). The assertions of the four red tests pass only for the right files (6 tests that need no Calc). | Calc for 9 |
 | `test_excel_digits` | The 17-digit measurement up to the host: the 136,001 fictional test doubles are pinned by class and digest; the five line-end files hold their stated bytes; the test workbook holds the shortest exact text of every double and both modules, and values are written last; on a stand-in host an exact run passes `--verify` on every channel and class; a moved bit, a dropped, repeated or extra line, a refused value and a lost negative zero are each counted in their channel and class; cent and dollar flips are counted; `verify` refuses a gated channel that moved and recomputes every count from the saved files (14 tests). | Python |
 | `test_excel_digits_mac` | The two hosts of the measurement. Behind a fake launcher, the Excel host sends its steps in order, each under its limit, and closes the workbook after a failure; a second Excel process, an open workbook, an evidence folder that exists or lies in the repository, and a changed Excel process are refused; a timeout in any phase writes `timeout.json`, closes and removes nothing, and blocks the next run until `--clear-stale`; `tests/ExcelDigits.bas` passes the port-rule lint and the script never quits Excel (12 tests that need no Calc). With `EXCEL_DIGITS_CALC=1`, the whole route in headless LibreOffice on 2,001 doubles (1 test, skipped by name otherwise). Excel is not started. | Python; Calc for 1, opt-in |
+| `test_excel_digits_record` | `docs/development/excel-digits.md` equals its evidence figure for figure, names or counts every moved value and states one consequence for each measured channel; until the driver has run in Excel the record says "not measured", holds no figure, and the test of the evidence is skipped by name (5 tests, 1 skipped while not measured). | Python |
 
 ```sh
 python3 tools/vba_lint.py
@@ -686,6 +687,25 @@ names no year or field); and the time. `--verify` exits 0 only for a receipt fro
 this commit and these files, with the run done, no household error, 62 households and 544,666
 values compared, and none differing, missing, extra or repeated. With `--calc` in place of Excel
 the same route runs in headless LibreOffice; its receipt is refused only for its host.
+
+### Record the Excel for Mac 17-digit measurement
+
+This run shows which doubles Excel's cells, its saved text and its reopening keep, and that the exact
+transport holds there. Have at most one Excel process with no workbook open, calculation Automatic and
+"Set precision as displayed" off, and name a folder outside the repository that does not exist yet:
+
+```sh
+PYTHONPATH=tools:tests python3 tests/excel_digits_mac.py OUT_DIR
+PYTHONPATH=tools:tests python3 tests/excel_digits_mac.py --verify OUT_DIR/receipt.json
+PYTHONPATH=tools:tests python3 tests/excel_digits_mac.py --summary OUT_DIR/receipt.json > evidence.json
+PYTHONPATH=tools:tests python3 tests/excel_digits_record.py evidence.json
+```
+
+The driver works in a new `session-*` folder inside Excel's container, opens three files in turn (the
+edge doubles alone, the test workbook, and the copy Excel saved), closes only the workbook it opened and
+never quits Excel. The last command writes `docs/development/excel-digits.md` and its evidence. After a
+`timed-out` run, quit Excel, run `--clear-stale OUT_DIR` and start again with a new folder. The same
+route runs in headless LibreOffice with `--calc --classes edge,sample`.
 
 ## Verify ordered inputs
 
