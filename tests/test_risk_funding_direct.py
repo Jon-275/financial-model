@@ -32,6 +32,7 @@ All data is fictional.
 from __future__ import annotations
 
 import ast
+import hashlib
 import json
 import statistics
 from collections import Counter
@@ -60,8 +61,16 @@ SEEDS = Path(__file__).resolve().parent / 'reference' / 'walk_seeds.json'
 SEEN: Counter[str] = Counter()
 # The end-state households, one per state quote the recorded plans reach, read from the seed file.
 END_STATE = tuple(json.loads(SEEDS.read_text())['controls'])
-# Every entry the seed file has held; the file may only grow.
-KEPT = {'controls': ('tx-single', 'ca-joint', 'or-joint', 'mo-joint', 'ks-joint'), 'seeds': ()}
+# Every entry the seed file has held; the file may only grow. A kept seed is pinned whole: the SHA-256 of its
+# entry (name, class, finding and recipe by hex) as ``seed_digest`` writes it, so a changed recipe is refused.
+KEPT = {'controls': ('tx-single', 'ca-joint', 'or-joint', 'mo-joint', 'ks-joint'),
+        'seeds': (('v1-463', 'd8dbf62f34ae2643437f7f1f9a4fa4e0236d9612bfb60e24ec3946ac3f1e59b5'),
+                  ('v1-821', '2ca5f688db0a920a886160e36644d3cac8560340aac6fb04f86396ca2e9f8e8f'),
+                  ('v2-54', '2ed188bb6b6cd3e64977af50342a594ecd947582bd361254a4cbeb07947d63cf'),
+                  ('v3-61', 'f0c936a9d5b2ba4ff6ce13cabd824fbdf6ab59f9afe23b4949fc0435b41bb2bf'),
+                  ('v3-6104', 'a23ce8bc44a4526a91e971527f89645d309303533d3418459a347745c754b35e'),
+                  ('v4-6916', '9cc85463358abb1808db2165dbac6add1ccc5ebdb62301455945aa7363400e7d'),
+                  ('v4-8425', '344048eaab6ae7479282555d233ee793a67d5f072f2ec69b2f893378115be493'))}
 # Quotes (local and plain) per year that draws, by household: median and largest. Pinned; they may only fall.
 QUOTES = {'tx-single': (5, 5), 'ca-joint': (5, 6), 'or-joint': (4, 4), 'mo-joint': (5, 5), 'ks-joint': (5.5, 6)}
 
@@ -120,13 +129,28 @@ class AppendOnlySeedFileTests(TestCase):
     """The seed file exists, is append-only, and names the controls the end-state test runs (first by name, so first)."""
 
     def test_the_seed_file_keeps_every_entry(self) -> None:
-        """Each kept control and seed is still listed, in its order; a removed entry is refused."""
+        """Each kept control and seed is still listed, in its order, and each seed unchanged; removal is refused."""
         found = json.loads(SEEDS.read_text())
         self.assertEqual(found['schema'], 1)
-        for name, kept in KEPT.items():
-            self.assertEqual(tuple(found[name][:len(kept)]), kept, name)
+        self.assertEqual(tuple(found['controls'][:len(KEPT['controls'])]), KEPT['controls'])
+        self.assertEqual(tuple(map(seed_digest, found['seeds'][:len(KEPT['seeds'])])), KEPT['seeds'])
         planted = {**found, 'controls': found['controls'][1:]}
         self.assertNotEqual(tuple(planted['controls'][:len(KEPT['controls'])]), KEPT['controls'])
+
+    def test_a_changed_recipe_is_refused(self) -> None:
+        """Planted: v3-6104's spending raised by $1,000 and small set to false; its digest no longer matches."""
+        entry = next(entry for entry in json.loads(SEEDS.read_text())['seeds'] if entry['name'] == 'v3-6104')
+        recipe = entry['recipe']
+        changed = {**entry, 'recipe': {**recipe, 'small': False,
+                                       'spending': (float.fromhex(recipe['spending']) + 1_000.0).hex()}}
+        self.assertIn(seed_digest(entry), KEPT['seeds'])
+        self.assertNotIn(seed_digest(changed), KEPT['seeds'])
+
+
+def seed_digest(entry: dict[str, object]) -> tuple[str, str]:
+    """Return a kept seed's name and the SHA-256 of its whole entry, keys sorted, no spaces."""
+    text = json.dumps(entry, sort_keys=True, separators=(',', ':'))
+    return str(entry['name']), hashlib.sha256(text.encode()).hexdigest()
 
 
 class LegalSetTests(TestCase):
@@ -806,10 +830,9 @@ def oregon_year(name: str, capacity: float) -> schedule_cases.Year:
 class GateControlTests(TestCase):
     """Gate CP2's named controls, each with typed expectations (plan D.7 and section 4.3).
 
-    Not here, and left open on the gate: the $5 California, Oregon and Missouri sweeps
-    (``probes.py``, which the plan cites, is in no revision) and the D.7 combined case of
-    ``shared-oregon-benefit-funding-design.md`` (Marketplace and Oregon crossing at
-    $25.00/$25.01); H3-2 carries both.
+    The $5 California, Oregon and Missouri sweeps (``probes.py`` of the v1.7.0 audit evidence
+    kit) and the D.7 combined case of ``shared-oregon-benefit-funding-design.md`` (Marketplace
+    and Oregon crossing at $25.00/$25.01) are in ``test_risk_h3_gate_controls`` (H3-2).
     """
 
     def test_the_oregon_760_and_750_controls(self) -> None:
