@@ -61,7 +61,8 @@ SEEN: Counter[str] = Counter()
 # The end-state households, one per state quote the recorded plans reach, read from the seed file.
 END_STATE = tuple(json.loads(SEEDS.read_text())['controls'])
 # Every entry the seed file has held; the file may only grow.
-KEPT = {'controls': ('tx-single', 'ca-joint', 'or-joint', 'mo-joint', 'ks-joint'), 'seeds': ()}
+KEPT = {'controls': ('tx-single', 'ca-joint', 'or-joint', 'mo-joint', 'ks-joint'),
+        'seeds': ('v1-463', 'v1-821', 'v2-54', 'v3-61', 'v3-6104')}
 # Quotes (local and plain) per year that draws, by household: median and largest. Pinned; they may only fall.
 QUOTES = {'tx-single': (5, 5), 'ca-joint': (5, 6), 'or-joint': (4, 4), 'mo-joint': (5, 5), 'ks-joint': (5.5, 6)}
 
@@ -124,7 +125,8 @@ class AppendOnlySeedFileTests(TestCase):
         found = json.loads(SEEDS.read_text())
         self.assertEqual(found['schema'], 1)
         for name, kept in KEPT.items():
-            self.assertEqual(tuple(found[name][:len(kept)]), kept, name)
+            listed = tuple(entry['name'] if isinstance(entry, dict) else entry for entry in found[name][:len(kept)])
+            self.assertEqual(listed, kept, name)
         planted = {**found, 'controls': found['controls'][1:]}
         self.assertNotEqual(tuple(planted['controls'][:len(KEPT['controls'])]), KEPT['controls'])
 
@@ -806,10 +808,9 @@ def oregon_year(name: str, capacity: float) -> schedule_cases.Year:
 class GateControlTests(TestCase):
     """Gate CP2's named controls, each with typed expectations (plan D.7 and section 4.3).
 
-    Not here, and left open on the gate: the $5 California, Oregon and Missouri sweeps
-    (``probes.py``, which the plan cites, is in no revision) and the D.7 combined case of
-    ``shared-oregon-benefit-funding-design.md`` (Marketplace and Oregon crossing at
-    $25.00/$25.01); H3-2 carries both.
+    The $5 California, Oregon and Missouri sweeps (``probes.py`` of the v1.7.0 audit evidence
+    kit) and the D.7 combined case of ``shared-oregon-benefit-funding-design.md`` (Marketplace
+    and Oregon crossing at $25.00/$25.01) are in ``test_risk_h3_gate_controls`` (H3-2).
     """
 
     def test_the_oregon_760_and_750_controls(self) -> None:

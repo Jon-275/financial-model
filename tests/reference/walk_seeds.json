@@ -2,5 +2,91 @@
  "schema": 1,
  "about": "Seeds and fixed controls for the funding walk (P-5). Append only: an entry is never removed or changed (test_risk_funding_direct). The seeded, stratified cases of H3-2 append their kept failing seeds here.",
  "controls": ["tx-single", "ca-joint", "or-joint", "mo-joint", "ks-joint"],
- "seeds": []
+ "seeds": [
+  {
+   "name": "v1-463",
+   "class": "W1 the walk sends a fundable year to review: the root sits on a legal request whose margin rounds just below the paying line, and the walk reads the paying window as closed",
+   "found": "2026-12-18, H3-2 generator v1, seed 463: tx-joint 2081 with a yield, the root on the first Roth layer end; the walk reviews ('the listed request ... pays and the walk passed it')",
+   "recipe": {
+    "seed": 463,
+    "base": "tx-joint 2081",
+    "target": "roth layer",
+    "yielding": true,
+    "small": false,
+    "taxable": "0x1.a14c079bb782ap+22",
+    "traditional": "0x1.546dbb5ac4cb8p+20",
+    "interest": "0x1.d83470a3d70a4p+17",
+    "dividends": "0x1.3d6a028f5c28fp+17",
+    "spending": "0x1.fd751d4161d8ap+22"
+   }
+  },
+  {
+   "name": "v1-821",
+   "class": "E1 the whole-dollar enumerator misses a crossing of a stepping rule that the walk and the quote show",
+   "found": "2026-12-18, H3-2 generator v1, seed 821: x-mo-joint-o2-conv-aca 2035 with a yield; the walk funds $356,331.59 at a Missouri owner-share step the quote shows, the enumerator $356,332",
+   "recipe": {
+    "seed": 821,
+    "base": "x-mo-joint-o2-conv-aca 2035",
+    "target": "jump",
+    "yielding": true,
+    "small": false,
+    "taxable": "0x1.5f6831074c19dp+17",
+    "traditional": "0x1.3c77cb632401bp+18",
+    "interest": "0x1.16b70a3d70a3dp+13",
+    "dividends": "0x1.20c51eb851eb8p+12",
+    "spending": "0x1.5faf02843feb0p+18"
+   }
+  },
+  {
+   "name": "v2-54",
+   "class": "W2 the walk posts an edge cent at a declared jump where the margin does not jump",
+   "found": "2026-12-18, H3-2 generator v2, seed 54: x-or-single-loss-late-open 2055, small, with a yield; the walk posts $77,624.83 at an Oregon cap tier the margin does not take",
+   "recipe": {
+    "seed": 54,
+    "base": "x-or-single-loss-late-open 2055",
+    "target": "jump",
+    "yielding": true,
+    "small": true,
+    "taxable": "0x1.a0ccccccccccdp+5",
+    "traditional": "0x1.2f0582a0f20d2p+16",
+    "interest": "0x1.6666666666666p-1",
+    "dividends": "0x1.8f5c28f5c28f6p-1",
+    "spending": "0x1.decbfd70a3d71p+16"
+   }
+  },
+  {
+   "name": "v3-61",
+   "class": "W1 the walk sends a fundable year to review: the root sits on a legal request whose margin rounds just below the paying line, and the walk reads the paying window as closed",
+   "found": "2026-12-18, H3-2 generator v3, seed 61: mo-joint 2086 with a yield, the root on the whole dollar $8,008,722; the walk reviews ('the legal request ... below ... pays by ...')",
+   "recipe": {
+    "seed": 61,
+    "base": "mo-joint 2086",
+    "target": "knot",
+    "yielding": true,
+    "small": false,
+    "taxable": "0x1.df398388b48aap+22",
+    "traditional": "0x1.15a7237ea0431p+20",
+    "interest": "0x1.1206cae147ae1p+18",
+    "dividends": "0x1.025f0e147ae14p+17",
+    "spending": "0x1.cdf61c5768bc0p+22"
+   }
+  },
+  {
+   "name": "v3-6104",
+   "class": "allowance: the strict cent oracle pays nothing, the walk pays inside the -1e-9 allowance",
+   "found": "2026-12-18, H3-2 generator v3, seed 6104 of the 10,000-seed run: California continuous phase-out, joint 2027, small, with a yield; capacity $57.84 pays at -4.9e-10, so the walk funds it and the strict oracle does not. A checker gap (the allowance was not counted on this branch of C2), fixed in seeded_cases.check",
+   "recipe": {
+    "seed": 6104,
+    "base": "California continuous phase-out, joint 2027",
+    "target": "knot",
+    "yielding": true,
+    "small": true,
+    "taxable": "0x1.ceb851eb851ecp+5",
+    "traditional": "0x0.0p+0",
+    "interest": "0x1.8f5c28f5c28f6p-2",
+    "dividends": "0x1.ccccccccccccdp-1",
+    "spending": "0x1.2943833333354p+16"
+   }
+  }
+ ]
 }
