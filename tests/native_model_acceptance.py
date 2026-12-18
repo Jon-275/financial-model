@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
+import funding_s3
 from fresh_risk_fixture import fresh_risk_workbook
 from native_risk import MODEL_SHEETS
 from risk_engine.annual import AnnualModel,compared_prefix
@@ -71,8 +72,37 @@ def compare_years(saved: Sequence[Mapping[str, Mapping[str, float]]], engine: Se
     return TrialYears(prefix, workbook_first, engine_first, compared, largest, later, later_differing, later_largest)
 
 
+def walk_moves(shown: Sequence[Mapping[str, Mapping[str, float]]], held: Sequence[Mapping[str, Mapping[str, float]]],
+               ) -> tuple[int, int, int, float]:
+    """Count what whole-dollar requests move: values of ``shown`` over a cent from ``held``, of how many, in how many years, and the largest.
+
+    ``held`` is the engine under the sheet's own cent requests, which the sheet is held to;
+    ``shown`` is the engine as it runs. TRANSITIONAL until unit K-5 (lead ruling of 2026-12-17).
+    """
+    differing = values = years = 0
+    largest = 0.0
+    for shown_year, held_year in zip(shown, held, strict=True):
+        moved = False
+        for sheet, cells in shown_year.items():
+            for column, value in cells.items():
+                values += 1
+                difference = abs(value - held_year[sheet][column])
+                largest = max(largest, difference)
+                if difference > .01:
+                    differing += 1
+                    moved = True
+        years += moved
+    return differing, values, years, largest if differing else 0.0
+
+
 def validate_trial(path, reference, *, allow_state_pilot: bool = False, allow_state_filing_preview: bool = False) -> None:
-    """Compare a live trial's annual ledger against the independent model, up to its first yielding sale."""
+    """Compare a live trial's annual ledger against the independent model, up to its first yielding sale.
+
+    The trial sheets choose each draw to the cent, so they are held to the engine with the
+    cent search put back (``funding_s3.undone``, the walk undone); the engine as it runs
+    (whole dollars of total draw) is run beside it and what it moves is counted and printed,
+    never held to the sheet (lead ruling of 2026-12-17, until unit K-5).
+    """
     scenario=load_scenario(reference, allow_state_pilot=allow_state_pilot,
                            allow_state_filing_preview=allow_state_filing_preview)
     calendar=NativeAnnualModel(scenario)
@@ -98,10 +128,7 @@ def validate_trial(path, reference, *, allow_state_pilot: bool = False, allow_st
                           medical_floor=18000 if trial==2206 else 25000 if trial==2207 else 0)
         baseline=price_path([scenario.inputs[14]]*(int(book['Inputs']['B53'].value)-calendar.opening_age),
                             end_age=int(book['Inputs']['B53'].value))
-        planned=baseline.planned_openings(baseline.run(baseline.baseline_returns))
         flexible=1001<=trial<=2000 or 2101<=trial<=2113
-        kwargs=({'guardrail':Guardrail(*(scenario.sequence[i] for i in (6,7,8))),
-                 'planned_openings':planned} if flexible else {})
         if 1<=trial<=2000:
             path=returns.market_path(annual.ages,annual.retirement_age,int(settings['B30'].value),
                                       (trial-1)%1000,float(settings['B31'].value),scenario.return_basis,annual.baseline_returns,
@@ -119,7 +146,17 @@ def validate_trial(path, reference, *, allow_state_pilot: bool = False, allow_st
                          for age,original in zip(annual.ages,annual.baseline_returns,strict=True))
         else:
             market=annual.baseline_returns
-        expected=annual.run(market,audit=True,**kwargs)
+        def run_plan():
+            """Run the trial's path on the engine as it stands, with the planned openings of its own baseline."""
+            kwargs=({'guardrail':Guardrail(*(scenario.sequence[i] for i in (6,7,8))),
+                     'planned_openings':baseline.planned_openings(baseline.run(baseline.baseline_returns))}
+                    if flexible else {})
+            return annual.run(market,audit=True,**kwargs)
+
+        # The sheet's own rule first (requests to the cent), then the engine as it runs (whole dollars).
+        with funding_s3.undone():
+            expected=run_plan()
+        shown=run_plan()
         saved=[]
         for offset,(result,period) in enumerate(zip(expected.years,annual.periods,strict=True),6):
             for column,value in (('G',period.cpi),('H',period.tax_index)):
@@ -130,6 +167,10 @@ def validate_trial(path, reference, *, allow_state_pilot: bool = False, allow_st
         later=(f'; from the first brokerage sale with a yield in plan year {held.prefix+1}, {held.later} values in '
                f'{len(saved)-held.prefix} years are known H2 differences, not held ({held.later_differing} differ '
                f'by more than 0.01, the largest by {held.later_largest:.2f})' if held.later else '')
+        differing,values,walk_years,walk_largest=walk_moves([result.audit for result in shown.years],
+                                                            [result.audit for result in expected.years])
+        later+=(f'; held to the engine under cent requests; whole-dollar requests move {differing} of {values} values '
+                f'by more than 0.01 in {walk_years} years (largest {walk_largest:.2f})')
         print(f'PASS trial {trial}: {held.compared} independent annual values in {held.prefix} of {len(saved)} years; '
               f'largest difference ${held.largest:.8f}{later}; '+
               f'{sum(row.real_cut>0 for row in expected.years)} years with cuts',flush=True)

@@ -3,7 +3,10 @@
 A mutant is one wrong port a reviewer could miss: one text of one engine module replaced by
 another. ``SEEDED`` lists them all. Every pull request runs the ones in ``PINNED`` on the
 households of ``HOUSEHOLDS`` (``test_engine_facts_export``); each must fail by the fields
-named, in exactly the households named. The review run takes every mutant:
+named, in exactly the households named. The mutants of confirmed payroll in ``PAYROLL_PINNED``
+are run the same way on the payroll households (``PAYROLL_HOUSEHOLDS``), and the ones in
+``PAYROLL_STOPPING`` must stop the households named (``test_engine_payroll_facts``). The
+review run takes every mutant:
 
     python tests/engine_facts_mutants.py OUT_DIR [--lock DIR] [LABEL ...]   # run, resuming OUT_DIR/results.jsonl
     python tests/engine_facts_mutants.py --check OUT_DIR                    # print the counts; exit 1 on a problem
@@ -14,7 +17,9 @@ What must hold, for every mutant (``problems``):
    of the whole fixture. An equivalent one cannot be caught by any fixture; a gap is a
    wrong port the fixture lets through, named with the input that would catch it.
 2. A mutant named in ``REFUSED`` stops a household with a run-time error.
-3. Every other mutant fails by field: every expected value is compared, none is missing or
+3. A mutant named in ``MISKEYED`` writes values under other keys: some expected values are
+   missing, others are extra, and some differ.
+4. Every other mutant fails by field: every expected value is compared, none is missing or
    extra, and at least one differs.
 
 So a gap that a new household closes, and a mutant that starts to pass, each fail the
@@ -399,6 +404,59 @@ SEEDED: tuple[Mutant, ...] = (
     Mutant('roth_rows_before_2027', 'dead-arm', F,
            '            startRow = 256\n            If singleFiler Then startRow = 258\n',
            '            startRow = 257\n            If singleFiler Then startRow = 259\n'),
+    # Confirmed payroll (K-3p): one at least for each amount AnnualPay.from_quote computes.
+    Mutant('payroll_direct_hsa_kept', 'payroll', F,
+           'ordinary = federal - EnginePlan_PayrollWhole(r, PAYROLL_COLUMN_DIRECT_HSA)',
+           'ordinary = federal'),
+    Mutant('payroll_additional_medicare_dropped', 'payroll', F,
+           'EnginePlan_PayrollWhole(r, PAYROLL_COLUMN_MEDICARE) _\n        '
+           '+ EnginePlan_PayrollWhole(r, PAYROLL_COLUMN_ADDITIONAL_MEDICARE)',
+           'EnginePlan_PayrollWhole(r, PAYROLL_COLUMN_MEDICARE)'),
+    Mutant('payroll_sdi_dropped_from_cash', 'payroll', F,
+           '+ payroll + sdi)',
+           '+ payroll)'),
+    Mutant('payroll_addback_in_every_state', 'payroll', F,
+           'If california Then mPay(k, PAY_CALIFORNIA_ADDBACK)',
+           'If True Then mPay(k, PAY_CALIFORNIA_ADDBACK)'),
+    Mutant('payroll_spouse_roth_as_primary', 'payroll', F,
+           'mPay(k, PAY_WORKPLACE_ROTH_PRIMARY + owner - 1) = ',
+           'mPay(k, PAY_WORKPLACE_ROTH_PRIMARY) = '),
+    Mutant('payroll_spouse_fixed_as_primary', 'payroll', F,
+           'mPay(k, PAY_FIXED_EMPLOYER_CENTS_BY_OWNER_PRIMARY + owner - 1) = _',
+           'mPay(k, PAY_FIXED_EMPLOYER_CENTS_BY_OWNER_PRIMARY) = _'),
+    Mutant('payroll_fixed_flag_never_set', 'payroll', F,
+           'mPay(k, PAY_FIXED_EMPLOYER_CENTS_BY_OWNER_PRESENT) = OneIf(hasFixed)',
+           'mPay(k, PAY_FIXED_EMPLOYER_CENTS_BY_OWNER_PRESENT) = 0'),
+    Mutant('payroll_cents_as_dollars', 'payroll', F,
+           'Dollars = cents / 100',
+           'Dollars = cents'),
+    Mutant('payroll_match_as_deferral', 'payroll', F,
+           'match = match + OwnerCents(r, owner, PAYROLL_COLUMN_PRIMARY_MATCH)',
+           'traditional = traditional + OwnerCents(r, owner, PAYROLL_COLUMN_PRIMARY_MATCH)'),
+    Mutant('payroll_hsa_primary_only', 'payroll', F,
+           'hsa = hsa + OwnerCents(r, owner, PAYROLL_COLUMN_PRIMARY_HSA_DEPOSIT)',
+           'hsa = hsa + OwnerCents(r, 1, PAYROLL_COLUMN_PRIMARY_HSA_DEPOSIT)'),
+    Mutant('payroll_federal_wages_primary_only', 'payroll', F,
+           'federal = federal + OwnerCents(r, owner, PAYROLL_COLUMN_PRIMARY_FEDERAL_WAGES)',
+           'federal = federal + OwnerCents(r, 1, PAYROLL_COLUMN_PRIMARY_FEDERAL_WAGES)'),
+    Mutant('payroll_state_wages_primary_only', 'payroll', F,
+           'stateWages = stateWages + OwnerCents(r, owner, PAYROLL_COLUMN_PRIMARY_CALIFORNIA_WAGES)',
+           'stateWages = stateWages + OwnerCents(r, 1, PAYROLL_COLUMN_PRIMARY_CALIFORNIA_WAGES)'),
+    Mutant('payroll_deferral_primary_only', 'payroll', F,
+           'traditional = traditional + OwnerCents(r, owner, PAYROLL_COLUMN_PRIMARY_TRADITIONAL)',
+           'traditional = traditional + OwnerCents(r, 1, PAYROLL_COLUMN_PRIMARY_TRADITIONAL)'),
+    # Payroll changes that break a check or read a blank: the household stops (``REFUSED``).
+    Mutant('payroll_wage_from_double', 'payroll', F,
+           '    c = MaxOf(0, Int(size * 100) - 1)\n    Do While size >= (2 * c + 1) / 200',
+           '    c = Int(size * 100 + 0.5)\n    Do While False'),
+    Mutant('payroll_spouse_columns_as_primary', 'payroll', F,
+           'If owner = 2 Then OwnerColumn = primaryColumn + PAYROLL_OWNER_COLUMNS',
+           'If owner = 3 Then OwnerColumn = primaryColumn + PAYROLL_OWNER_COLUMNS'),
+    Mutant('payroll_blank_state_wages_read', 'payroll', F,
+           '            If EnginePlan_PayrollHas(r, OwnerColumn(owner, PAYROLL_COLUMN_PRIMARY_CALIFORNIA_WAGES)) Then\n'
+           '                stateWages = stateWages + OwnerCents(r, owner, PAYROLL_COLUMN_PRIMARY_CALIFORNIA_WAGES)\n'
+           '            End If\n',
+           '            stateWages = stateWages + OwnerCents(r, owner, PAYROLL_COLUMN_PRIMARY_CALIFORNIA_WAGES)\n'),
 )
 BY_LABEL = {mutant.label: mutant for mutant in SEEDED}
 
@@ -429,10 +487,19 @@ GAPS: dict[str, str] = {
     'aca_bands_before_2027_row': 'no plan year comes before 2027, so the earlier premium bands (row 204) are never read',
     'roth_rows_before_2027': 'no plan year comes before 2027, so the earlier Roth phase-out rows (256 to 259) are never read',
 }
-# Mutants that stop a household with a run-time error instead of moving a value.
+# Mutants that stop a household with a run-time error instead of moving a value. (``divisor_row_off`` moves
+# values in the first-stage households, so it is caught by field; on the whole fixture it also stops the
+# household that reads the last divisor, whose next row is blank.)
 REFUSED: dict[str, str] = {
     'law254_present_ignored': 'the constructed law has no direct Roth contribution table, so its cell is refused',
-    'divisor_row_off': 'the row after the last life-expectancy divisor is blank',
+    'payroll_wage_from_double': 'a wage on a half-cent bound no longer matches its receipt',
+    'payroll_spouse_columns_as_primary': "the spouse's age is read from the primary's cell",
+    'payroll_blank_state_wages_read': "a spouse's blank California wages are read as a number",
+}
+
+# Mutants that write values under other keys, so the comparison counts values missing and extra.
+MISKEYED: dict[str, str] = {
+    'opening_year_has130_ignored': 'the plan starts in another year, so its year facts are keyed to other years',
 }
 
 OTHER, CARE = fixture.OTHER_LAW, fixture.CARE_AND_FIXED
@@ -494,6 +561,47 @@ PINNED: dict[str, dict[str, list[str]]] = {
                           fixture.UNPUBLISHED_JOINT: ['Policy!ordinary_floor_2', 'Policy!gains_floor_2']},
 }
 
+# Confirmed payroll (K-3p). The payroll households are not among ``HOUSEHOLDS``: a price index one
+# year short moves their projected wages, so they stop with a refusal instead of comparing. Every
+# pull request runs the payroll mutants below on the payroll households alone; the review run takes
+# a payroll mutant past ``HOUSEHOLDS``, where it passes, to the whole fixture.
+PAY_CA, PAY_KS, PAY_FIXED, PAY_CA_JOINT = PAYROLL_HOUSEHOLDS = fixture.PAYROLL
+# The pinned payroll mutants: for each payroll household the mutant moves, fields it must move there.
+PAYROLL_PINNED: dict[str, dict[str, list[str]]] = {
+    'payroll_direct_hsa_kept': {PAY_CA: ['Pay!california_addback', 'Pay!federal_income']},
+    'payroll_additional_medicare_dropped': {name: ['Pay!federal_payroll_tax', 'Pay!pre_tax_cash']
+                                            for name in (PAY_CA, PAY_KS, PAY_CA_JOINT)},
+    'payroll_sdi_dropped_from_cash': {PAY_CA: ['Pay!pre_tax_cash'], PAY_CA_JOINT: ['Pay!pre_tax_cash']},
+    'payroll_addback_in_every_state': {PAY_KS: ['Pay!california_addback'], PAY_FIXED: ['Pay!california_addback']},
+    'payroll_spouse_roth_as_primary': {name: ['Pay!workplace_roth_primary', 'Pay!workplace_roth_spouse']
+                                       for name in (PAY_KS, PAY_CA_JOINT)},
+    'payroll_spouse_fixed_as_primary': {PAY_FIXED: ['Pay!fixed_employer_cents_by_owner_primary',
+                                                    'Pay!fixed_employer_cents_by_owner_spouse']},
+    'payroll_fixed_flag_never_set': {PAY_FIXED: ['Pay!fixed_employer_cents_by_owner_present']},
+    'payroll_cents_as_dollars': {name: ['Pay!federal_compensation', 'Pay!pre_tax_cash',
+                                        *(['Pay!sdi'] if name in (PAY_CA, PAY_CA_JOINT) else [])]
+                                 for name in PAYROLL_HOUSEHOLDS},
+    'payroll_match_as_deferral': {name: ['Pay!employer_match', 'Pay!traditional_deferral']
+                                  for name in (PAY_CA, PAY_KS, PAY_CA_JOINT)},
+    'payroll_hsa_primary_only': {PAY_KS: ['Pay!hsa_deposit']},
+    'payroll_federal_wages_primary_only': {name: ['Pay!federal_compensation', 'Pay!federal_income']
+                                           for name in (PAY_KS, PAY_FIXED, PAY_CA_JOINT)},
+    # The spouse's California wages, which only the Californian couple has.
+    'payroll_state_wages_primary_only': {PAY_CA_JOINT: ['Pay!california_addback']},
+    'payroll_deferral_primary_only': {name: ['Pay!traditional_deferral'] for name in (PAY_KS, PAY_FIXED, PAY_CA_JOINT)},
+}
+# The payroll mutants that stop a household (three of ``REFUSED``, and the short price index): the
+# households each stops, with the reason; test_engine_payroll_facts runs them. The wages of the first
+# year are not indexed, so the household with one working year does not stop on a short index.
+WAGES_REASON = 'Payroll must match the projected wages for each earner.'
+AGES_REASON = 'Payroll must match the confirmed year-end ages for each active owner.'
+PAYROLL_STOPPING: dict[str, dict[str, str]] = {
+    'payroll_wage_from_double': {PAY_FIXED: WAGES_REASON},
+    'payroll_spouse_columns_as_primary': {PAY_KS: AGES_REASON, PAY_FIXED: AGES_REASON, PAY_CA_JOINT: AGES_REASON},
+    'payroll_blank_state_wages_read': {PAY_CA_JOINT: 'A payroll amount that must be a number is not one.'},
+    SHORT_INDEX: {PAY_CA: WAGES_REASON, PAY_KS: WAGES_REASON, PAY_CA_JOINT: WAGES_REASON},
+}
+
 # Wrong ports of a refusal: each changes the answers to exactly the refusal cases named.
 REFUSAL_MUTANTS: tuple[tuple[Mutant, tuple[str, ...]], ...] = (
     (Mutant('entered_rate_check_dropped', 'refusal', F,
@@ -521,9 +629,10 @@ REFUSAL_MUTANTS: tuple[tuple[Mutant, tuple[str, ...]], ...] = (
 class Run:
     """How one mutant ended on one fixture.
 
-    ``field``: every value compared and some differ. ``refusal``: a household stopped with a
-    run-time error. ``passes``: every value and every refusal answer equal. ``answers``: every
-    value equal and a refusal case answered differently. Anything else is the run's own status.
+    ``field``: every value compared and some differ. ``keys``: some values missing or extra.
+    ``refusal``: a household stopped with a run-time error. ``passes``: every value and every
+    refusal answer equal. ``answers``: every value equal and a refusal case answered
+    differently. Anything else is the run's own status.
     """
 
     label: str
@@ -551,7 +660,7 @@ def sub_fixture(source: Path, folder: Path, names: Sequence[str]) -> int:
         total += len(fixture.read_ledger(folder / name / 'expected_facts.txt', FACT_FIELDS)[0])
     if (source / fixture.REFUSALS).is_dir():
         copytree(source / fixture.REFUSALS, folder / fixture.REFUSALS,
-                 ignore=lambda _, files: [file for file in files if file in ('actual.txt', 'bits.bin')])
+                 ignore=lambda _, files: [file for file in files if file == 'actual.txt'])
     return total
 
 
@@ -568,7 +677,7 @@ def run_mutant(profile: Path, folder: Path, total: int, mutant: Mutant | None, s
     moved = {name: sorted(one.by_field) for name, one in report.households.items() if one.by_field}
     complete = (report.count('compared'), report.count('missing'), report.count('extra')) == (total, 0, 0)
     status = ('answers' if report.refusals else 'passes') if report.values_pass else (
-        'field' if complete and moved else 'incomplete')
+        'field' if complete and moved else 'keys')
     return Run(label, stage, status, moved, report.count('differing'), report.summary(), round(outcome.seconds, 1))
 
 
@@ -614,16 +723,17 @@ def final(runs: Iterable[Run]) -> dict[str, Run]:
 def problems(runs: Iterable[Run], labels: Sequence[str] | None = None) -> list[str]:
     """What the review run contradicts in the lists of this module; an empty list when nothing does."""
     ended = final(runs)
-    found = [f'{name}: named as both equivalent and a gap, or as passing and refused'
-             for name in sorted((set(EQUIVALENT) & set(GAPS)) | ((set(EQUIVALENT) | set(GAPS)) & set(REFUSED)))]
-    found += [f'{name}: named in a list and not seeded' for name in sorted({*EQUIVALENT, *GAPS, *REFUSED, *PINNED}
-                                                                          - set(BY_LABEL))]
+    named = [*EQUIVALENT, *GAPS, *REFUSED, *MISKEYED]
+    found = [f'{name}: named in more than one list' for name, times in sorted(Counter(named).items()) if times > 1]
+    found += [f'{name}: named in a list and not seeded'
+              for name in sorted({*named, *PINNED, *PAYROLL_PINNED, *PAYROLL_STOPPING} - set(BY_LABEL))]
     baseline = ended.get('baseline')
     if baseline is None or (baseline.stage, baseline.status) != ('whole', 'passes'):
         found.append('baseline: the modules as written must pass on the whole fixture')
     for label in (BY_LABEL if labels is None else labels):
         run = ended.get(label)
-        want = 'passes' if label in EQUIVALENT or label in GAPS else 'refusal' if label in REFUSED else 'field'
+        want = ('passes' if label in EQUIVALENT or label in GAPS else 'refusal' if label in REFUSED
+                else 'keys' if label in MISKEYED else 'field')
         if run is None:
             found.append(f'{label}: not run')
         elif run.status != want or (want == 'passes' and run.stage != 'whole'):
@@ -637,9 +747,10 @@ def counts(runs: Iterable[Run]) -> str:
     ended = {label: run for label, run in final(runs).items() if label in BY_LABEL}
     by = Counter(run.status for run in ended.values())
     passing = [label for label, run in ended.items() if run.status == 'passes']
-    other = len(ended) - by['field'] - by['refusal'] - by['passes']
-    return (f'{len(ended)} of {len(SEEDED)} seeded mutants run: {by["field"]} fail by field and {by["refusal"]} by a '
-            f'refusal ({by["field"] + by["refusal"]} caught); {by["passes"]} pass on the whole fixture, '
+    caught = by['field'] + by['keys'] + by['refusal']
+    other = len(ended) - caught - by['passes']
+    return (f'{len(ended)} of {len(SEEDED)} seeded mutants run: {by["field"]} fail by field, {by["keys"]} by values '
+            f'under other keys and {by["refusal"]} by a refusal ({caught} caught); {by["passes"]} pass on the whole fixture, '
             f'{sum(label in EQUIVALENT for label in passing)} named equivalent and '
             f'{sum(label in GAPS for label in passing)} named gaps; {other} ended another way')
 

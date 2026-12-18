@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from unittest import TestCase
 
-from native_model_acceptance import compare_years
+from native_model_acceptance import compare_years, walk_moves
 
 
 def year(sale: float, interest: float, other: float = 0.0) -> dict[str, dict[str, float]]:
@@ -58,3 +58,15 @@ class CompareYearsTests(TestCase):
         saved = [year(100, 0), year(0, 5)]
         found = compare_years(saved, saved, 1)
         self.assertEqual((found.prefix, found.compared, found.later), (2, 8, 0))
+
+
+class WalkMovesTests(TestCase):
+    """What whole-dollar requests move is counted beside the held comparison, never inside it."""
+
+    def test_values_past_a_cent_are_counted_with_their_years_and_the_largest(self) -> None:
+        """Two values past a cent in one year of three; a value half a cent off is not counted."""
+        held = [year(0, 5, 1.0), year(100, 5, 2.0), year(100, 5, 3.0)]
+        shown = [year(0, 5, 1.005), year(100.4, 5, 2.6), year(100, 5, 3.0)]
+        self.assertEqual(walk_moves(shown, held)[:3], (2, 12, 1))
+        self.assertAlmostEqual(walk_moves(shown, held)[3], 0.6)
+        self.assertEqual(walk_moves(held, held), (0, 12, 0, 0.0))

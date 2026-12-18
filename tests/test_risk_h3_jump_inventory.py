@@ -54,23 +54,25 @@ from test_risk_state_schedules import california_variants
 SEED = 20261216
 WINDOWS, WIDTH = 2, 300
 # Pinned: declared jumps with no step in the margin, by rule (J4).
-# The probe counts 1,820: these 1,813 and the 7 owner-share ends of UNDEFINED, which it counts as share jumps with no step.
-# At stage S2 the split was 1,812 and 8. Stage S3 (one state form) moves Missouri's owner-share piece ends by a few
-# units in the last place: mo-joint 2054 and 2055 leave UNDEFINED (no step, AGI no longer within a dollar of zero at
-# the end) and mo-joint 2056 joins it; the 1,820 the probe prints does not change.
-NO_STEP = {'MissouriFederalDeductionTier': 191, 'MissouriOwnerShare': 1594, 'OregonCapTier': 14, 'MarketplaceBands': 14}
-# Pinned: the same 1,813 named by rule and household; NO_STEP_DIGEST is the SHA-256 of their sorted list, one line
+# The probe counts 1,820: these 1,811 and the 9 owner-share ends of UNDEFINED, which it counts as share jumps with no step.
+# Counted moves, all in mo-joint: Missouri owner-share ends with no step were 1,593 at stage S2 (mo-joint 560, with
+# 8 undefined), 1,594 on stage S3's opening states (one state form moves the piece ends by a few units in the last
+# place: mo-joint 2054 and 2055 leave UNDEFINED and 2056 joins it; mo-joint 561, with 7 undefined) and are 1,592 on
+# stage S4's (the walk's whole-dollar draws; mo-joint 559, with 9 undefined). The 1,820 the probe prints never changes.
+NO_STEP = {'MissouriFederalDeductionTier': 191, 'MissouriOwnerShare': 1592, 'OregonCapTier': 14, 'MarketplaceBands': 14}
+# Pinned: the same 1,811 named by rule and household; NO_STEP_DIGEST is the SHA-256 of their sorted list, one line
 # (household, year, pass, rule, piece end) each, as ``no_step_named`` builds it.
 NO_STEP_BY_HOUSEHOLD = {
     'MarketplaceBands': {'c-small-premium': 2, 'x-mo-joint-o2-conv-aca': 12},
     'MissouriFederalDeductionTier': {'mo-joint': 58, 'mo-single': 35, 'x-mo-joint-o2-conv-aca': 64,
                                      'x-mo-joint-survivor-sales': 34},
-    'MissouriOwnerShare': {'mo-joint': 561, 'x-mo-joint-o2-conv-aca': 725, 'x-mo-joint-survivor-sales': 308},
+    'MissouriOwnerShare': {'mo-joint': 559, 'x-mo-joint-o2-conv-aca': 725, 'x-mo-joint-survivor-sales': 308},
     'OregonCapTier': {'x-or-joint-o2-conv': 3, 'x-or-single-loss-late-open': 11},
 }
-NO_STEP_DIGEST = '6f39610647c540be56154bd8318f122ef6b0e36fad6a8af60d094c3c327cb1af'
+NO_STEP_DIGEST = '443220bbc8613e2a68b21c8a620308b84be174151b7559a19cd897309c72a2ee'
 # Pinned: owner-share jumps declared where the return's AGI is within a dollar of zero, so the share is undefined.
-UNDEFINED = 7
+# Counted moves: 8 on the H3-1 branch's opening states, 7 on stage S3's, 9 on stage S4's (mo-joint ends).
+UNDEFINED = 9
 # The variants whose draw range is widened by a $600,000 traditional account (no brokerage, no Roth), so that
 # their federal AGI runs about $600,000 and the walk crosses the dated California steps (Kansas has none).
 WIDENED = ('California dated credit', 'Kansas candidate, joint, one aged 65')
@@ -104,7 +106,7 @@ def variants() -> tuple[schedule_cases.Year, ...]:
     """
     source = schedule_cases.years('ca-single')[0]
     wide = replace(source.cash, traditional_available=WIDE_TRADITIONAL, opening_traditional=WIDE_TRADITIONAL,
-                   taxable_available=0.0, roth_available=0.0)
+                   taxable_available=0.0, roth_available=0.0, roth_access=())
     chosen = [(name, tax, income, source.cash) for name, (tax, income) in california_variants().items()]
     chosen += [(f'{name} widened', tax, income, wide) for name, tax, income, _ in chosen if name in WIDENED]
     return tuple(schedule_cases.Year(name, source.year, tax, income, cash, False, solve_funding(tax, income, cash))

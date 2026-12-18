@@ -6,8 +6,9 @@ it runs only on a plan with a workbook: the audit cases. Stage S3 moves the base
 of them (``MOVED``, the audit cases among the households S3 moved in
 ``tests/golden/precision_moves/MOVES.json``); every other audit case's base plan is the same at
 S2 and S3 by hex, so its receipt cannot move. For each moved case the workbook is calculated
-in LibreOffice Calc, the engine runs at S3 (as it is) and at S2 (the plain state classes put
-back, ``state_plain.undone``), and every field of the two ``reconcile`` receipts is compared:
+in LibreOffice Calc, the engine runs at S3 (the stage S3 funding search put back,
+``funding_s3.undone``: since stage S4 the engine as it is walks whole dollars) and at S2 (the
+plain state classes put back as well, ``state_plain.undone``), and every field of the two ``reconcile`` receipts is compared:
 the fields that differ are pinned in ``CHANGES`` and printed. Two receipts move, each only in
 ``max_difference`` and by less than 1e-11 dollars; no year, count or status moves. The engine values that S3 moves
 on the workbook's plan are counted too, so the check cannot pass on a plan S3 does not touch.
@@ -19,13 +20,13 @@ counted as skipped, without it.
 from __future__ import annotations
 
 import json
-from contextlib import nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 from unittest import TestCase, skipUnless
 
 import audit_cases
+import funding_s3
 import precision_moves as moves
 import state_plain
 from native_capture_acceptance import prepare_trial_copy
@@ -36,10 +37,13 @@ from risk_engine.scenario import load_state_runtime_scenario
 # The audit cases whose base plan stage S3 moves.
 MOVED = ('edge/oregon', 'other/oregon', 'control/smaller')
 # The reconcile receipt fields S3 moves, per case, as (S2, S3). Only the largest difference from the workbook moves,
-# by float dust far under the cent tolerance; every year still reconciles and no count moves.
+# by float dust far under the cent tolerance; every year still reconciles and no count moves. Both sides are
+# stage engines (cent requests), so the run shown is the run held and the largest difference of the shown
+# run from the workbook (kept in the receipt until unit K-5) is the same figure and moves with it.
+DUST = {'edge/oregon': (4.547473508864641e-13, 7.275957614183426e-12),
+        'other/oregon': (5.002220859751105e-12, 7.275957614183426e-12)}
 CHANGES: dict[str, dict[str, tuple[Any, Any]]] = {
-    'edge/oregon': {'max_difference': (4.547473508864641e-13, 7.275957614183426e-12)},
-    'other/oregon': {'max_difference': (5.002220859751105e-12, 7.275957614183426e-12)},
+    **{case: {'max_difference': dust, 'shown_max_difference_from_workbook': dust} for case, dust in DUST.items()},
     'control/smaller': {},
 }
 # Audited engine values S3 moves on each case's own workbook plan (base returns), counted as S2 to S3 by hex.
@@ -54,9 +58,12 @@ def household(case: str) -> str:
 def run(file: Path, side: str) -> tuple[dict[str, Any], dict[str, str]]:
     """Run a calculated workbook's base plan at S3 or S2; return its reconcile receipt and its audited values by hex."""
     model = NativeAnnualModel(load_state_runtime_scenario(file))
-    with state_plain.undone() if side == 'S2' else nullcontext():
+    with state_plain.undone() if side == 'S2' else funding_s3.undone():
         plan = model.run(model.baseline_returns, audit=True)
         receipt = reconcile(model, plan)
+    # Both sides are stage engines with the cent search put back, so the run shown is the cent run itself.
+    assert (receipt['known_walk_values_differing'], receipt['known_walk_years_differing'],
+            receipt['request_rule_ended_year']) == (0, 0, None), (side, receipt)
     values = {f'{position}:{sheet}:{column}': value.hex()
               for position, year in enumerate(plan.years) for sheet, cells in year.audit.items()
               for column, value in cells.items() if isinstance(value, float)}

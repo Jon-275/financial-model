@@ -1,0 +1,1 @@
+A nightly check now compares the VBA engine in LibreOffice with the Python calculation on the newest integration branch, and reports every count and every difference by what a household would see. It is in the repository and starts running when the workflow reaches the main branch with the release. No workbook figure changes.

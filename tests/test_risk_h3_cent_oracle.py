@@ -1,16 +1,20 @@
 """H3-1: the cent oracle, fed the inventory's jumps, answers every recorded year without the released grid search.
 
+Since P-5 the engine's funding is the interval walk; "the engine" below is the stage S3
+search, kept unchanged as the test-side copy ``funding_s3`` (its cent search and its
+``solve_funding``), which the oracle still answers to and stage S4a is measured from.
+
 Invariants checked here:
 
 K1. The oracle's search (``reference/cent_oracle.first_paying_cent``) equals the engine's
-    ``funding_domain.select_funding_cent`` by hex, given the same quotes and cutoffs, on the
+    ``funding_s3.select_funding_cent`` by hex, given the same quotes and cutoffs, on the
     certified constructed years of ``test_risk_quote_pure`` and ``test_risk_cent_selector_sweep``.
     The oracle runs with every ``risk_engine`` module replaced in the module cache by a stub that
     refuses every read, and under a profile hook that records every function of the engine's
     search module that runs (only ``CashQuote`` and ``FundingCutoff.is_higher``, which price and
     classify a draw, may); its globals hold nothing of the engine. So it cannot answer through
     the engine: a planted oracle that reaches ``select_funding_cent`` through the module cache
-    (by ``risk_engine.funding_domain`` or ``risk_engine.funding``) or through the globals of the
+    (by ``funding_s3``, directly or read through ``vars``) or through the globals of the
     quote it is handed is caught.
 K2. On the years the engine already searches by cents (all constructed: no recorded year is
     certified), the oracle fed the inventory's jumps gives the engine's answer: the same
@@ -61,10 +65,12 @@ import schedule_cases
 from reference import cent_oracle
 from reference.cent_oracle import Answer, first_paying_cent
 from reference.legal_requests import ALLOWANCE, Point, first_paying, pays
-from risk_engine import funding, state_quote
-from risk_engine.funding import FundingInputs, _FundingSearch, solve_funding
-from risk_engine.funding_domain import select_funding_cent
-from risk_engine.quote import quote_cash, tax_floor
+from risk_engine import funding, workbook_cent_requests
+import funding_s3
+from funding_s3 import _FundingSearch, select_funding_cent, solve_funding
+from risk_engine.funding import FundingInputs
+from risk_engine.quote import quote_cash
+from risk_engine.workbook_cent_requests import funding_requirements, tax_floor
 from risk_engine.tax import TaxInputs, YearTax
 from test_risk_h3_jump_inventory import variants
 from test_risk_cent_selector_sweep import constructed, dividend_only
@@ -90,8 +96,10 @@ class _Refused(types.ModuleType):
 
 
 SEARCH_FILE = select_funding_cent.__code__.co_filename
-# The search module's functions the oracle may run: they price a draw and classify it against a cutoff.
-MAY_RUN = ('CashQuote.', 'FundingCutoff.is_higher', '_after_tax')
+# The engine, and the test-side copy of the stage S3 search that holds the cent search since P-5.
+ENGINE_MODULES = ('risk_engine', 'funding_s3')
+# The search module's functions the oracle may run: they price a draw, bound its tax and classify it against a cutoff.
+MAY_RUN = ('CashQuote.', 'FundingCutoff.is_higher', '_after_tax', 'tax_floor')
 
 
 @contextmanager
@@ -101,7 +109,7 @@ def engine_out_of_reach() -> Iterator[None]:
     The profile hook records each call into the engine's search module other than ``MAY_RUN``,
     and the run fails afterwards, so an oracle that catches the error still fails.
     """
-    saved = {name: module for name, module in sys.modules.items() if name.startswith('risk_engine')}
+    saved = {name: module for name, module in sys.modules.items() if name.startswith(ENGINE_MODULES)}
     ran: list[str] = []
 
     def watch(frame: types.FrameType, event: str, _: Any) -> None:
@@ -125,7 +133,7 @@ def engine_names(module: types.ModuleType) -> list[str]:
     """Name each global of a module that is, or comes from, a ``risk_engine`` module."""
     return [name for name, value in vars(module).items()
             if (getattr(value, '__name__', '') if isinstance(value, types.ModuleType)
-                else getattr(value, '__module__', '') or '').startswith('risk_engine')]
+                else getattr(value, '__module__', '') or '').startswith(ENGINE_MODULES)]
 
 
 def certified_years() -> list[tuple[str, YearTax, TaxInputs, FundingInputs]]:
@@ -143,7 +151,7 @@ def both_searches(year_tax: YearTax, income: TaxInputs, cash: FundingInputs,
     """
     search = _FundingSearch(year_tax, income, cash)
     facts = search.facts
-    requirements = year_tax.funding_requirements(income, marketplace=search.aca)
+    requirements = funding_requirements(year_tax, income, marketplace=search.aca)
     cutoffs = (*requirements, *search._credit_cutoffs())
     structural = (*search._structural_nodes(), cash.mandatory)
     moving = bool(income.investment_interest or income.qualified_dividends)
@@ -157,17 +165,18 @@ def both_searches(year_tax: YearTax, income: TaxInputs, cash: FundingInputs,
             """The engine's cash quote for this pass."""
             return quote_cash(facts, draw, convert)
         given = floor if moving else None
-        engine = select_funding_cent(priced, search.capacity, structural, cutoffs, tax_floor=given)
+        capacity = search.capacity
+        engine = select_funding_cent(priced, capacity, structural, cutoffs, tax_floor=given)
         with engine_out_of_reach():
-            ours = search_with(priced, search.capacity, structural, cutoffs, tax_floor=given if floor_in_oracle else None)
+            ours = search_with(priced, capacity, structural, cutoffs, tax_floor=given if floor_in_oracle else None)
         found.append((engine, ours))
     return found
 
 
 # Each plant finds the engine's search and answers with it, as the H3-1 reviews found possible.
 PLANTS = {
-    'the module cache, by the search module': "sys.modules.get('risk_engine.funding_domain')",
-    'the module cache read through vars, by the funding module': "vars(sys)['modules'].get('risk_' + 'engine.funding')",
+    'the module cache, by the search module': "sys.modules.get('funding_s3')",
+    'the module cache read through vars, by the search module': "vars(sys)['modules'].get('funding' + '_s3')",
     'the globals of the quote it is handed': "types.SimpleNamespace(**quote_draw.__globals__)",
 }
 
@@ -214,11 +223,11 @@ class OracleTests(TestCase):
         self.assertGreater(differ, 0)
         self.assertEqual(engine_names(cent_oracle), [])
         holder = types.ModuleType('holder')
-        vars(holder).update(planted=select_funding_cent, engine=funding)
+        vars(holder).update(planted=select_funding_cent, engine=funding_s3)
         self.assertEqual(engine_names(holder), ['planted', 'engine'])
         where, year_tax, income, cash = certified_years()[0]
         caught_by = {'the module cache, by the search module': 'from the engine\'s module cache',
-                     'the module cache read through vars, by the funding module': 'from the engine\'s module cache',
+                     'the module cache read through vars, by the search module': 'from the engine\'s module cache',
                      'the globals of the quote it is handed': r"ran the engine's search: \[.*'select_funding_cent'"}
         for route, engine in PLANTS.items():
             with self.subTest(route=route), self.assertRaisesRegex(AssertionError, caught_by[route]):
@@ -258,15 +267,15 @@ class OracleTests(TestCase):
 
         answered: Counter[str] = Counter()
         chosen = [*schedule_cases.all_years(), *variants()]
-        with patch.object(state_quote.LegacyGrid, '__init__', refuse), \
-                patch.object(funding._FundingSearch, '_legacy_selection', refuse), \
-                patch.object(YearTax, 'funding_requirements', refuse):
+        with patch.object(workbook_cent_requests.LegacyGrid, '__init__', refuse), \
+                patch.object(funding_s3._FundingSearch, '_legacy_selection', refuse), \
+                patch.object(workbook_cent_requests, 'funding_requirements', refuse):
             for year in chosen:
                 answer = inventory.oracle_answer(year.tax, year.income, year.cash, exact=year.exact,
                                                  access=inventory.year_access(year))
                 answered[f'{inventory.state_quote(year.tax)} {"funded" if answer.funded else "unfunded"}'] += 1
         self.assertEqual(sum(answered.values()), 2169 + len(variants()))
-        with self.assertRaises(AssertionError), patch.object(state_quote.LegacyGrid, '__init__', refuse):
+        with self.assertRaises(AssertionError), patch.object(workbook_cent_requests.LegacyGrid, '__init__', refuse):
             solve_funding(schedule_cases.years('tx-single')[0].tax, schedule_cases.years('tx-single')[0].income,
                           schedule_cases.years('tx-single')[0].cash)
         REPORT.append('answered without the grid search, by state quote: ' + str(dict(sorted(answered.items()))))

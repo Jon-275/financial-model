@@ -12,7 +12,8 @@ Invariants:
    market moves (the 2,000 endings and the 33 stress codes number for number; each price
    path's entry from the S2 engine's audited amounts, which the S2 record holds by digest,
    with the S3 moves applied). The release tapes do not move.
-4. The engine in this checkout gives the record, by hex.
+4. The engine at stage S3 (``precision_moves.ENGINE``: since P-5 the stage S3 funding search
+   and shortfall age put back, ``funding_s3.undone``) gives the record, by hex.
 """
 
 from __future__ import annotations
@@ -100,7 +101,7 @@ class RecordTests(TestCase):
             self.assertEqual(precision_record.digest(record.GOLDEN / name), digest, name)
         self.assertEqual(found['counts']['market'], market_record.counts(record.read_market()))
         self.assertEqual(found['counts']['households']['plans'] + found['counts']['older_plans']['plans'], 55)
-        self.assertEqual(record.STAGE, moves.STAGES[-1])
+        self.assertIn(record.STAGE, moves.STAGES)
 
     def test_the_s2_base_plans_with_the_s3_movement_are_the_record(self) -> None:
         """All 55 base plans, every number and every value, by hex."""
@@ -164,10 +165,10 @@ class MarketTests(TestCase):
         self.assertEqual(SEEN['paths'], 312)
 
     def test_the_engine_is_the_record(self) -> None:
-        """The engine as it is gives every base plan and the whole market part by hex."""
+        """The engine at stage S3 gives every base plan and the whole market part by hex."""
         for population in moves.RECORDED:
             for name in moves.names(population):
-                with self.subTest(population=population, plan=name):
+                with self.subTest(population=population, plan=name), moves.ENGINE[record.STAGE]():
                     self.assertEqual(differences(record.read(population, name), moves.computed(population, name))[:12], [])
                     SEEN['engine_plans'] += 1
         self.assertEqual(market_record.measured(record.STAGE), record.read_market())
@@ -175,7 +176,7 @@ class MarketTests(TestCase):
 
 
 class ElsewhereTests(TestCase):
-    """On any machine: the engine keeps every outcome of the stage S3 record, and each ending to the cent."""
+    """On any machine: the engine at stage S3 keeps every outcome of its record, and each ending to the cent."""
 
     def test_the_engine_keeps_every_outcome_and_each_ending_to_the_cent(self) -> None:
         """The 2,000 endings and 33 stress codes, and the 312 price paths: ages and cut years exactly, endings within half a cent."""

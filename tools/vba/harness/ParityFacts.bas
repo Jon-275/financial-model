@@ -18,6 +18,7 @@ Option Explicit
 '              expected_facts.txt is: "path 0 year field" and the number in the exact
 '              transport. Year facts and policy values go under the calendar year; the
 '              opening facts, the assumptions and the computed law cells under year 0.
+'              A year with confirmed payroll also has its payroll values.
 '              The field is the group's FACTS_BASE constant plus the value's own.
 '
 '   refusals   when the manifest counts refusal cases (count_refusals above zero), after the
@@ -63,6 +64,12 @@ Private Sub WritePath(ByVal f As Integer, ByVal pathIndex As Long)
             Print #f, ParityCodec_LedgerLine(pathIndex, 0, calendarYear, FACTS_BASE_POLICY + place, _
                 EnginePolicy_Value(k, place))
         Next place
+        If EngineFacts_PayConfirmed(k) Then
+            For place = 1 To PAY_TOTAL
+                Print #f, ParityCodec_LedgerLine(pathIndex, 0, calendarYear, FACTS_BASE_PAYROLL + place, _
+                    EngineFacts_Pay(k, place))
+            Next place
+        End If
     Next k
     For place = 1 To OPENING_TOTAL
         Print #f, ParityCodec_LedgerLine(pathIndex, 0, 0, FACTS_BASE_OPENING + place, EngineFacts_Opening(place))
@@ -138,8 +145,8 @@ Private Function RunFacts(ByVal folderName As String) As Long
     RunFacts = stopped
 End Function
 
-' The double with these top 32 bits and a zero low half, through a scratch file: no arithmetic
-' makes it, so infinity and NaN arrive as they are.
+' The double with these top 32 bits and a zero low half, through a scratch file of its own
+' that it deletes: no arithmetic makes it, so infinity and NaN arrive as they are.
 ' Python: engine_fixture.RefusalCase.line writes the bits.
 Private Function FromBits(ByVal folderName As String, ByVal highWord As Long) As Double
     Dim f As Integer
@@ -151,10 +158,13 @@ Private Function FromBits(ByVal folderName As String, ByVal highWord As Long) As
     Put #f, 5, highWord
     Get #f, 1, x
     Close #f
+    Kill folderName & "/bits.bin"
     FromBits = x
 End Function
 
 ' One refusal case: the facts' answer to one file of blocks with one number put into it.
+' No file is open when the plan is loaded or the facts are built, so a refusal leaves none
+' open; the codec's scratch file stays open for the run.
 ' Python: engine_fixture.refusal_answer.
 Private Function Tried(ByVal folderName As String, ByVal fileName As String, ByVal onSamples As Boolean, _
                        ByVal blockIndex As Long, ByVal r As Long, ByVal highWord As Long) As String
@@ -172,10 +182,6 @@ Private Function Tried(ByVal folderName As String, ByVal fileName As String, ByV
     Exit Function
 Refused:
     Tried = "Error " & CStr(Err.Number) & ": " & Err.Description
-    Resume Finished
-Finished:
-    On Error Resume Next
-    Reset
 End Function
 
 ' How many refusal cases the manifest counts; none when it has no such line.

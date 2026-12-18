@@ -9,6 +9,7 @@ Option Explicit
 ' facts field list of the parity harness is the group's FACTS_BASE constant plus its own.
 '
 ' The input blocks load in this order: Plan, Law, Mix, OneOffs, Rules, Market, View, Samples.
+' A plan with confirmed payroll has one more after them: Payroll.
 
 ' Codes: household
 Public Const CODE_HOUSEHOLD_SINGLE As Long = 1
@@ -70,6 +71,31 @@ Public Const MARKET_ROW_INFLATION_LOWER As Long = 12
 Public Const MARKET_ROW_INFLATION_UPPER As Long = 13
 Public Const MARKET_ROW_STRESS_RETURNS As Long = 14
 Public Const MARKET_FIXED_ROWS As Long = 13
+Public Const PAYROLL_COLUMN_STATE As Long = 1
+Public Const PAYROLL_COLUMN_YEAR As Long = 2
+Public Const PAYROLL_COLUMN_QUOTE_YEAR As Long = 3
+Public Const PAYROLL_COLUMN_FILING_STATUS As Long = 4
+Public Const PAYROLL_COLUMN_NET_CASH As Long = 5
+Public Const PAYROLL_COLUMN_SOCIAL_SECURITY As Long = 6
+Public Const PAYROLL_COLUMN_MEDICARE As Long = 7
+Public Const PAYROLL_COLUMN_ADDITIONAL_MEDICARE As Long = 8
+Public Const PAYROLL_COLUMN_SDI As Long = 9
+Public Const PAYROLL_COLUMN_DIRECT_HSA As Long = 10
+Public Const PAYROLL_COLUMN_SPOUSE As Long = 11
+Public Const PAYROLL_COLUMN_PRIMARY_AGE As Long = 12
+Public Const PAYROLL_COLUMN_PRIMARY_GROSS As Long = 13
+Public Const PAYROLL_COLUMN_PRIMARY_FEDERAL_WAGES As Long = 14
+Public Const PAYROLL_COLUMN_PRIMARY_CALIFORNIA_WAGES As Long = 15
+Public Const PAYROLL_COLUMN_PRIMARY_WORKPLACE As Long = 16
+Public Const PAYROLL_COLUMN_PRIMARY_COMMITTED As Long = 17
+Public Const PAYROLL_COLUMN_PRIMARY_FIXED_EMPLOYER As Long = 18
+Public Const PAYROLL_COLUMN_PRIMARY_ROTH As Long = 19
+Public Const PAYROLL_COLUMN_PRIMARY_TRADITIONAL As Long = 20
+Public Const PAYROLL_COLUMN_PRIMARY_MATCH As Long = 21
+Public Const PAYROLL_COLUMN_PRIMARY_HSA As Long = 22
+Public Const PAYROLL_COLUMN_PRIMARY_HSA_DEPOSIT As Long = 23
+Public Const PAYROLL_OWNER_COLUMNS As Long = 12
+Public Const PAYROLL_COLUMN_TOTAL As Long = 35
 
 ' Where each group starts in the facts field list
 Public Const FACTS_BASE_YEAR As Long = 0
@@ -77,7 +103,8 @@ Public Const FACTS_BASE_POLICY As Long = 51
 Public Const FACTS_BASE_OPENING As Long = 105
 Public Const FACTS_BASE_ASSUMPTIONS As Long = 127
 Public Const FACTS_BASE_LAW As Long = 140
-Public Const FACTS_FIELD_TOTAL As Long = 184
+Public Const FACTS_BASE_PAYROLL As Long = 184
+Public Const FACTS_FIELD_TOTAL As Long = 198
 
 ' Year: risk_engine.facts.YearFacts
 Public Const FACT_YEAR As Long = 1
@@ -277,3 +304,20 @@ Public Const LAW_E92 As Long = 42
 Public Const LAW_E93 As Long = 43
 Public Const LAW_E94 As Long = 44
 Public Const LAW_TOTAL As Long = 44
+
+' Pay: risk_engine.annual_payroll.AnnualPay of a confirmed year
+Public Const PAY_PRE_TAX_CASH As Long = 1
+Public Const PAY_FEDERAL_INCOME As Long = 2
+Public Const PAY_FEDERAL_COMPENSATION As Long = 3
+Public Const PAY_CALIFORNIA_ADDBACK As Long = 4
+Public Const PAY_FEDERAL_PAYROLL_TAX As Long = 5
+Public Const PAY_SDI As Long = 6
+Public Const PAY_TRADITIONAL_DEFERRAL As Long = 7
+Public Const PAY_EMPLOYER_MATCH As Long = 8
+Public Const PAY_HSA_DEPOSIT As Long = 9
+Public Const PAY_WORKPLACE_ROTH_PRIMARY As Long = 10
+Public Const PAY_WORKPLACE_ROTH_SPOUSE As Long = 11
+Public Const PAY_FIXED_EMPLOYER_CENTS_BY_OWNER_PRESENT As Long = 12
+Public Const PAY_FIXED_EMPLOYER_CENTS_BY_OWNER_PRIMARY As Long = 13
+Public Const PAY_FIXED_EMPLOYER_CENTS_BY_OWNER_SPOUSE As Long = 14
+Public Const PAY_TOTAL As Long = 14

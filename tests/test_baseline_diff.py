@@ -195,6 +195,31 @@ class ExpectedMoveTests(TestCase):
                 problems = diff.check(found, files)
                 self.assertTrue(any(message in problem for problem in problems), problems)
 
+    def test_a_later_unit_follows_the_earlier_units_file(self) -> None:
+        """100 -> 180 in unit X-1, then 180 -> 250 in unit Y-2, which follows it: passes, each file keeping its values.
+
+        Defeats: Y-2 without ``follows`` (listed twice), Y-2's old not X-1's new, Y-2's new not the
+        run, X-1's old not the baseline, and a ``follows`` naming no file here.
+        """
+        first = listed(new=180.0)['x-1.json']
+        later = listed(old=180.0)['x-1.json'] | {'unit': 'Y-2', 'follows': 'x-1.json'}
+        self.assertEqual(diff.check(self.found, {'y-2.json': later, 'x-1.json': first}), [])
+        self.assertEqual(diff.unlisted({'tx-single': plan(50, OLD, 70)}, {'tx-single': plan(50, NEW, 70)},
+                                       {'x-1.json': first, 'y-2.json': later}), [])
+        cases = {
+            'no follows': ({'x-1.json': first, 'y-2.json': {**later, 'follows': None}}, 'listed twice'),
+            'a gap in the chain': ({'x-1.json': first, 'y-2.json': listed(old=181.0)['x-1.json'] | {
+                'follows': 'x-1.json'}}, 'is not the new value'),
+            'wrong run value': ({'x-1.json': first, 'y-2.json': listed(old=180.0, new=251.0)['x-1.json'] | {
+                'follows': 'x-1.json'}}, 'new value'),
+            'wrong baseline': ({'x-1.json': listed(old=99.0, new=180.0)['x-1.json'], 'y-2.json': later}, 'old value'),
+            'follows nothing here': ({'y-2.json': later}, 'not a file here'),
+        }
+        for name, (files, message) in cases.items():
+            with self.subTest(name):
+                problems = diff.check(self.found, files)
+                self.assertTrue(any(message in problem for problem in problems), problems)
+
     def test_each_comparison_checks_only_its_own_entries(self) -> None:
         """A state move and a Texas move in one file: each side matches its own entry and ignores the other."""
         texas = diff.Move(diff.TEXAS, 'base', None, 'fixed_successes', 'changed', 996.0.hex(), 995.0.hex())

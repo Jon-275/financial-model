@@ -1,10 +1,10 @@
 """Hold the certified cent search to a sweep of every cent, where a sale with a yield bends the tax.
 
-``funding_domain.select_funding_cent`` returns the first cent whose margin pays, or the
+``funding_s3.select_funding_cent`` (the stage S3 search, a test-side copy since P-5) returns the first cent whose margin pays, or the
 earliest best margin, while discarding intervals by an upper bound on their margin. Since
 brokerage income follows the sale (H2), the tax on an interval can fall and then rise, so the
 smaller end tax bounds it only while the tax rises by no more than the cash drawn. The search
-now asks ``quote.tax_floor`` before it discards an interval of a year with a yield.
+now asks ``workbook_cent_requests.tax_floor`` before it discards an interval of a year with a yield.
 
 Invariants checked here:
 
@@ -20,7 +20,7 @@ C3. 240 constructed California and Marketplace years with a yielding sale near a
 C4. With the floor taken away, the search misses the answer in some of the peaked years
     (it reports the full sale as the best, Unfunded, where an earlier cent pays): the floor
     is what makes C3 hold.
-C5. ``quote.tax_floor`` is at most the tax of every cent of 20 seeded intervals in each
+C5. ``workbook_cent_requests.tax_floor`` is at most the tax of every cent of 20 seeded intervals in each
     constructed year.
 C6. 40 constructed years whose yield is dividends alone (no recorded year has one), near the
     same jumps and kinks: the search returns the sweep's answer, the search is given the
@@ -41,13 +41,16 @@ from typing import Any
 from unittest import TestCase
 from unittest.mock import patch
 
+import funding_s3
 import schedule_cases
+from funding_s3 import select_funding_cent, solve_funding
 from risk_engine import funding
-from risk_engine.funding import FundingInputs, solve_funding
-from risk_engine.funding_domain import Money, select_funding_cent
-from risk_engine.quote import QuoteFacts, _split, quote_cash, quote_facts, tax_floor
-from risk_engine.state_quote import LegacyGrid
+from risk_engine.funding import FundingInputs
+from risk_engine.funding_domain import Money
+from risk_engine import workbook_cent_requests
+from risk_engine.quote import QuoteFacts, _split, quote_cash, quote_facts
 from risk_engine.tax import TaxInputs, YearTax
+from risk_engine.workbook_cent_requests import LegacyGrid, funding_requirements, tax_floor
 from risk_engine.tax_charts import _Brackets
 from test_risk_quote_pure import certified_cases
 
@@ -79,7 +82,7 @@ def sweep(facts: QuoteFacts, convert: bool = False) -> tuple[float, bool]:
 
 def certified(year_tax: YearTax, income: TaxInputs) -> bool:
     """Say whether a year takes the certified cent search."""
-    return not isinstance(year_tax.funding_requirements(income, marketplace=False), LegacyGrid)
+    return not isinstance(funding_requirements(year_tax, income, marketplace=False), LegacyGrid)
 
 
 def peaked(year_tax: YearTax, floor: float, width: float) -> YearTax:
@@ -140,7 +143,7 @@ def constructed() -> list[tuple[str, YearTax, TaxInputs, FundingInputs]]:
     rng = random.Random(SEED)
     plain_tax, plain_income, plain_cash = certified_cases()[0]
     credit_tax, _, credit_cash = certified_cases()[-1]
-    exemption = plain_tax.funding_requirements(plain_income, marketplace=False)
+    exemption = funding_requirements(plain_tax, plain_income, marketplace=False)
     years = []
     for number in range(YEARS):
         value = round(rng.uniform(80.0, 300.0), 2)
@@ -183,7 +186,7 @@ def dividend_only() -> list[tuple[str, YearTax, TaxInputs, FundingInputs]]:
     rng = random.Random(SEED + 2)
     plain_tax, plain_income, plain_cash = certified_cases()[0]
     credit_tax, _, credit_cash = certified_cases()[-1]
-    exemption = plain_tax.funding_requirements(plain_income, marketplace=False)
+    exemption = funding_requirements(plain_tax, plain_income, marketplace=False)
     years = []
     for number in range(DIVIDEND_YEARS):
         value = round(rng.uniform(80.0, 300.0), 2)
@@ -259,7 +262,7 @@ class CentSelectorSweepTests(TestCase):
                 COUNTED['constructed years whose tax is lowest inside the range'] += 1
             pays = self.check(where, year_tax, income, cash)
             kinds[f'{where.split()[0]} {"funded" if pays else "unfunded"}'] += 1
-            with patch.object(funding, 'select_funding_cent', without_floor):
+            with patch.object(workbook_cent_requests, 'select_funding_cent', without_floor):
                 alone = solve_funding(year_tax, income, cash)
             if alone.requested_draw != solve_funding(year_tax, income, cash).requested_draw:
                 missed.append(where)
@@ -284,7 +287,7 @@ class CentSelectorSweepTests(TestCase):
             pays = self.check(where, year_tax, income, cash)
             COUNTED[f'dividend-only years {"funded" if pays else "unfunded"}'] += 1
             given.clear()
-            with patch.object(funding, 'select_funding_cent', watched):
+            with patch.object(workbook_cent_requests, 'select_funding_cent', watched):
                 solve_funding(year_tax, income, cash)
             self.assertTrue(given and all(given), where)
             facts = quote_facts(year_tax, income, cash)

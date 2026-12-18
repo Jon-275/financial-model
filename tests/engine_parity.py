@@ -511,7 +511,8 @@ class FactsReport:
 
     def lines(self) -> list[str]:
         """Everything a reader needs to find a failure: the summary, then each named value."""
-        return [self.summary(), *self.differences(), *self.named, self.refusal_summary(),
+        refusals = [self.refusal_summary()] if self.refusal_cases or self.refusals else []
+        return [self.summary(), *self.differences(), *self.named, *refusals,
                 *(f'refusal case: {line}' for line in self.refusals),
                 *(f'{name}: no actual_facts.txt' for name in self.absent),
                 *(f'{name}: has actual_facts.txt and is not a listed household' for name in self.unlisted)]

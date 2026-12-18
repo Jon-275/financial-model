@@ -9,8 +9,9 @@ from xml.etree import ElementTree
 from zipfile import ZipFile
 
 from native_model_acceptance import validate_trial
+from risk_engine import funding as funding_rules
 from risk_engine.annual import AnnualModel, SHORTFALL, reconcile
-from risk_engine.funding import FundingInputs, solve_funding
+from risk_engine.funding import FundingInputs
 from risk_engine.scenario import Scenario, ScenarioError, load_scenario
 from risk_engine.tax import TaxInputs
 from state_policy import (
@@ -105,8 +106,9 @@ def verify_conversions(path: Path, policy: StatePolicy, *, scenario: Scenario | 
 
     Both conversion cases sell from a yielding brokerage account in their one year, so under
     H2 the whole year is a known H2 difference (ruling 2026-12-16). The workbook's targeting
-    formulas still tax the income of the whole opening value, so the check prices the year
-    with ``h2_undone`` and holds every cell to that rule, which is what the formulas implement.
+    formulas still tax the income of the whole opening value and choose the draw to the cent,
+    so the check prices the year with ``h2_undone`` (the stage S1c engine, cent search included)
+    and holds every cell to that rule, which is what the formulas implement.
     """
     import h2_undone  # here, not at the top: h2_undone imports python_baseline, which needs the tools path
 
@@ -147,8 +149,10 @@ def _verify_conversions(path: Path, policy: StatePolicy, *, scenario: Scenario |
     costs = []
     with Workbook(path) as book:
         for request, summary_col, row in ((0, 'B', 5), (CONVERSION_REQUEST, 'C', 55)):
-            funding = solve_funding(period.year_tax, income, replace(funding_inputs, requested_conversion=request),
-                                    exact=True)
+            # By module attribute: inside ``h2_undone.undone`` this is the stage S1c engine's search to the cent,
+            # the rule the targeting formulas implement; the whole-dollar walk is not what these cells hold.
+            funding = funding_rules.solve_funding(period.year_tax, income,
+                                                  replace(funding_inputs, requested_conversion=request), exact=True)
             tax = funding.tax
             assert funding.status == 'Funded' and funding.conversion == request
             assert funding.taxable_draw > 0

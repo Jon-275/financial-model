@@ -85,17 +85,21 @@ from vba_lint import lint_module
 import vba_modules
 
 # The counts the exporter computes for the fixture set. A changed household, plan length or registry moves them.
-HOUSEHOLDS, RECORDED, OLDER, CONSTRUCTED = 67, 52, 3, 12
-YEARS = 2847
-CELLS = 162_579
-FACT_VALUES = 300_980      # 2 paths x (2,847 years x 51 + 67 households x 79)
-POLICY_VALUES = 307_476    # 2 paths x 2,847 years x 54
-VALUES = 608_456
+HOUSEHOLDS, RECORDED, OLDER, CONSTRUCTED, PAYROLL = 71, 52, 3, 12, 4
+YEARS = 3070
+CONFIRMED_YEARS = 33       # 24, 5, 1 and 3 working years of the four payroll households
+CELLS = 173_493
+FACT_VALUES = 324_358      # 2 paths x (3,070 years x 51 + 71 households x 79)
+POLICY_VALUES = 331_560    # 2 paths x 3,070 years x 54
+PAYROLL_VALUES = 924       # 2 paths x 33 confirmed years x 14
+VALUES = 656_842
 # The refusal cases the fixture holds, how many of them Python refuses, and how many of those the VBA
 # engine words differently (it names no row or cell).
 REFUSALS, REFUSED, WORDED_DIFFERENTLY = 29, 24, 3
 # SHA-256 of one ``name years values`` line a household, in order: the count of values of each household.
-HOUSEHOLD_COUNTS_DIGEST = '84126d43c979044a082c926a95aa36da64cae2e8b3fddc5b2e3efd1db1d80017'
+HOUSEHOLD_COUNTS_DIGEST = 'b610ad831cc6aa11ff77b64a171ad9931940650b1a5d9a34bd2c7f93526887da'
+# The same over the 67 households that have no confirmed payroll: the digest they had before the payroll group.
+UNCONFIRMED_COUNTS_DIGEST = '84126d43c979044a082c926a95aa36da64cae2e8b3fddc5b2e3efd1db1d80017'
 # Fields that hold one number in every fixture, and why. Any other field must vary.
 CONSTANT_FIELDS: dict[str, str] = {
     'Policy!ordinary_floor_1': 'a bracket table starts at zero',
@@ -254,6 +258,12 @@ def tearDownModule() -> None:
     Fixture.scratch.cleanup()
 
 
+def expected(name: str, inputs: Any, path: Any = None, *, payroll: bool = True) -> dict[fixture.Key, float]:
+    """A household's expected values on its own price path, with its confirmed payroll unless told not to."""
+    return fixture.expected_facts(inputs, fixture.price_path(name, inputs) if path is None else path,
+                                  fixture.confirmed_payroll(name, inputs) if payroll else None)
+
+
 def all_bits(rows: dict[fixture.Key, float]) -> list[tuple[fixture.Key, int]]:
     """Every value of a facts file as its key and bits, in file order."""
     return [(key, fixture.bits(value)) for key, value in rows.items()]
@@ -284,19 +294,23 @@ class Registry(TestCase):
         for group, owner in (('year', facts.YearFacts), ('opening', facts.OpeningFacts), ('assumptions', facts.Assumptions)):
             self.assertEqual([field.name for field in registry.group(group).fields], [field.name for field in fields(owner)])
         self.assertEqual({group.name: (len(group.fields), len(group.values())) for group in registry.groups},
-                         {'year': (43, 51), 'policy': (28, 54), 'opening': (14, 22), 'assumptions': (5, 13), 'law': (44, 44)})
-        self.assertEqual(Counter(registry.kinds().values()), {'number': 163, 'whole': 12, 'flag': 7, 'code': 2})
-        self.assertEqual(len(registry.field_list()), 184)
-        self.assertEqual(registry.bases(), {'year': 0, 'policy': 51, 'opening': 105, 'assumptions': 127, 'law': 140})
+                         {'year': (43, 51), 'policy': (28, 54), 'opening': (14, 22), 'assumptions': (5, 13), 'law': (44, 44),
+                          'payroll': (11, 14)})
+        self.assertEqual(Counter(registry.kinds().values()), {'number': 174, 'whole': 14, 'flag': 8, 'code': 2})
+        self.assertEqual(len(registry.field_list()), 198)
+        # The payroll group is last, so no older value moved in the field list.
+        self.assertEqual(registry.bases(), {'year': 0, 'policy': 51, 'opening': 105, 'assumptions': 127, 'law': 140,
+                                            'payroll': 184})
         self.assertEqual([name for name, kind in registry.kinds().items() if kind == 'code'],
                          ['Year!household', 'Year!filing_status'])
         self.assertEqual([name for name, kind in registry.kinds().items() if kind == 'flag'],
                          ['Year!working', 'Year!survivor', 'Year!has_spouse', 'Year!surcharge_qualifies', 'Year!irmaa_single',
-                          'Year!roth_phaseout_present', 'Year!sepp_window'])
+                          'Year!roth_phaseout_present', 'Year!sepp_window', 'Pay!fixed_employer_cents_by_owner_present'])
         self.assertEqual([name for name, kind in registry.kinds().items() if kind == 'whole'],
                          ['Year!year', 'Year!step', 'Year!age', 'Year!spouse_age', 'Year!owner_age', 'Year!medicare_count',
                           'Year!legacy_irmaa_count', 'Policy!senior_deduction_count', 'Opening!year',
-                          'Opening!first_ira_year_primary', 'Opening!first_ira_year_spouse', 'Assume!years'])
+                          'Opening!first_ira_year_primary', 'Opening!first_ira_year_spouse', 'Assume!years',
+                          'Pay!fixed_employer_cents_by_owner_primary', 'Pay!fixed_employer_cents_by_owner_spouse'])
         # The coverage a person enters is a choice 0 to 4; the engine's own table gives each its text.
         self.assertEqual(facts.COVERAGE, ('None', 'Marketplace', 'Other', 'COBRA', 'Marketplace'))
         self.assertLessEqual(set(facts.COVERAGE), set(registry.codes['coverage']))
@@ -341,6 +355,12 @@ class Registry(TestCase):
         self.assertIn('code table household: a lower snake case name and codes numbered from 1 with no gap',
                       engine_fields.problems(gap))
         self.assertIn('the blocks must be', engine_fields.problems(replace(registry, blocks=registry.blocks[::-1]))[0])
+        payroll = dict(registry.blocks[-1])
+        payroll['layout'] = [name for name in payroll['layout'] if name != 'spouse_hsa']
+        self.assertIn('the Payroll block must give the spouse the columns of the primary, in the same order',
+                      engine_fields.problems(replace(registry, blocks=(*registry.blocks[:-1], payroll))))
+        self.assertIn('group payroll must list the 11 fields of AnnualPay in order',
+                      changed('payroll', lambda found: found[:-1]))
         self.assertIn('the groups must be', engine_fields.problems(replace(registry, groups=registry.groups[::-1]))[0])
 
     def test_the_committed_constants_are_a_fresh_write_of_the_registry(self) -> None:
@@ -377,10 +397,10 @@ class Registry(TestCase):
                  for text, code in names.items()}
         bases = {f'FACTS_BASE_{group.upper()}': base for group, base in fact_fields.BASES.items()}
         self.assertEqual(constants, {**python, **codes, **bases, 'FACTS_FIELD_TOTAL': len(fact_fields.FIELDS)})
-        self.assertEqual(len(constants), 246)
+        self.assertEqual(len(constants), 287)
         # A constant is a value's place in its group, and the base of the group finds it in the harness list.
         for group, prefix in (('year', 'FACT'), ('policy', 'POLICY'), ('opening', 'OPENING'), ('assumptions', 'ASSUME'),
-                              ('law', 'LAW')):
+                              ('law', 'LAW'), ('payroll', 'PAY')):
             for place, name in enumerate(fact_fields.VALUES[group], start=1):
                 self.assertEqual(constants[engine_fields.constant(prefix, name)], place)
                 self.assertEqual(parity_fields.FACT_FIELDS[fact_fields.BASES[group] + place - 1],
@@ -398,7 +418,7 @@ class Registry(TestCase):
         self.assertEqual(places.pop('TOTAL'), len(fact_fields.BLOCKS))
         self.assertEqual(sorted(named), sorted(places))
         self.assertEqual([named[constant] for constant in sorted(places, key=places.__getitem__)],
-                         list(fact_fields.BLOCKS))
+                         [*fact_fields.BLOCKS, *fact_fields.OPTIONAL_BLOCKS])
 
     def test_every_test_this_module_names_exists(self) -> None:
         cited = set(re.findall(r'``(test_\w+)``', __doc__ or ''))
@@ -417,31 +437,36 @@ class Export(TestCase):
         import python_baseline as baseline
 
         names = list(Fixture.households)
-        self.assertEqual(names, [*(household.name for household in baseline.households()), *older.PLANS, *fixture.CONSTRUCTED])
+        self.assertEqual(names, [*(household.name for household in baseline.households()), *older.PLANS, *fixture.CONSTRUCTED,
+                                 *fixture.PAYROLL])
         self.assertEqual((len(baseline.households()), len(older.PLANS), len(names)), (RECORDED, OLDER, HOUSEHOLDS))
-        self.assertEqual(RECORDED + OLDER + CONSTRUCTED, HOUSEHOLDS)
+        self.assertEqual(RECORDED + OLDER + CONSTRUCTED + PAYROLL, HOUSEHOLDS)
         self.assertEqual(dict(Fixture.manifest.counts), {
             'households': HOUSEHOLDS, 'years': YEARS, 'cells': CELLS, 'fact_values': FACT_VALUES,
-            'policy_values': POLICY_VALUES, 'values': VALUES, 'refusals': REFUSALS})
-        self.assertEqual((FACT_VALUES, POLICY_VALUES, FACT_VALUES + POLICY_VALUES),
-                         (2 * (YEARS * 51 + HOUSEHOLDS * 79), 2 * YEARS * 54, VALUES))
+            'policy_values': POLICY_VALUES, 'payroll_values': PAYROLL_VALUES, 'values': VALUES, 'refusals': REFUSALS})
+        self.assertEqual((FACT_VALUES, POLICY_VALUES, PAYROLL_VALUES, FACT_VALUES + POLICY_VALUES + PAYROLL_VALUES),
+                         (2 * (YEARS * 51 + HOUSEHOLDS * 79), 2 * YEARS * 54, 2 * CONFIRMED_YEARS * 14, VALUES))
         self.assertEqual(fixture.read_manifest(Fixture.folder, parity_fields.FACT_FIELDS), Fixture.manifest)
         self.assertEqual((Fixture.folder / 'households.txt').read_text(encoding='ascii').splitlines(), names)
         table = []
         for name, inputs in Fixture.households.items():
             years = len(facts.plan_facts(inputs).years)
-            counts = fixture.value_counts(inputs, fixture.price_path(name, inputs))
+            confirmed = len(fixture.confirmed_payroll(name, inputs) or ())
+            counts = fixture.value_counts(inputs, fixture.price_path(name, inputs), confirmed)
             # The exporter's count, the file's count and the count the plan's length gives are one number.
-            self.assertEqual((counts['years'], counts['fact_values'] + counts['policy_values'], len(Fixture.rows[name])),
-                             (years, 2 * (years * 105 + 79), 2 * (years * 105 + 79)), name)
+            self.assertEqual((counts['years'], sum(counts[key] for key in counts if key != 'years'), len(Fixture.rows[name])),
+                             (years, 2 * (years * 105 + 79 + confirmed * 14), 2 * (years * 105 + 79 + confirmed * 14)), name)
+            self.assertEqual(confirmed > 0, name in fixture.PAYROLL, name)
             self.assertEqual(sorted(path.name for path in (Fixture.folder / name).iterdir()),
                              ['expected_facts.txt', 'identity.txt', 'inputs.txt'])
             table.append(f'{name} {years} {len(Fixture.rows[name])}\n')
         self.assertEqual(sum(len(rows) for rows in Fixture.rows.values()), VALUES)
         self.assertEqual(sha256(''.join(table).encode('ascii')).hexdigest(), HOUSEHOLD_COUNTS_DIGEST, ''.join(table))
+        self.assertEqual(sha256(''.join(table[:-PAYROLL]).encode('ascii')).hexdigest(), UNCONFIRMED_COUNTS_DIGEST)
         print(f'\nfacts fixture: {HOUSEHOLDS} households ({RECORDED} recorded, {OLDER} older-layout by '
-              f'{fixture.OLDER_PLANS_ROUTE}, {CONSTRUCTED} constructed), {YEARS} plan years, {CELLS} input cells, '
-              f'{FACT_VALUES} fact values and {POLICY_VALUES} policy values: {VALUES} expected values')
+              f'{fixture.OLDER_PLANS_ROUTE}, {CONSTRUCTED} constructed, {PAYROLL} with confirmed payroll), {YEARS} plan '
+              f'years ({CONFIRMED_YEARS} confirmed), {CELLS} input cells, {FACT_VALUES} fact values, {POLICY_VALUES} '
+              f'policy values and {PAYROLL_VALUES} payroll values: {VALUES} expected values')
 
     def test_the_reloaded_fixture_gives_the_same_inputs_and_the_same_facts(self) -> None:
         compared = 0
@@ -453,21 +478,25 @@ class Export(TestCase):
                 self.assertEqual(path, fixture.price_path(name, inputs))
                 # Every number comes back with its bits: the blocks written again are the same blocks.
                 sent = fixture.read_blocks(Fixture.folder / name / 'inputs.txt')
-                self.assertEqual({block: [[repr(cell) for cell in row] for row in rows] for block, rows in sent.items()},
+                self.assertEqual({block: [[repr(cell) for cell in row] for row in rows] for block, rows in sent.items()
+                                  if block != 'Payroll'},
                                  {block: [[repr(cell) for cell in row] for row in rows]
                                   for block, rows in fixture.plan_blocks(inputs, path).items()})
-                direct = all_bits(fixture.expected_facts(inputs, fixture.price_path(name, inputs)))
+                self.assertEqual('Payroll' in sent, name in fixture.PAYROLL)
+                direct = all_bits(expected(name, inputs))
                 self.assertEqual(all_bits(Fixture.rows[name]), direct)
                 # From the files alone, and from the eight blocks alone as the VBA engine has them: the
                 # same facts and the same federal policy values, although the state policy is not carried.
-                self.assertEqual(all_bits(fixture.expected_facts(back, path)), direct)
+                # test_engine_payroll_facts recomputes the payroll values from the ninth block alone.
+                self.assertEqual(all_bits(expected(name, back, path)), direct)
                 alone, _ = fixture.load_household(Fixture.folder / name, identity=False)
-                self.assertEqual(all_bits(fixture.expected_facts(alone, path)), direct)
+                unconfirmed = all_bits(expected(name, inputs, payroll=False))
+                self.assertEqual(all_bits(fixture.expected_facts(alone, path)), unconfirmed)
                 self.assertEqual((alone.state_policy.jurisdiction, alone.digest), ('FL', ''))
-                compared += len(direct)
-        self.assertEqual(compared, VALUES)
+                compared += len(unconfirmed)
+        self.assertEqual(compared, VALUES - PAYROLL_VALUES)
         self.assertEqual(Counter(inputs.state_policy.jurisdiction for inputs in Fixture.households.values()),
-                         {'TX': 34, 'OR': 10, 'CA': 8, 'FL': 4, 'KS': 6, 'MO': 5})
+                         {'TX': 34, 'OR': 10, 'CA': 10, 'FL': 5, 'KS': 7, 'MO': 5})
 
     def test_a_changed_cell_in_a_file_changes_the_recomputed_facts(self) -> None:
         # The check above is shown failing: one unit in the last place of one cell of one file.
@@ -531,7 +560,7 @@ class Export(TestCase):
         self.assertEqual(sorted(seen), list(range(1, len(parity_fields.FACT_FIELDS) + 1)))
         constant = [parity_fields.FACT_FIELDS[index - 1] for index, values in sorted(seen.items()) if len(values) == 1]
         self.assertEqual(constant, list(CONSTANT_FIELDS))
-        self.assertEqual((len(constant), len(seen) - len(constant)), (10, 174))
+        self.assertEqual((len(constant), len(seen) - len(constant)), (10, 188))
         self.assertTrue(all(len(reason) > 20 for reason in CONSTANT_FIELDS.values()))
         # Without the constructed household 76 more fields would hold one number: one tax table serves every record.
         others: dict[int, set[int]] = {}
@@ -540,7 +569,7 @@ class Export(TestCase):
                 for key, value in rows.items():
                     others.setdefault(key[3], set()).add(fixture.bits(value))
         self.assertEqual(sum(len(values) == 1 for values in others.values()), 86)
-        print(f'\nfacts fixture: 174 of 184 fields vary; 10 are constant and named: {", ".join(CONSTANT_FIELDS)}')
+        print(f'\nfacts fixture: 188 of 198 fields vary; 10 are constant and named: {", ".join(CONSTANT_FIELDS)}')
 
     def test_each_kind_holds_its_python_type(self) -> None:
         types: dict[str, set[type]] = {}
@@ -965,7 +994,8 @@ class Refusals(TestCase):
 
     def test_python_answers_each_refusal_case_as_pinned(self) -> None:
         folder = Fixture.folder / fixture.REFUSALS
-        self.assertEqual(sorted(path.name for path in folder.iterdir()), sorted(fixture.REFUSAL_FILES))
+        # A host's run leaves its answers (actual.txt) beside them; nothing else.
+        self.assertEqual(sorted({path.name for path in folder.iterdir()} - {'actual.txt'}), sorted(fixture.REFUSAL_FILES))
         cases = fixture.REFUSAL_CASES
         self.assertEqual((folder / 'cases.txt').read_text(encoding='ascii').splitlines(), [case.line() for case in cases])
         python = dict(line.split(': ', 1) for line in (folder / 'python.txt').read_text(encoding='ascii').splitlines())
@@ -1060,15 +1090,18 @@ class Mutants(TestCase):
         self.assertEqual(len(changes), len(mutants.SEEDED) + len(mutants.REFUSAL_MUTANTS))
         with self.assertRaisesRegex(ValueError, 'occurs 0 times in EngineFacts, not once'):
             mutants.Mutant('absent', 'other', 'EngineFacts', 'no such text', '').apply(sources)
-        named = (mutants.EQUIVALENT, mutants.GAPS, mutants.REFUSED)
-        self.assertEqual([len(one) for one in named], list(MUTANT_COUNTS[1:4]))
+        named = (mutants.EQUIVALENT, mutants.GAPS, mutants.REFUSED, mutants.MISKEYED)
+        self.assertEqual([len(one) for one in named], [*MUTANT_COUNTS[1:4], MUTANT_COUNTS[5]])
         self.assertEqual((len(labels), len(labels) - sum(map(len, named))), (MUTANT_COUNTS[0], MUTANT_COUNTS[4]))
         self.assertEqual(sum(len(set(one) & set(other)) for one in named for other in named if one is not other), 0)
-        self.assertLessEqual({*mutants.EQUIVALENT, *mutants.GAPS, *mutants.REFUSED, *mutants.PINNED}, set(labels))
+        self.assertLessEqual({*mutants.EQUIVALENT, *mutants.GAPS, *mutants.REFUSED, *mutants.PINNED,
+                              *mutants.PAYROLL_PINNED, *mutants.PAYROLL_STOPPING}, set(labels))
         self.assertTrue(all(len(reason) > 20 for one in named for reason in one.values()))
         print(f'\nfacts mutants: {MUTANT_COUNTS[0]} seeded; named to end as {MUTANT_COUNTS[4]} caught by field, '
-              f'{MUTANT_COUNTS[3]} by a refusal, {MUTANT_COUNTS[1]} equivalent and {MUTANT_COUNTS[2]} gaps; '
-              f'{len(mutants.PINNED) + 1} run on every pull request')
+              f'{MUTANT_COUNTS[5]} by values under other keys, {MUTANT_COUNTS[3]} by a refusal, {MUTANT_COUNTS[1]} '
+              f'equivalent and {MUTANT_COUNTS[2]} gaps; '
+              f'{len(mutants.PINNED) + 1} run on every pull request, and {len(mutants.PAYROLL_PINNED)} more on the '
+              f'payroll households')
 
     def test_every_household_a_pinned_mutant_needs_is_in_the_fixture(self) -> None:
         # Without LibreOffice: a household the mutant test requires cannot leave the fixture unnoticed.
@@ -1078,8 +1111,24 @@ class Mutants(TestCase):
         self.assertEqual(needed, set(mutants.HOUSEHOLDS) - {'texas-example'})
         self.assertTrue(all(fields_moved for expected in mutants.PINNED.values() for fields_moved in expected.values()))
         # A pinned mutant must be caught by field, so it is none of the ones named to pass or to stop a household.
-        self.assertFalse({*mutants.PINNED, mutants.SHORT_INDEX} & {*mutants.EQUIVALENT, *mutants.GAPS, *mutants.REFUSED})
+        self.assertFalse({*mutants.PINNED, mutants.SHORT_INDEX}
+                         & {*mutants.EQUIVALENT, *mutants.GAPS, *mutants.REFUSED, *mutants.MISKEYED})
         self.assertNotIn(mutants.SHORT_INDEX, mutants.PINNED)
+        # Confirmed payroll: its households are run apart, each is needed by some mutant, every payroll
+        # value is moved by some mutant, and every payroll mutant is pinned or named to stop a household.
+        self.assertEqual((mutants.PAYROLL_HOUSEHOLDS, set(mutants.PAYROLL_HOUSEHOLDS) & set(mutants.HOUSEHOLDS)),
+                         (fixture.PAYROLL, set()))
+        self.assertEqual({name for expected in mutants.PAYROLL_PINNED.values() for name in expected}, set(fixture.PAYROLL))
+        self.assertTrue(all(moved for expected in mutants.PAYROLL_PINNED.values() for moved in expected.values()))
+        payroll = {name for name in parity_fields.FACT_FIELDS if name.startswith('Pay!')}
+        self.assertEqual((len(payroll), payroll - {field for expected in mutants.PAYROLL_PINNED.values()
+                                                   for moved in expected.values() for field in moved}), (14, set()))
+        seeded = {mutant.label for mutant in mutants.SEEDED if mutant.kind == 'payroll'}
+        stopping = set(mutants.PAYROLL_STOPPING) - {mutants.SHORT_INDEX}
+        self.assertEqual((seeded, set(mutants.PAYROLL_PINNED) & stopping), (set(mutants.PAYROLL_PINNED) | stopping, set()))
+        self.assertLessEqual(stopping, set(mutants.REFUSED))
+        self.assertFalse(set(mutants.PAYROLL_PINNED)
+                         & {*mutants.EQUIVALENT, *mutants.GAPS, *mutants.REFUSED, *mutants.MISKEYED, *mutants.PINNED})
         cases = {case.label for case in fixture.REFUSAL_CASES}
         self.assertTrue(all(named and set(named) <= cases for _, named in mutants.REFUSAL_MUTANTS))
 
@@ -1088,12 +1137,14 @@ class Mutants(TestCase):
             """The run the lists of the module name for one mutant."""
             if label in mutants.EQUIVALENT or label in mutants.GAPS:
                 return mutants.Run(label, 'whole', 'passes')
-            return mutants.Run(label, 'pinned', 'refusal' if label in mutants.REFUSED else 'field', {'texas-example': ['x']})
+            status = 'refusal' if label in mutants.REFUSED else 'keys' if label in mutants.MISKEYED else 'field'
+            return mutants.Run(label, 'pinned', status, {'texas-example': ['x']})
 
         good = [mutants.Run('baseline', 'whole', 'passes'), *(ended(mutant.label) for mutant in mutants.SEEDED)]
         self.assertEqual(mutants.problems(good), [])
-        self.assertIn(f'{MUTANT_COUNTS[0]} of {MUTANT_COUNTS[0]} seeded mutants run: {MUTANT_COUNTS[4]} fail by field and '
-                      f'{MUTANT_COUNTS[3]} by a refusal ({MUTANT_COUNTS[4] + MUTANT_COUNTS[3]} caught); '
+        self.assertIn(f'{MUTANT_COUNTS[0]} of {MUTANT_COUNTS[0]} seeded mutants run: {MUTANT_COUNTS[4]} fail by field, '
+                      f'{MUTANT_COUNTS[5]} by values under other keys and {MUTANT_COUNTS[3]} by a refusal '
+                      f'({sum(MUTANT_COUNTS[3:])} caught); '
                       f'{MUTANT_COUNTS[1] + MUTANT_COUNTS[2]} pass on the whole fixture, {MUTANT_COUNTS[1]} named '
                       f'equivalent and {MUTANT_COUNTS[2]} named gaps; 0 ended another way', mutants.counts(good))
         gap, caught, stopped = next(iter(mutants.GAPS)), mutants.SHORT_INDEX, next(iter(mutants.REFUSED))
@@ -1110,6 +1161,8 @@ class Mutants(TestCase):
         self.assertEqual(len(with_run(mutants.Run(caught, 'whole', 'answers'))), 1)
         self.assertEqual(len(with_run(mutants.Run(caught, 'pinned', 'timeout'))), 1)
         self.assertEqual(len(with_run(mutants.Run(stopped, 'pinned', 'field'))), 1)
+        self.assertEqual(len(with_run(mutants.Run(caught, 'pinned', 'keys'))), 1)
+        self.assertEqual(len(with_run(mutants.Run(next(iter(mutants.MISKEYED)), 'pinned', 'field'))), 1)
         self.assertEqual(mutants.problems(good[:-1]), [f'{mutants.SEEDED[-1].label}: not run'])
         self.assertEqual(mutants.problems(good[1:]), ['baseline: the modules as written must pass on the whole fixture'])
         self.assertEqual(mutants.problems(good[:3], [good[1].label]), [])
@@ -1129,8 +1182,9 @@ class Mutants(TestCase):
                 self.assertEqual(mutants.main(['--check', scratch]), 1)
 
 
-# The seeded mutants: all, named equivalent, named gaps, named to stop a household, and the rest (caught by field).
-MUTANT_COUNTS = (103, 12, 9, 2, 80)
+# The seeded mutants: all, named equivalent, named gaps, named to stop a household, the rest (caught by field),
+# and named to write values under other keys.
+MUTANT_COUNTS = (119, 12, 9, 4, 93, 1)
 
 
 class FactsInLibreOffice(TestCase):
@@ -1210,8 +1264,21 @@ class FactsInLibreOffice(TestCase):
                 self.assertLessEqual(set(fields_moved), set(moved[label][name]), (label, name))
         self.assertEqual(sorted(short), sorted(mutants.HOUSEHOLDS))
         self.assertTrue(all('Year!cpi' in fields for fields in short.values()))
+        # The payroll mutants, on the payroll households alone.
+        paid = folder.parent / 'payroll'
+        total = mutants.sub_fixture(Fixture.folder, paid, mutants.PAYROLL_HOUSEHOLDS)
+        self.assertEqual(total, sum(len(Fixture.rows[name]) for name in mutants.PAYROLL_HOUSEHOLDS))
+        for label, expected in mutants.PAYROLL_PINNED.items():
+            run = mutants.run_mutant(self.profile, paid, total, mutants.BY_LABEL[label], 'payroll')
+            if run.status in ('timeout', 'missing'):
+                self.settled(parity.Outcome(run.status, run.seconds, run.detail))
+            self.assertEqual(run.status, 'field', (label, run.detail))
+            self.assertEqual(sorted(run.households), sorted(expected), label)
+            for name, fields_moved in expected.items():
+                self.assertLessEqual(set(fields_moved), set(run.households[name]), (label, name))
         print(f'\nfacts parity in LibreOffice: {len(mutants.PINNED) + 1} seeded VBA mutants each fail by field on '
-              f'{len(mutants.HOUSEHOLDS)} households')
+              f'{len(mutants.HOUSEHOLDS)} households, and {len(mutants.PAYROLL_PINNED)} payroll mutants on the '
+              f'{len(mutants.PAYROLL_HOUSEHOLDS)} payroll households')
 
     def test_vba_refuses_what_python_refuses_with_the_same_reason(self) -> None:
         """Every refusal case is answered by the VBA facts as Python answers it, and a wrong port of a refusal is not."""
@@ -1242,8 +1309,8 @@ class FactsInLibreOffice(TestCase):
 class MutantReviewInLibreOffice(TestCase):
     """The review run: every seeded mutant on the whole fixture, in two stages. About an hour of LibreOffice.
 
-    Run for release qualification, and after a change to the fixture or to a facts module,
-    with ``ENGINE_FACTS_ALL_MUTANTS=1``; otherwise skipped by name.
+    Run by hand after a change to the fixture or to a facts module, with
+    ``ENGINE_FACTS_ALL_MUTANTS=1``; otherwise skipped by name. No CI job sets it.
     """
 
     def test_every_seeded_mutant_ends_as_named_on_the_whole_fixture(self) -> None:

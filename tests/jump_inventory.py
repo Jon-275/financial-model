@@ -39,14 +39,15 @@ import python_baseline
 import python_baseline_model
 import schedule_cases
 from reference import cent_oracle
-from reference.legal_requests import exhaustion_points
+from reference.legal_requests import exhaustion_points, first_legal_request
 from risk_engine import annual, quote_local, schedule
 from risk_engine import oregon_shared_quote as oregon
-from risk_engine.funding import FundingInputs, _FundingSearch
+from funding_s3 import _FundingSearch, tax_floor
+from risk_engine.funding import FundingInputs
 from risk_engine.funding_domain import CashQuote
 from risk_engine.missouri_shared_quote import _BASES, _BOUNDS, _RATES
 from risk_engine.missouri_tax import _FEDERAL_DEDUCTION_BOUNDS
-from risk_engine.quote import QuoteFacts, quote_cash, tax_floor
+from risk_engine.quote import QuoteFacts, quote_cash
 from risk_engine.schedule import Schedule
 from risk_engine.shared_state_quote import SharedStateQuote
 from risk_engine.state_quote import CaliforniaQuote, KansasQuote, NoStateIncomeTax
@@ -186,6 +187,8 @@ def _missouri(state: SharedStateQuote) -> list[InventoryJump]:
     # The tax just below a floor, from the band below, against the next band's whole-dollar base.
     reached = [scale * (base + rate * (bound - low))
                for base, rate, low, bound in zip(_BASES, _RATES, (0, *_BOUNDS), _BOUNDS)]
+    # Each floor is listed unscaled, on the measure the quote notes; whether it falls on a cent is judged in
+    # taxable dollars (floor x scale); the step is in tax dollars.
     for rule, measure in owners:
         found += [InventoryJump(rule, measure, float(bound), 'left', _on_cent(bound * scale),
                                 abs(scale * base - below) > schedule.JUMP, LAW[rule])
@@ -338,7 +341,7 @@ def oracle_answer(year_tax: YearTax, income: TaxInputs, cash: FundingInputs, *, 
     """Answer one year's funding question with the cent oracle and the inventory's cutoffs.
 
     The structural draws, the tax floor of a yielding sale and the pass rule are the engine's
-    certified search's own (``funding._FundingSearch.solve``); the cutoffs are the inventory's.
+    certified search's own (``funding_s3._FundingSearch.solve``); the cutoffs are the inventory's.
     The search covers whole cents plus the exhaustion points of ``endpoints(cash, access)``,
     ``access`` being the year's Roth access by layer (``year_access``).
     """
@@ -367,6 +370,46 @@ def oracle_answer(year_tax: YearTax, income: TaxInputs, cash: FundingInputs, *, 
 
     return cent_oracle.oracle(quote_for, search.capacity, structural, (), conversion=facts.conversion, exact=exact,
                               exhaustion_endpoints=endpoints(cash, access), tax_floor_for=floor_for, cutoffs_for=fenced)
+
+
+def legal_answer(year_tax: YearTax, income: TaxInputs, cash: FundingInputs, *, exact: bool = False,
+                 access: tuple[float, ...] = ()) -> cent_oracle.Answer:
+    """Answer one year's funding question with the whole-dollar enumerator of stage S4b.
+
+    The legal set is the round-3 rulings': the forced distribution, whole dollars of the total
+    draw, both adjacent cents of each crossing of an inventory jump whose rule value steps,
+    and the exhaustion points of ``endpoints(cash, access)``. The regions, the tax floor and
+    the pass rule are the cent oracle's (``oracle_answer``); only the grid differs. An answer
+    at the forced distribution is given as the draw 0, the form the engine posts it in.
+    """
+    search = _FundingSearch(year_tax, income, cash)
+    facts = search.facts
+    if facts.ownership is not None:
+        raise TypeError('Owned brokerage prices exact decimals and is outside the enumerator.')
+    structural = (*search._structural_nodes(), facts.cash.mandatory)
+    moving = bool(facts.income.investment_interest or facts.income.qualified_dividends)
+    inventory = {(jump.rule, jump.knot): jump.steps for jump in jump_inventory(facts)}
+    mandatory = facts.allocation.mandatory
+
+    def solve(convert: bool) -> tuple[float, float, bool]:
+        """Run the enumerator for one pass."""
+        cutoffs = oracle_cutoffs(facts, convert)
+        stepping = tuple(cutoff for cutoff in cutoffs if inventory.get((cutoff.rule, cutoff.knot), True))
+        floor = (lambda low, high: tax_floor(facts, low, high, convert)) if moving else None
+        zero = quote_cash(facts, mandatory, convert)
+        if zero.margin >= -1e-9:
+            return mandatory, mandatory, True
+        return first_legal_request(lambda draw: _Priced(draw, quote_cash(facts, draw, convert)), mandatory,
+                                   search.capacity, structural, cutoffs, exhaustion=endpoints(cash, access),
+                                   stepping=stepping, tax_floor=floor)
+
+    convert = facts.conversion
+    draw, lower, funded = solve(convert)
+    if not funded and convert and not exact:
+        convert = False
+        draw, lower, funded = solve(convert)
+    posted = (lambda amount: 0.0 if amount == mandatory else amount)
+    return cent_oracle.Answer(posted(draw), posted(lower), funded, convert)
 
 
 @dataclass(frozen=True)
