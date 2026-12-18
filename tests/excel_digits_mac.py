@@ -16,7 +16,8 @@ and outside the repository.
 The route (``excel_digits.run_route``; the states and invariants are listed there):
 
 1. ``ready``: refuse a session folder an earlier run of this driver left behind, more than
-   one Excel process, or an open workbook, before anything is written.
+   one Excel process, or an open workbook, before anything is written. A running Excel is
+   asked once whether a workbook is open; that question is not a timed phase of the run.
 2. ``probe``: open and close ``edges-probe.xlsx``, the 29 edge doubles alone. When Excel
    itself refuses the file the edges are left out of the workbook and counted as refused.
 3. ``measure``: open ``excel-digits.xlsm`` (its SHA-256 is checked), run
@@ -49,6 +50,9 @@ from shutil import copytree, rmtree
 from subprocess import CalledProcessError, SubprocessError, TimeoutExpired, run
 from tempfile import TemporaryDirectory, mkdtemp
 from typing import Any
+from zipfile import ZIP_DEFLATED, ZipFile
+
+from lxml import etree
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
@@ -58,6 +62,7 @@ import engine_parity as parity
 import excel_digits as digits
 from engine_state_mac import digest
 from excel_digits import EXCEL, MARKER, TimedOut
+from xlsx_values import X
 
 LIBREOFFICE = 'LibreOffice'
 SCRIPT = Path(__file__).with_suffix('.applescript')
@@ -69,10 +74,12 @@ TIMEOUTS = {'ready': 60, 'open': 60, 'close': 60, 'save': 60, 'measure': 120, 'r
 # Seconds osascript may take beyond its own limit before the driver stops waiting.
 GRACE = 15.0
 TIMED_OUT = '-1712'
-# Seconds a phase may take in a receipt that verifies (D10), by the phase's name before its number.
-EXCEL_BUDGETS = {'probe': 30.0, 'open': 30.0, 'measure': 60.0, 'save': 30.0, 'close': 30.0, 'readback': 30.0}
+# Seconds a phase may take in a receipt that verifies (D10). Excel's table is ``excel_digits.EXCEL_TIMED``.
 CALC_BUDGETS = {'probe': 120.0, 'measure': 120.0, 'readback': 120.0}
+CALC_PHASES = ('probe', 'measure', 'readback')
+CALC_TIMED = digits.timed(CALC_PHASES, CALC_BUDGETS)
 CALC_LIMIT = 120.0
+CODE_NAME = 'ThisWorkbook'
 
 
 class ScriptError(ValueError):
@@ -114,7 +121,8 @@ class ExcelHost:
     """The real Excel for Mac, one process and one workbook at a time, through the launcher script."""
 
     name = EXCEL
-    budgets = EXCEL_BUDGETS
+    budgets = digits.EXCEL_BUDGETS
+    phase_names = digits.EXCEL_PHASES
     sources = (Path(__file__), SCRIPT)
 
     def __init__(self, *, send: Callable[[Sequence[str], float], str] | None = None,
@@ -132,13 +140,18 @@ class ExcelHost:
         return sorted(path.parent for path in self.runs.glob(f'session-*/{MARKER}'))
 
     def ready(self) -> None:
-        """Refuse a stale session, more than one Excel process, or an open workbook."""
+        """Refuse a stale session, more than one Excel process, or an open workbook.
+
+        The question to a running Excel is asked before the run begins and under its own
+        limit (``TIMEOUTS``), so it is not one of the run's timed phases.
+        """
         stale = self.stale()
         if stale:
             raise ValueError(f'An earlier run left {len(stale)} session folders: {", ".join(map(str, stale))}. Quit '
                              'Excel and run --clear-stale on that run\'s evidence folder first.')
         if self.pid() is not None:
             self.event('ready', 'ready', self.runs)
+            self.phases.clear()
 
     def session(self, out: Path) -> Path:
         """A new folder inside Excel's container, so Excel asks for no file access."""
@@ -217,11 +230,41 @@ class ExcelHost:
         rmtree(session)
 
 
+def restore_code_name(workbook: Path) -> bool:
+    """Write the workbook's code name back into a copy LibreOffice saved; True when it was missing.
+
+    LibreOffice 26.8.3 saves a macro workbook without ``codeName="ThisWorkbook"``, and on
+    reopening such a copy its Basic finds no ``ThisWorkbook.Worksheets`` (error 423). Only
+    ``xl/workbook.xml`` changes: every sheet part keeps the bytes LibreOffice saved.
+    """
+    with ZipFile(workbook) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    root = etree.fromstring(parts['xl/workbook.xml'])
+    properties = root.find(X + 'workbookPr')
+    if properties is None:
+        properties = etree.Element(X + 'workbookPr')
+        root.insert(0, properties)
+    if properties.get('codeName') == CODE_NAME:
+        return False
+    properties.set('codeName', CODE_NAME)
+    parts['xl/workbook.xml'] = etree.tostring(root, encoding='UTF-8', xml_declaration=True, standalone=True)
+    workbook.unlink()
+    with ZipFile(workbook, 'x', ZIP_DEFLATED, compresslevel=1) as output:
+        for name, content in parts.items():
+            output.writestr(name, content)
+    return True
+
+
 class CalcHost:
-    """Headless LibreOffice in Excel's place: one process a phase, the workbook's own modules run by a driver."""
+    """Headless LibreOffice in Excel's place: one process a phase, the workbook's own modules run by a driver.
+
+    After each save the workbook's code name is written back (``restore_code_name``), so
+    the second phase can run the workbook's own module on the copy LibreOffice saved.
+    """
 
     name = LIBREOFFICE
     budgets = CALC_BUDGETS
+    phase_names = CALC_PHASES
     sources = (Path(__file__), CALC_DRIVER)
 
     def __init__(self, limit: float = CALC_LIMIT) -> None:
@@ -265,6 +308,7 @@ class CalcHost:
             raise ValueError(f'{outcome.status}: {digits.read_line(folder / "calc-error.txt") or outcome.detail}')
         if macro != '-':
             (folder / 'calc-saved.xlsm').replace(workbook)
+            restore_code_name(workbook)
 
     def probe(self, workbook: Path) -> str:
         """Open and close the edges alone."""
@@ -312,7 +356,7 @@ def checked(found: dict[str, Any], out: Path, *, calc: bool) -> list[str]:
     """What is wrong with a receipt: for Excel on every class, or for the Calc route on the classes it names."""
     if calc:
         return digits.verify(found, out, host=LIBREOFFICE, classes=found.get('classes') or digits.CLASSES,
-                             sources=CalcHost.sources)
+                             sources=CalcHost.sources, budgets=CALC_TIMED)
     return digits.verify(found, out, sources=ExcelHost.sources)
 
 

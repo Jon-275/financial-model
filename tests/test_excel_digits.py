@@ -34,6 +34,7 @@ from engine_fixture import bits, encode
 from xlsx_values import X, sheet_parts
 
 SMALL = ('edge', 'sample')
+UNREAD = 'A macro did not find full precision: set precision as displayed is on, or was not read.'
 # The document modules every workbook has beside its standard modules: the workbook's and each sheet's.
 DOCUMENT_MODULES = ['Sheet1', 'Sheet2', 'Sheet3', 'ThisWorkbook']
 
@@ -71,6 +72,7 @@ class StandIn:
 
     name = digits.EXCEL
     budgets = {'probe': 30.0, 'measure': 60.0, 'readback': 30.0}
+    phase_names = ('probe', 'measure', 'readback')
     sources: tuple[Path, ...] = ()
 
     def __init__(self, *, refusal: str = '', saved: Callable[[float], str] = repr) -> None:
@@ -145,9 +147,11 @@ class StandIn:
         """Leave the folder: the scratch folder of the test removes it."""
 
 
-def checked(found: Mapping[str, Any], out: Path, classes: tuple[str, ...] = SMALL) -> list[str]:
-    """``verify`` for a stand-in receipt."""
-    return digits.verify(found, out, classes=classes)
+def checked(found: Mapping[str, Any], out: Path, classes: tuple[str, ...] = SMALL,
+            host: str = digits.EXCEL) -> list[str]:
+    """``verify`` for a stand-in receipt, against the stand-in's own phases and budgets."""
+    return digits.verify(found, out, host=host, classes=classes,
+                         budgets=digits.timed(StandIn.phase_names, StandIn.budgets))
 
 
 def rescored(found: Mapping[str, Any], out: Path, classes: tuple[str, ...] = SMALL) -> dict[str, Any]:
@@ -381,6 +385,53 @@ class Route(TestCase):
         late['phases'][1]['seconds'] = 60.1
         self.assertEqual(checked(late, self.base), ['The phase measure took 60.1 s, over its budget of 60.0 s.'])
 
+    def test_the_budgets_and_the_phases_come_from_the_host_table_not_from_the_receipt(self) -> None:
+        self.assertEqual(digits.EXCEL_TIMED, {
+            'probe': 30.0, 'open-1': 30.0, 'measure': 60.0, 'save-1': 30.0, 'close-1': 30.0, 'open-2': 30.0,
+            'readback': 30.0, 'save-2': 30.0, 'close-2': 30.0, 'scoring': 30.0, 'whole': 300.0})
+        edited = deepcopy(self.found)
+        edited['phases'][1].update(seconds=500.0, budget=9999.0)
+        self.assertEqual(checked(edited, self.base),
+                         ['The receipt gives the phase measure a budget of 9999.0 s, not 60.0 s.'])
+        named = 'probe, measure, readback, scoring, whole'
+        cut = {**self.found, 'phases': self.found['phases'][:1]}
+        self.assertEqual(checked(cut, self.base), [f'The receipt times the phases probe, not {named}.'])
+        more = {**self.found, 'phases': [{'name': 'ready', 'seconds': 0.0, 'budget': None}, *self.found['phases']]}
+        self.assertEqual(checked(more, self.base), [f'The receipt times the phases ready, {named}, not {named}.',
+                                                    'The phase ready took 0.0 s, over its budget of None s.'])
+        self.assertEqual(checked({**self.found, 'phases': []}, self.base), ['The receipt times no phase.'])
+        # Against Excel's own table the stand-in's three phases are not the nine of an Excel run.
+        self.assertEqual(digits.verify(self.found, self.base, classes=SMALL),
+                         [f'The receipt times the phases {named}, not {", ".join(digits.EXCEL_TIMED)}.'])
+
+    def test_a_repeated_line_or_a_cell_below_the_sample_does_not_verify(self) -> None:
+        out = self.copy()
+        edit_line(out / digits.SESSION / 'back_cells.txt', 70, lambda line: [line, line])
+        found = rescored(self.found, out)
+        self.assertEqual((found['channels']['M2']['repeated'], totals(found['channels']['M2'])['exact']), (1, 2_001))
+        self.assertEqual(checked(found, out), ['M2: 1 values repeated.'])
+        out = self.copy()
+        set_cells(out / digits.SAVE1, {digits.SCRATCH: {2_002: '1'}})
+        found = rescored(self.found, out)
+        self.assertEqual((found['channels']['M4-scratch']['extra'], totals(found['channels']['M4-scratch'])['exact'],
+                          found['channels']['M4-written']['extra']), (1, 2_001, 0))
+        self.assertEqual(checked(found, out), ['M4-scratch: 1 values extra.'])
+
+    def test_precision_as_displayed_that_was_not_read_verifies_only_outside_excel(self) -> None:
+        for said, excel, other in (('PrecisionAsDisplayed unread 438', [UNREAD], []),
+                                   ('PrecisionAsDisplayed 0', [], []),
+                                   ('PrecisionAsDisplayed 1', [UNREAD], [UNREAD]),
+                                   ('PrecisionAsDisplayed 0 or so', [UNREAD], [UNREAD]),
+                                   ('PrecisionAsDisplayed unread', [UNREAD], [UNREAD]),
+                                   ('', [UNREAD], [UNREAD])):
+            for phase in digits.PHASES:
+                with self.subTest(said=said, phase=phase):
+                    out = self.copy()
+                    (out / digits.SESSION / f'{phase}-start.txt').write_text(f'{said}\n', encoding='ascii')
+                    found = rescored(self.found, out)
+                    self.assertEqual(checked(found, out), excel)
+                    self.assertEqual(checked({**found, 'host': 'LibreOffice'}, out, host='LibreOffice'), other)
+
     def test_each_kind_of_damage_is_counted_by_channel_and_class(self) -> None:
         rows = digits.chosen(SMALL)
         sent = rows[39][1]
@@ -486,8 +537,7 @@ class Route(TestCase):
                          ['The saved run files do not say both macros finished as the receipt says.'])
         out = self.copy()
         (out / digits.SESSION / 'measure-start.txt').write_text('PrecisionAsDisplayed 1\n', encoding='ascii')
-        self.assertEqual(checked(rescored(self.found, out), out),
-                         ['A macro did not find full precision: set precision as displayed is on, or was not read.'])
+        self.assertEqual(checked(rescored(self.found, out), out), [UNREAD])
         out = self.copy()
         (out / digits.SAVE2).write_bytes((out / digits.SAVE1).read_bytes())
         found = rescored(self.found, out)
@@ -519,12 +569,18 @@ class Route(TestCase):
 
     def test_verify_summary(self) -> None:
         evidence = digits.summary(self.found)
-        self.assertEqual(digits.verify_summary(evidence, classes=SMALL), [])
-        self.assertEqual(digits.verify_summary(json.loads(json.dumps(evidence)), classes=SMALL), [])
+        timed = digits.timed(StandIn.phase_names, StandIn.budgets)
+        self.assertEqual(digits.verify_summary(evidence, classes=SMALL, budgets=timed), [])
+        self.assertEqual(digits.verify_summary(json.loads(json.dumps(evidence)), classes=SMALL, budgets=timed), [])
         self.assertEqual(digits.verify_summary({'state': 'not measured'}), ['The evidence is not a measurement.'])
-        self.assertEqual(digits.verify_summary(evidence), ['The evidence is not for the classes '
-                                                           + ', '.join(digits.CLASSES) + '.'])
-        self.assertEqual(digits.verify_summary({**evidence, 'host': 'LibreOffice'}, classes=SMALL),
+        self.assertEqual(digits.verify_summary(evidence, budgets=timed), ['The evidence is not for the classes '
+                                                                          + ', '.join(digits.CLASSES) + '.'])
+        edited = deepcopy(evidence)
+        edited['phases'][1].update(seconds=500.0, budget=9999.0)
+        self.assertEqual(digits.verify_summary(edited, classes=SMALL, budgets=timed),
+                         ['The receipt gives the phase measure a budget of 9999.0 s, not 60.0 s.'])
+        self.assertEqual(len(digits.verify_summary(evidence, classes=SMALL)), 1)
+        self.assertEqual(digits.verify_summary({**evidence, 'host': 'LibreOffice'}, classes=SMALL, budgets=timed),
                          ['The evidence is not a done run in Excel for Mac.'])
         out = self.copy()
         path = out / digits.SESSION / 'back_opened.txt'
@@ -533,15 +589,15 @@ class Route(TestCase):
         moved = digits.summary(rescored(self.found, out))
         self.assertEqual((len(moved['channels']['M3']['refused']), moved['channels']['M3']['refused_total']),
                          (digits.SHOWN, 2_001))
-        self.assertEqual(digits.verify_summary(moved, classes=SMALL),
+        self.assertEqual(digits.verify_summary(moved, classes=SMALL, budgets=timed),
                          ['M1 is gated: 0 values moved and 1 were refused.'])
         hidden = deepcopy(evidence)
         hidden['channels']['M2']['classes']['sample'].update(exact=1_971, moved=1)
-        self.assertEqual(digits.verify_summary(hidden, classes=SMALL),
+        self.assertEqual(digits.verify_summary(hidden, classes=SMALL, budgets=timed),
                          ['M2: the list of moved values does not match its count of 1.'])
         short = deepcopy(evidence)
         short['channels']['M2']['classes']['sample'].update(exact=1_971)
-        self.assertEqual(digits.verify_summary(short, classes=SMALL),
+        self.assertEqual(digits.verify_summary(short, classes=SMALL, budgets=timed),
                          ['M2: exact, moved and refused do not add up to the 1972 values of sample.'])
 
 

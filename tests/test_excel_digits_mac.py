@@ -32,6 +32,7 @@ from tempfile import TemporaryDirectory
 from typing import Any
 from unittest import TestCase, main
 from unittest.mock import patch
+from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
@@ -41,7 +42,7 @@ import excel_digits as digits
 import excel_digits_mac as mac
 import vba_lint
 from engine_state_mac import digest
-from test_excel_digits import SMALL, StandIn
+from test_excel_digits import SMALL, StandIn, totals
 from vba_modules import VbaModule
 
 STEPS = ['open', 'close', 'open', 'measure', 'save', 'close', 'open', 'readback', 'save', 'close']
@@ -49,6 +50,10 @@ PHASE_NAMES = ['probe', 'open-1', 'measure', 'save-1', 'close-1', 'open-2', 'rea
 CALC = 'EXCEL_DIGITS_CALC'
 # LibreOffice's Range.Value2 returns these two of the 2,001 changed (engine_state_calc.VALUE2_CHANGES).
 CALC_VALUE2 = {'2 -0.0': 'moved to 0.0', '28 1.0000000000000002': 'moved to 1.0'}
+# What LibreOffice's save leaves of the 2,001, in each column and as reopened.
+CALC_SAVED = {'exact': 706, 'moved': 1_295, 'refused': 0, 'cent_flips': 220, 'dollar_flips': 218}
+CALC_DIGITS = {'1': 12, '6': 8, '7': 43, '8': 209, '9': 237, '11': 1, '13': 14, '14': 137, '15': 1_334, '16': 4,
+               '17': 2}
 CALC_PINNED = '26.8.3'
 
 
@@ -128,8 +133,11 @@ class ExcelSteps(TestCase):
     def test_a_run_with_excel_already_open_asks_whether_a_workbook_is_open_first(self) -> None:
         fake = FakeExcel()
         fake.process = '41'
-        digits.run_route(self.out, fake.host(self.runs), classes=SMALL)
+        found = digits.run_route(self.out, fake.host(self.runs), classes=SMALL)
         self.assertEqual([call[0] for call in fake.calls], ['ready', *STEPS])
+        # The question is asked before the run begins: it is no phase of the run, and the receipt verifies.
+        self.assertEqual([phase['name'] for phase in found['phases']], [*PHASE_NAMES, 'scoring', 'whole'])
+        self.assertEqual(digits.verify(found, self.out, classes=SMALL, sources=mac.ExcelHost.sources), [])
         refused = FakeExcel(fail='ready#1', error='execution error: refused: Use an empty Excel session. (-2700)')
         refused.process = '41'
         with self.assertRaisesRegex(mac.ScriptError, 'Use an empty Excel session'):
@@ -172,6 +180,19 @@ class ExcelSteps(TestCase):
         found = digits.run_route(self.scratch / 'moved', host, classes=SMALL)
         self.assertEqual((found['outcome'], found['detail'], found['same_process']),
                          ('failed', 'ValueError: The run changed Excel processes.', False))
+
+    def test_a_process_that_changes_at_the_last_close_fails_the_run(self) -> None:
+        fake = FakeExcel()
+        def pid() -> str | None:
+            return None if not fake.calls else '41' if len(fake.calls) < len(STEPS) else '42'
+
+        host = mac.ExcelHost(send=fake.send, pid=pid, runs=self.runs, build=lambda opened: 'x')
+        found = digits.run_route(self.out, host, classes=SMALL)
+        self.assertEqual([call[0] for call in fake.calls], STEPS)
+        self.assertEqual((found['outcome'], found['step'], found['detail'], found['same_process']),
+                         ('failed', 'readback', 'ValueError: The run changed Excel processes.', False))
+        self.assertIn('The run did not stay in one host process.',
+                      digits.verify(found, self.out, classes=SMALL, sources=mac.ExcelHost.sources))
 
     def test_a_file_excel_refuses_to_open_is_a_refused_probe_and_a_script_refusal_is_a_failed_run(self) -> None:
         fake = FakeExcel(fail='open#1', error='execution error: Microsoft Excel got an error: file format (-50)')
@@ -258,8 +279,11 @@ class Timeouts(TestCase):
     def test_the_phase_timeouts(self) -> None:
         self.assertEqual(mac.TIMEOUTS, {'ready': 60, 'open': 60, 'close': 60, 'save': 60, 'measure': 120,
                                         'readback': 60})
-        self.assertEqual(mac.EXCEL_BUDGETS, {'probe': 30.0, 'open': 30.0, 'measure': 60.0, 'save': 30.0, 'close': 30.0,
-                                             'readback': 30.0})
+        self.assertEqual(digits.EXCEL_BUDGETS, {'probe': 30.0, 'open': 30.0, 'measure': 60.0, 'save': 30.0,
+                                                'close': 30.0, 'readback': 30.0})
+        self.assertEqual(list(digits.EXCEL_TIMED), [*PHASE_NAMES, 'scoring', 'whole'])
+        self.assertEqual(mac.CALC_TIMED, {'probe': 120.0, 'measure': 120.0, 'readback': 120.0, 'scoring': 30.0,
+                                          'whole': 300.0})
         script = mac.SCRIPT.read_text(encoding='ascii')
         self.assertEqual(re.findall(r'with timeout of (.+) seconds', script), ['limitSeconds'])
         self.assertIn('set limitSeconds to (item 4 of argv) as integer', script)
@@ -295,34 +319,102 @@ class Sources(TestCase):
             'Library/Containers/com.microsoft.Excel/Data/Documents/financial-model-runs'))
 
 
-class RouteInLibreOffice(TestCase):
-    """The whole route with LibreOffice in Excel's place, on the 2,001 doubles of parity rule 8. Opt-in."""
+class CalcSteps(TestCase):
+    """What the LibreOffice host does to a copy LibreOffice saved, checked without LibreOffice."""
 
-    def test_the_route_sees_the_movement_libreoffice_is_known_to_make(self) -> None:
+    def test_the_code_name_libreoffice_drops_is_written_back_and_no_cell_changes(self) -> None:
+        rows = digits.chosen(SMALL)
+        with TemporaryDirectory() as scratch:
+            book = digits.package(Path(scratch), rows)
+            self.assertFalse(mac.restore_code_name(book))
+            with ZipFile(book) as archive:
+                parts = {name: archive.read(name) for name in archive.namelist()}
+            self.assertEqual(parts['xl/workbook.xml'].count(b' codeName="ThisWorkbook"'), 1)
+            parts['xl/workbook.xml'] = parts['xl/workbook.xml'].replace(b' codeName="ThisWorkbook"', b'')
+            book.unlink()
+            with ZipFile(book, 'x') as output:
+                for name, content in parts.items():
+                    output.writestr(name, content)
+            self.assertTrue(mac.restore_code_name(book))
+            with ZipFile(book) as archive:
+                after = {name: archive.read(name) for name in archive.namelist()}
+            self.assertEqual(list(after), list(parts))
+            self.assertEqual([name for name in parts if after[name] != parts[name]], ['xl/workbook.xml'])
+            self.assertIn(b'codeName="ThisWorkbook"', after['xl/workbook.xml'])
+            self.assertEqual(digits.check_packaged(book, rows), [])
+            self.assertFalse(mac.restore_code_name(book))
+
+
+class RouteInLibreOffice(TestCase):
+    """The whole route with LibreOffice in Excel's place, on the 2,001 doubles of parity rule 8. Opt-in.
+
+    This is the one place the workbook's own ``ExcelDigits`` module runs outside Excel. The
+    figures pinned for LibreOffice 26.8.3 were observed there on 2026-12-17.
+    """
+
+    def setUp(self) -> None:
         if os.environ.get(CALC) != '1':
             self.skipTest(f'the LibreOffice route of the 17-digit measurement is opt-in: set {CALC}=1')
         if parity.SOFFICE is None:
             self.fail(f'{CALC}=1 and soffice was not found (set SOFFICE_BIN).')
+
+    def test_the_route_sees_the_movement_libreoffice_is_known_to_make(self) -> None:
         with TemporaryDirectory(prefix='excel-digits-calc-') as scratch:
             out = Path(scratch).resolve() / 'out'
             found: dict[str, Any] = digits.run_route(out, mac.CalcHost(), classes=SMALL)
             print('\n' + digits.table(found), end='')
             self.assertEqual(digits.verify(found, out, host=mac.LIBREOFFICE, classes=SMALL,
-                                           sources=mac.CalcHost.sources), [])
+                                           sources=mac.CalcHost.sources, budgets=mac.CALC_TIMED), [])
         channels = found['channels']
-        for name in ('M1', 'M7'):
-            self.assertEqual(sum(count['exact'] for count in channels[name]['classes'].values()), 2_001)
+        for name in ('M1', 'M7', 'M10', 'M11'):
+            self.assertEqual(totals(channels[name])['exact'], 2_001, name)
         self.assertTrue(channels['M6']['exact'])
+        self.assertEqual([found['macros'][f'{phase}_start'] for phase in digits.PHASES], [digits.FULL_PRECISION] * 2)
         saved = channels['M4-written']
-        moved = sum(count['moved'] for count in saved['classes'].values())
-        self.assertGreater(moved, 0)
-        if CALC_PINNED in found['host_build']:
-            self.assertEqual({edge: state for edge, state in channels['M3']['edges'].items() if state != 'exact'},
-                             CALC_VALUE2)
-            self.assertEqual(sum(count['moved'] for count in channels['M3']['classes'].values()), 2)
-            self.assertEqual(saved['edges']['2 -0.0'], 'moved to 0.0')
-        else:
+        self.assertGreater(totals(saved)['moved'], 0)
+        if CALC_PINNED not in found['host_build']:
             print(f'Another LibreOffice than {CALC_PINNED}: the counts above are printed, not pinned.')
+            return
+        # Writing a cell moves two edges; reading the exact text of the file moves none.
+        self.assertEqual({edge: state for edge, state in channels['M2']['edges'].items() if state != 'exact'},
+                         CALC_VALUE2)
+        self.assertEqual((totals(channels['M2'])['moved'], totals(channels['M3'])['exact']), (2, 2_001))
+        # The save keeps 15 digits: both columns alike, and the reopened cells are the saved text.
+        for name in ('M4-written', 'M4-scratch', 'M5-written', 'M5-scratch'):
+            self.assertEqual(totals(channels[name]), CALC_SAVED, name)
+        self.assertEqual(saved['digits'], CALC_DIGITS)
+        self.assertEqual((saved['shortest'], saved['edges']['2 -0.0']), (706, 'moved to 0.0'))
+        self.assertEqual(channels['M5-written']['own_text'], {'cells': 2_001, 'read_as_float_of_text': 2_001})
+        # Line Input ends a line at LF too, unlike the model of Excel for Mac; Print # ends its line with LF.
+        lines = channels['M6']
+        self.assertEqual(([name for name, entry in lines['files'].items() if not entry['pieces_as_expected']],
+                          lines['print_end']), (['lf', 'mixed'], 'LF'))
+        self.assertEqual(found['fallbacks'], [])
+
+    def test_the_macro_refuses_a_workbook_that_rounds_to_what_it_displays(self) -> None:
+        rows = digits.chosen(('edge',))
+        host = mac.CalcHost()
+        with TemporaryDirectory(prefix='excel-digits-calc-') as scratch:
+            folder = Path(scratch).resolve()
+            digits.write_session(folder, rows)
+            book = digits.package(folder, rows)
+            with ZipFile(book) as archive:
+                parts = {name: archive.read(name) for name in archive.namelist()}
+            self.assertEqual(parts['xl/workbook.xml'].count(b'<calcPr '), 1)
+            parts['xl/workbook.xml'] = parts['xl/workbook.xml'].replace(b'<calcPr ', b'<calcPr fullPrecision="0" ')
+            book.unlink()
+            with ZipFile(book, 'x') as output:
+                for name, content in parts.items():
+                    output.writestr(name, content)
+            try:
+                host.measure(book, folder)
+            finally:
+                if host.scratch is not None:
+                    host.scratch.cleanup()
+            state = digits.phase_state(folder)
+            self.assertEqual((state['measure_start'], state['measure'], state['measure_error']),
+                             ('PrecisionAsDisplayed 1', 'failed', 'Error 20720: Set precision as displayed is on.'))
+            self.assertFalse((folder / 'back_transport.txt').exists())
 
 
 if __name__ == '__main__':

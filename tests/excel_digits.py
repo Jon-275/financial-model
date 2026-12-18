@@ -27,7 +27,10 @@ D4  The transport channels M1, M7 and M6 are gated: one moved or refused value, 
 D5  The other channels are measured, not gated.
 D7  ``verify`` recomputes every count, list, flip and digit histogram from the files saved
     beside the receipt.
-D10 A phase over its budget does not verify.
+D6  A receipt from Excel verifies only when both macros read ``PrecisionAsDisplayed`` as
+    off. Another host, which has no such property, may say it was not read.
+D10 A phase over its budget does not verify. The budgets and the names of the phases come
+    from the host's table (``timed``), never from the receipt.
 """
 
 from __future__ import annotations
@@ -100,9 +103,21 @@ CHANNELS = ('M1', 'M7', 'M6', 'M2', 'M3', 'M10', 'M11', 'M4-written', 'M4-scratc
 PHASES = ('measure', 'readback')
 SCORING_BUDGET = 30.0
 WHOLE_BUDGET = 300.0
+# Seconds a phase of an Excel run may take in a receipt that verifies (D10), by the phase's name before its number.
+EXCEL_BUDGETS = {'probe': 30.0, 'open': 30.0, 'measure': 60.0, 'save': 30.0, 'close': 30.0, 'readback': 30.0}
+EXCEL_PHASES = ('probe', 'open-1', 'measure', 'save-1', 'close-1', 'open-2', 'readback', 'save-2', 'close-2')
+FULL_PRECISION = 'PrecisionAsDisplayed 0'
 SHOWN = 200
 
 Row = tuple[str, float]
+
+
+def timed(names: Sequence[str], budgets: Mapping[str, float]) -> dict[str, float]:
+    """The phases a done run times, in order, each with the seconds it may take (D10)."""
+    return {**{name: budgets[name.split('-')[0]] for name in names}, 'scoring': SCORING_BUDGET, 'whole': WHOLE_BUDGET}
+
+
+EXCEL_TIMED = timed(EXCEL_PHASES, EXCEL_BUDGETS)
 
 
 class TimedOut(Exception):
@@ -118,6 +133,7 @@ class Host(Protocol):
 
     name: str
     budgets: Mapping[str, float]
+    phase_names: tuple[str, ...]
     sources: tuple[Path, ...]
     phases: list[tuple[str, float]]
     same_process: bool
@@ -680,7 +696,7 @@ def run_route(out: Path, host: Host, *, classes: Sequence[str] = CLASSES) -> dic
     channels = score(rows, out / SESSION, out / SAVE1, out / SAVE2)
     now = time.monotonic()
     phases = [*host.phases, ('scoring', now - scoring), ('whole', now - began)]
-    budgets = {**host.budgets, 'scoring': SCORING_BUDGET, 'whole': WHOLE_BUDGET}
+    budgets = timed(host.phase_names, host.budgets)
     return {
         'commit': commit(), 'host': host.name, 'host_build': host.build() if step != 'prepare' else '',
         'macos_build': macos_build(), 'architecture': platform.machine(), 'locale': user_locale(),
@@ -690,7 +706,7 @@ def run_route(out: Path, host: Host, *, classes: Sequence[str] = CLASSES) -> dic
         'same_process': host.same_process, 'files': saved_digests(out),
         'outcome': 'done' if step == 'done' else 'failed', 'step': step, 'detail': detail,
         'macros': phase_state(out / SESSION), 'fallbacks': read_line(out / SESSION / 'fallback.txt').splitlines(),
-        'phases': [{'name': name, 'seconds': round(seconds, 1), 'budget': budgets.get(name.split('-')[0])}
+        'phases': [{'name': name, 'seconds': round(seconds, 1), 'budget': budgets.get(name)}
                    for name, seconds in phases],
         'channels': channels,
     }
@@ -732,18 +748,40 @@ def gate_problems(channels: Mapping[str, Any]) -> list[str]:
     return problems
 
 
-def budget_problems(phases: object) -> list[str]:
-    """Each phase over its budget, or without one (D10)."""
-    if not isinstance(phases, list) or not phases:
+def budget_problems(phases: object, budgets: Mapping[str, float]) -> list[str]:
+    """Where the timed phases are not the host's, state another budget than the host's table, or pass it (D10)."""
+    if not isinstance(phases, list) or not phases or not all(isinstance(phase, dict) for phase in phases):
         return ['The receipt times no phase.']
-    return [f'The phase {phase.get("name")} took {phase.get("seconds")} s, over its budget of {phase.get("budget")} s.'
-            for phase in phases if not isinstance(phase.get('budget'), (int, float))
-            or not isinstance(phase.get('seconds'), (int, float)) or phase['seconds'] > phase['budget']]
+    names = [str(phase.get('name')) for phase in phases]
+    problems = []
+    if names != list(budgets):
+        problems.append(f'The receipt times the phases {", ".join(names)}, not {", ".join(budgets)}.')
+    for phase in phases:
+        name, seconds, budget = phase.get('name'), phase.get('seconds'), budgets.get(str(phase.get('name')))
+        if name in budgets and phase.get('budget') != budget:
+            problems.append(f'The receipt gives the phase {name} a budget of {phase.get("budget")} s, not {budget} s.')
+        elif budget is None or not isinstance(seconds, (int, float)) or seconds > budget:
+            problems.append(f'The phase {name} took {seconds} s, over its budget of {budget} s.')
+    return problems
+
+
+def full_precision(start: str, host: str) -> bool:
+    """True when a macro's start line says it found full precision (D6).
+
+    Excel has to say ``PrecisionAsDisplayed 0``. Another host has no such property, so there
+    the line may also say it was not read, with the error number the host raised.
+    """
+    words = start.split(' ')
+    return start == FULL_PRECISION or (host != EXCEL and len(words) == 3 and words[2].isdigit()
+                                       and words[:2] == ['PrecisionAsDisplayed', 'unread'])
 
 
 def verify(found: Mapping[str, Any], out: Path, *, host: str = EXCEL, classes: Sequence[str] = CLASSES,
-           sources: Sequence[Path] = ()) -> list[str]:
-    """What is wrong with a receipt and the files beside it, for this commit; an empty list when nothing is."""
+           sources: Sequence[Path] = (), budgets: Mapping[str, float] = EXCEL_TIMED) -> list[str]:
+    """What is wrong with a receipt and the files beside it, for this commit; an empty list when nothing is.
+
+    ``budgets`` is the host's own table of timed phases (``timed``): Excel's unless another is given.
+    """
     problems: list[str] = []
     rows = chosen(classes)
     if found.get('host') != host:
@@ -764,7 +802,7 @@ def verify(found: Mapping[str, Any], out: Path, *, host: str = EXCEL, classes: S
     for name in ('host_build', 'macos_build', 'architecture', 'locale'):
         if not found.get(name):
             problems.append(f'The receipt names no {name}.')
-    problems.extend(budget_problems(found.get('phases')))
+    problems.extend(budget_problems(found.get('phases'), budgets))
     if not (out / SESSION).is_dir():
         return [*problems, f'The evidence folder holds no {SESSION} folder beside the receipt.']
     if found.get('files') != saved_digests(out) or not all(saved_digests(out).values()):
@@ -772,7 +810,7 @@ def verify(found: Mapping[str, Any], out: Path, *, host: str = EXCEL, classes: S
     macros = phase_state(out / SESSION)
     if found.get('macros') != macros or any(macros[phase] != 'done' for phase in PHASES):
         problems.append('The saved run files do not say both macros finished as the receipt says.')
-    elif any('PrecisionAsDisplayed 1' in macros[f'{phase}_start'] or not macros[f'{phase}_start'] for phase in PHASES):
+    elif not all(full_precision(macros[f'{phase}_start'], host) for phase in PHASES):
         problems.append('A macro did not find full precision: set precision as displayed is on, or was not read.')
     left_out = edge_indexes(rows) if str(found.get('probe')).startswith('refused') else []
     if found.get('left_out') != len(left_out):
@@ -806,7 +844,8 @@ def summary(found: Mapping[str, Any]) -> dict[str, Any]:
             'channels': channels}
 
 
-def verify_summary(evidence: Mapping[str, Any], *, host: str = EXCEL, classes: Sequence[str] = CLASSES) -> list[str]:
+def verify_summary(evidence: Mapping[str, Any], *, host: str = EXCEL, classes: Sequence[str] = CLASSES,
+                   budgets: Mapping[str, float] = EXCEL_TIMED) -> list[str]:
     """What is wrong with a summary as evidence of a verified run; an empty list when nothing is."""
     problems: list[str] = []
     if evidence.get('state') != 'measured':
@@ -815,7 +854,7 @@ def verify_summary(evidence: Mapping[str, Any], *, host: str = EXCEL, classes: S
         problems.append(f'The evidence is not a done run in {host}.')
     if evidence.get('classes') != list(classes):
         problems.append(f'The evidence is not for the classes {", ".join(classes)}.')
-    problems.extend(budget_problems(evidence.get('phases')))
+    problems.extend(budget_problems(evidence.get('phases'), budgets))
     channels = evidence.get('channels')
     if not isinstance(channels, dict) or list(channels) != list(CHANNELS):
         return [*problems, f'The evidence does not hold the {len(CHANNELS)} channels in order.']
