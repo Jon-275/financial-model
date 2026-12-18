@@ -9,15 +9,15 @@ Option Explicit
 ' exact transport, so the kernel reads the same arrays on both routes. Reading a cell as
 ' a type it does not hold is an error, never a silent zero.
 
-Private Const BLOCK_LIMIT As Long = 8
+Private Const BLOCK_LIMIT As Long = 9
 Private Const CELL_LIMIT As Long = 1000000
 
 Private mBlockTotal As Long
 Private mCellTotal As Long
-Private mLabel(1 To 8) As String
-Private mRows(1 To 8) As Long
-Private mColumns(1 To 8) As Long
-Private mStart(1 To 8) As Long
+Private mLabel(1 To 9) As String
+Private mRows(1 To 9) As Long
+Private mColumns(1 To 9) As Long
+Private mStart(1 To 9) As Long
 Private mKind() As Long
 Private mNumber() As Double
 Private mText() As String

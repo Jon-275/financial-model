@@ -38,19 +38,20 @@ example are checked. The two development notes that law fixtures cite by line nu
 are the exception: a change to either runs the workbook jobs. The base
 branch's copy of `tools/workbook_ci_scope.py` decides the route, so on an
 integration branch the documentation route starts once that branch holds
-this rule. Until then every pull request into it runs the four core jobs.
+this rule. Until then every pull request into it runs the five core jobs.
 Workbook code, tests, workflows, release files, and
-other changes run all 6 workbook jobs on the verified test merge. The
+other changes run all 7 workbook jobs on the verified test merge. The
 workflow has two more jobs, which run on every route: `scope` chooses the
 route and `workbook` reports the required result.
-Any other pull request into an `integration/<version>` branch runs only the four
+Any other pull request into an `integration/<version>` branch runs only the five
 core jobs: the current workbook builds (`fresh_workbooks`), workbook structure
 and reports (`structure_and_reports`), the published workbook calculations
-(`published_workbook_calc`), and the active six-state workbook
+(`published_workbook_calc`), the VBA facts against Python in Calc
+(`engine_facts_calc`), and the active six-state workbook
 (`release_workbook`). Their result is named
 `Integration workbook checks`, so a pull request retargeted to `main` has
 no passing `Workbook checks` until a new run. The pull request that
-merges the integration branch into `main` runs all 6: the four core jobs,
+merges the integration branch into `main` runs all 7: the five core jobs,
 `input_validation` and `inputs_and_healthcare`.
 A checkout that fails to match the GitHub event fails the required
 result before any of the full workbook jobs start.
@@ -524,7 +525,7 @@ but the test entry, or a listed module with no file that is not marked as not wr
 cannot suppress a finding. What it leaves out is counted and named:
 
 - **Left to review: 13 rules** (2, 3, 5, 8, 9, 10, 12, 13, 14, 16, 17, 19, 23). `--review-sites`
-  lists each place a reviewer must read: 117 sites in the 14 modules today (80 in the ten engine
+  lists each place a reviewer must read: 125 sites in the 14 modules today (88 in the ten engine
   modules, 37 in the four harness modules).
 - **Not written yet: 0 modules.** All ten engine modules and all four harness modules have a file.
 - **Excluded: the old runner,** `MarketRiskRunner` (`RunMarketRisk.bas`). The rules would find 54
@@ -557,14 +558,15 @@ cases run in headless LibreOffice on every pull request and in Excel for Mac whe
 | `test_engine_state_mac` | The Mac driver sends each case's steps in order and closes the workbook on every exit. A receipt verifies only for this commit, these sources and every case passed. Excel is not started (15 tests). | Python |
 | `test_engine_state_calc` | The 18 run-state cases on the fixture workbook. The sheet reader loads each cell as its own type. A cell of every kind shows the context marker of the kind the reader loads. A workbook from another engine version is refused. Every ledger is written by some case (22 tests). | Calc |
 | `test_engine_status_formulas` | The `none`, `current` and `stale` status formulas, and the market batch following the base. What a LibreOffice save does to exact numbers (3 tests). | Calc |
-| `test_engine_facts_export` | The registry `contracts/engine_facts.json` lists every field of the engine's facts in order with its kind, and the two generated files of constants are fresh. The facts fixture: its 67 households (52 recorded, 3 older-layout, 12 constructed) and every count, computed by the exporter and pinned; every household reloaded from its files gives the same inputs and recomputes the same facts bit for bit; every exported field varies or is named as constant with its reason; each federal policy value is read from the year's quote; the constructed households change only the rows they name and hold negative zero, subnormal values, the smallest double, the largest amounts the money-input cap admits, every household and filing code and every entered coverage choice for each person; the households built for one rule each hold what the rule needs (an asset mix that rounds differently in reverse order, surcharges that depend on their grouping, a rate step that is a tie, an owner at each bound of the early-withdrawal window, the unpublished tax tables for a single and a joint filer); Python's answer to each of the 29 refusal cases is pinned, 24 of them refusals, and no household holds an input the new refusals refuse; all 103 seeded VBA mutants are defined against the modules as written and named to end as caught by field (80), by values written under other keys (1) or by a refusal (1), equivalent (12) or a gap (9), and the review's verdict fails for each one that ends another way; the lines and branch arms of `facts.py` and `plan_inputs.py` that neither a household nor a refusal case runs are named by rule. In Calc, the VBA facts modules (`EnginePlan`, `EngineFacts`, `EnginePolicy`, with the harness module `ParityFacts`) run every household, and all 608,456 values equal Python's bit for bit, none missing, extra or repeated, within the 300-second limit, and the 29 refusal cases are answered as Python answers them; 31 seeded VBA mutants, at least one for each rule class, each fail by the fields they move in exactly the households named, so a household that alone catches a mutant cannot leave the fixture unnoticed; the VBA facts answer every refusal case as Python does (a rate or an entered rate that is not finite or not above -100%, a coverage choice that is not a whole number from 0 to 4, an account owner that is not 1 or 2, an opening year before 2026, a price path of the wrong length, a blank or text where a number belongs), and four wrong ports of a refusal each change exactly the cases named; with `ENGINE_FACTS_ALL_MUTANTS=1` the review run takes all 103 mutants over the whole fixture (about an hour; skipped by name otherwise). A stand-in host shows that only that result passes. No value of the extreme household can overflow: the money-input cap bounds an entry at 10^12 and a year's one-time expenses at 8 x 10^12, every such amount meets one index below 2, and each result stays below 10^14 (Excel's VBA stops on an overflow where Python and LibreOffice give infinity). The block order of `EnginePlan` is the generated one (4 tests in Calc; 34 tests that need no Calc). | Python; Calc for 4 |
-| `test_engine_facts_mac` | The Mac facts route up to Excel itself: the packaged workbook holds every engine and harness module as written; the fixture has the pinned 67 households, 608,456 values and 29 refusal cases, and its digest changes with one byte of any file, a refusal file included; on a stand-in host that writes the expected values the receipt passes `--verify`, while one bit changed counts as differing and a dropped line as missing; `--verify` refuses a receipt from another host, of another commit, with a value differing, a count short, a module changed since, a household that stopped with an error, or a refusal case answered differently from Python or not at all, and recomputes the refusal answers from the saved files; the Excel host opens the exact file, runs the facts mode and always closes the workbook. In Calc, the whole route with LibreOffice in Excel's place: every value equal and only the host refused; a household that stops with an error is named and the others still compare, and the refusal cases are still answered (16 tests that need no Calc; 2 in Calc). | Python; Calc for 2 |
+| `test_engine_facts_export` | The registry `contracts/engine_facts.json` lists every field of the engine's facts in order with its kind, and the two generated files of constants are fresh. The facts fixture: its 71 households (52 recorded, 3 older-layout, 12 constructed, 4 with confirmed payroll) and every count, computed by the exporter and pinned; every household reloaded from its files gives the same inputs and recomputes the same facts bit for bit; every exported field varies or is named as constant with its reason; each federal policy value is read from the year's quote; the constructed households change only the rows they name and hold negative zero, subnormal values, the smallest double, the largest amounts the money-input cap admits, every household and filing code and every entered coverage choice for each person; the households built for one rule each hold what the rule needs (an asset mix that rounds differently in reverse order, surcharges that depend on their grouping, a rate step that is a tie, an owner at each bound of the early-withdrawal window, the unpublished tax tables for a single and a joint filer); Python's answer to each of the 29 refusal cases is pinned, 24 of them refusals, and no household holds an input the new refusals refuse; all 119 seeded VBA mutants are defined against the modules as written and named to end as caught by field (93), by values written under other keys (1) or by a refusal (4), equivalent (12) or a gap (9), and the review's verdict fails for each one that ends another way; the lines and branch arms of `facts.py` and `plan_inputs.py` that neither a household nor a refusal case runs are named by rule. In Calc, the VBA facts modules (`EnginePlan`, `EngineFacts`, `EnginePolicy`, with the harness module `ParityFacts`) run every household, and all 656,842 values equal Python's bit for bit, none missing, extra or repeated, within the 300-second limit, and the 29 refusal cases are answered as Python answers them; 31 seeded VBA mutants, at least one for each rule class, each fail by the fields they move in exactly the households named, and 13 payroll mutants, at least one for each payroll amount, do the same on the 4 payroll households, so a household that alone catches a mutant cannot leave the fixture unnoticed; the VBA facts answer every refusal case as Python does (a rate or an entered rate that is not finite or not above -100%, a coverage choice that is not a whole number from 0 to 4, an account owner that is not 1 or 2, an opening year before 2026, a price path of the wrong length, a blank or text where a number belongs), and four wrong ports of a refusal each change exactly the cases named; with `ENGINE_FACTS_ALL_MUTANTS=1` the review run takes all 119 mutants over the whole fixture (about an hour; skipped by name otherwise). A stand-in host shows that only that result passes. No value of the extreme household can overflow: the money-input cap bounds an entry at 10^12 and a year's one-time expenses at 8 x 10^12, every such amount meets one index below 2, and each result stays below 10^14 (Excel's VBA stops on an overflow where Python and LibreOffice give infinity). The block order of `EnginePlan` is the generated one (4 tests in Calc; 34 tests that need no Calc). | Python; Calc for 4 |
+| `test_engine_payroll_facts` | Confirmed payroll in the VBA facts (K-3p). The `Payroll` block holds everything a payroll value depends on: values computed from the block and the facts alone equal the ones `AnnualModel` binds from the receipts, bit for bit. Payroll values exist under a confirmed year only, 14 a year and path, and the confirmed years are the working years. A money cell is whole cents below 10^15, and the exporter refuses any other amount. The wage rule the VBA engine uses gives the cents of `annual_payroll._cents` on 40,468 wages, the half-cent bounds and their neighbours among them, where rounding the double's product by 100 differs on 656 of 20,234; both engines refuse a wage of a trillion dollars or more. Each of 22 changed receipts is refused by Python with its one reason, and 2 changed blocks by the Python reader; the cases that isolate one condition of a check are accepted once that condition is undone. In Calc, the VBA facts refuse the same 22 and the same 2 with the same reason, refuse 2 amounts only VBA can meet (half a cent, sixteen digits) and do not refuse the unchanged household; 9 wrong ports of a check, each with one condition dropped or read from the other owner, change exactly the answers named; 4 seeded VBA mutants that break a check or read a blank each stop the households they break, by name (2 tests in Calc; 7 tests that need no Calc). | Python; Calc for 2 |
+| `test_engine_facts_mac` | The Mac facts route up to Excel itself: the packaged workbook holds every engine and harness module as written; the fixture has the pinned 71 households, 656,842 values and 29 refusal cases, and its digest changes with one byte of any file, a refusal file included; on a stand-in host that writes the expected values the receipt passes `--verify`, while one bit changed counts as differing and a dropped line as missing; `--verify` refuses a receipt from another host, of another commit, with a value differing, a count short, a module changed since, a household that stopped with an error, or a refusal case answered differently from Python or not at all, and recomputes the refusal answers from the saved files; the Excel host opens the exact file, runs the facts mode and always closes the workbook. In Calc, the whole route with LibreOffice in Excel's place: every value equal and only the host refused; a household that stops with an error is named and the others still compare, and the refusal cases are still answered (16 tests that need no Calc; 2 in Calc). | Python; Calc for 2 |
 | `test_engine_kernel_parity` | Every input block passes the typed store unchanged. A cell read as another type is an error. The four kernel modes fail only because the kernel is not built (9 tests in Calc, 4 of them expected failures). The assertions of the four red tests pass only for the right files (6 tests that need no Calc). | Calc for 9 |
 
 ```sh
 python3 tools/vba_lint.py
 PYTHONPATH=tools:tests python3 -m unittest test_vba_lint test_engine_packaging test_engine_fixture test_engine_parity test_engine_skeleton test_engine_state_mac
-PYTHONPATH=tools:tests python3 -m unittest test_engine_facts_export test_engine_facts_mac
+PYTHONPATH=tools:tests python3 -m unittest test_engine_facts_export test_engine_payroll_facts test_engine_facts_mac
 ENGINE_PARITY_REQUIRE_CALC=1 PYTHONPATH=tools:tests python3 -m unittest test_engine_parity test_engine_state_calc test_engine_status_formulas test_engine_kernel_parity
 PYTHONPATH=tools:tests python3 tests/engine_parity.py --count 100000
 python3 tools/engine_fields.py --check
@@ -572,15 +574,19 @@ python3 tests/parity_fields.py
 ```
 
 The first two lines need no LibreOffice, and the `structure_and_reports` job runs them: 176 tests. The third line
-needs LibreOffice for 6 of its 56 tests. `structure_and_reports` runs it without LibreOffice, where the 6 are
-skipped by name, and `published_workbook_calc` runs 3 of the 4 of `test_engine_facts_export` with
+needs LibreOffice for 8 of its 65 tests. `structure_and_reports` runs it without LibreOffice, where the 8 are
+skipped by name, and `engine_facts_calc`, a job of its own, runs 3 of the 4 of `test_engine_facts_export` with
 `ENGINE_PARITY_REQUIRE_CALC=1` (`-k FactsInLibreOffice`; the fourth is the review run of every seeded
 mutant, which needs `ENGINE_FACTS_ALL_MUTANTS=1`; no CI job sets it, and it is run by hand after a change
-to the fixture or a facts module), and the household that stops in
+to the fixture or a facts module), the 2 of `test_engine_payroll_facts` (`-k PayrollInLibreOffice`),
+and the household that stops in
 `test_engine_facts_mac` (`-k test_a_household_that_stops`). The whole Mac route in LibreOffice repeats the
 facts parity, so CI leaves it to a local run. The facts parity prints its count and its time: on a Mac
-running other work the 67 households took 99 seconds, the 31 mutants on their 16 households about 13
-minutes in all (24 seconds each), and the facts run of the whole route in LibreOffice 150 seconds. On a quiet Mac the 62
+running other work the 71 households took 81.8 seconds, the whole module, with its 31 mutants on 16
+households and its 13 payroll mutants on 4, 1,110 seconds, and the facts run of the whole route in
+LibreOffice 80.8 seconds. The three take about 21 minutes in Calc on a Mac, so they have their own job
+(60-minute limit): `published_workbook_calc` took 79.4 of its 90 minutes on the hosted runner without
+them (run 49994636277). On a quiet Mac the 62
 households of the fixture before took 61 seconds and its 23 mutants on 10 households about 9 seconds each.
 Without `soffice` the 13 Calc tests of `test_engine_parity` are skipped and each skip names its
 reason. One test of `test_engine_fixture` is also skipped on a file system that tells casings apart,
@@ -732,6 +738,16 @@ second argument on a tie, the spouse's dental premium priced for the primary, th
 from the legacy Medicare count, and a price index one year short. The first two are caught only by
 the signed-zero household.
 
+Four households have confirmed payroll, which the Python engine takes as a dated receipt for every
+working year. The fixture writes the receipts as an optional ninth input block, `Payroll`, in whole
+cents, and each confirmed year holds 14 payroll values. Thirteen of the seeded mutants change one
+payroll amount each and fail by the payroll values they move, on the four payroll households
+alone. A change that breaks a check or reads a blank cell, the short price index among them, stops
+a payroll household with a reason instead, so the payroll households are not among the 16 the
+other pinned mutants run on; those four changes, the refusal cases and the nine wrong ports of a
+check are in `test_engine_payroll_facts`. The review run takes a payroll mutant past the 16
+households, where it passes, to the whole fixture.
+
 ### The tests that stay red until the kernel exists
 
 Four tests in `test_engine_kernel_parity` are expected failures, and the test runner counts them:
@@ -798,7 +814,7 @@ PYTHONPATH=tools:tests python3 tests/engine_facts_mac.py --verify scratch/engine
 ```
 
 The first command packages a test workbook (the fixture workbook with every engine module and the
-four harness modules), exports the facts fixture of all 67 households (about 21 MB) into a new
+four harness modules), exports the facts fixture of all 71 households (about 22 MB) into a new
 folder inside Excel's container, opens the workbook in Excel, calls `ParityFacts_RunIn` on that
 folder, closes the workbook without saving, compares every value with Python's and writes
 `receipt.json`. The facts read the fixture files through the typed store, as in LibreOffice; the
@@ -810,7 +826,7 @@ answered differently from Python; the first differences by
 household, path, year and field; each household that stopped with a run-time error, an overflow
 included, by household and path (a path's facts are built for every year at once, so an error
 names no year or field); and the time. `--verify` exits 0 only for a receipt from Excel for Mac of
-this commit and these files, with the run done, no household error, 67 households and 608,456
+this commit and these files, with the run done, no household error, 71 households and 656,842
 values compared, none differing, missing, extra or repeated, and the 29 refusal cases answered as
 Python answers them. With `--calc` in place of Excel
 the same route runs in headless LibreOffice; its receipt is refused only for its host.
