@@ -1067,7 +1067,7 @@ Each rule says how it is checked:
 - **Review**: a person reads the code.
 - **Review list**: `tools/vba_lint.py --review-sites` prints each place the lint cannot decide, by module, line and rule, and counts them. A person still reads each one.
 
-`tools/vba_lint.py` now holds the token lint and the raw-text scan. It leaves 13 rules to review in whole or in part: 2, 3, 5, 8, 9, 10, 12, 13, 14, 16, 17, 19 and 23. It runs on the ten engine modules and the four harness modules, 14 in all: 0 findings and 125 review sites (88 in the engine modules, 37 in the harness). Since K-3 the kernel-only rules have met financial code: the facts modules (`EnginePlan`, `EngineFacts`, `EnginePolicy`). The old runner is excluded: the rules would find 54 things there (rule 3: 5, rule 6: 1, rule 10: 3, rule 21: 40, casing: 5).
+`tools/vba_lint.py` now holds the token lint and the raw-text scan. It lists 13 rules left to review in whole or in part: 2, 3, 5, 8, 9, 10, 12, 13, 14, 16, 17, 19 and 23. The header fields of rule 21 are also left to review, and the list does not name them (see [rule 21 headers](#rule-21-headers)). It runs on the ten engine modules and the four harness modules, 14 in all: 0 findings and 125 review sites (88 in the engine modules, 37 in the harness). Since K-3 the kernel-only rules have met financial code: the facts modules (`EnginePlan`, `EngineFacts`, `EnginePolicy`). The old runner is excluded: the rules would find 54 things there (rule 3: 5, rule 6: 1, rule 10: 3, rule 21: 40, casing: 5).
 
 Rules marked "26.8 only" rest on behaviour seen in LibreOffice 26.8.3 on macOS. They have not been seen on the CI image.
 
@@ -1093,7 +1093,7 @@ Rules marked "26.8 only" rest on behaviour seen in LibreOffice 26.8.3 on macOS. 
 | 18 | Keep one source text for both hosts, in ASCII. The CI installer adds `Option VBASupport 1`; it is never in the Excel source (26.8 only). | Raw-text scan |
 | 19 | Do not time a single call. `Timer` counts whole seconds in LibreOffice (26.8 only) and ticks every 1/256 s in Excel for Mac. | Review |
 | 20 | Give every array explicit lower and upper bounds. No `Option Base`. | Token lint |
-| 21 | Every procedure has a header comment that says what it does. | Raw-text scan |
+| 21 | Every procedure has a header comment directly before it: what it does, a `Rule:` line, a `Source:` line and, for a step, a `Python:` line. See [rule 21 headers](#rule-21-headers). | Raw-text scan for the comment line; review for the fields until plan unit D-2a adds their check |
 | 22 | The engine opens no file and reads no environment variable: no `Environ`. Only the CI harness writes files. Excel for Mac confines file access to its own container folder. | Token lint for `Environ` and file statements in engine modules |
 | 23 | Size arrays for one path, not for the whole batch, so the engine fits the address space of 32-bit Excel. Untested: no 32-bit run exists. | Review |
 
@@ -1105,6 +1105,40 @@ Rules 15 and 16 after [parity rule 8](#parity-contract):
 - Rule 15's `Range.Value2` read returns what the cell holds. In a built workbook that is a number of at most 15 significant digits. In a `write_values` file that has not been re-saved, a headless LibreOffice macro reads the exact double (2,001 of 2,001).
 - The kernel does not round a number to 15 digits itself. The Python engine does not either: it takes the number from the saved cell text.
 - A formula comparison in LibreOffice is not a bit test. Parity is compared outside the sheet.
+
+### Rule 21 headers
+
+Every `Sub`, `Function` and `Property` of the engine and harness modules is directly preceded by a comment block:
+
+- one or more plain lines that say what it does;
+- one `Rule:` line: the rule it applies, in plain words;
+- one `Source:` line: one or more sources, separated by commas, each of a kind a test can resolve:
+  - `law:<id>`, an id in `tests/reference/law.json`;
+  - `table:<id>`, a `Tax_Tables` source-block id;
+  - `record:<anchor>`, an anchor in this record;
+  - `doc:<path>#<anchor>`, an anchor in a file under `docs/`.
+
+  A plain URL is not a source. A law rule cites at least one `law:` or `table:` item. A method or plumbing procedure cites a `record:` or `doc:` item.
+- for a step, one `Python:` line: the Python function or method the step ports, as `module:qualname` (for example `risk_engine.tax:TaxTables.for_year`). A step is a procedure named in the step register, `contracts/engine_steps.json`, which D-2a adds. Only a step has a `Python:` line.
+
+The text is ASCII (rule 18). New code is written to this form from plan unit K-5 on. For example:
+
+```vba
+' Every plan year's facts at full precision, from the loaded plan and its law cells.
+' Rule: both engines build the same facts by the same arithmetic, in the same order.
+' Source: record:parity-contract
+' Python: risk_engine.facts:plan_facts
+Public Sub EngineFacts_Build(ByVal onSamples As Boolean)
+```
+
+What the lint checks today: `tools/vba_lint.py` finds a procedure whose line directly before it is not a comment-only line with text. A bare `'` line, code with a comment after it and a blank line each count as no header. It does not read the fields yet. Until plan unit D-2a gives rule 21 a field check, the fields are checked by review, and four gaps stay open:
+
+- The lint's list of rules left to review does not name rule 21, although its fields are reviewed. The lint paragraph above says so.
+- No `table:` id exists until plan unit L-2b adds the `Tax_Tables` source blocks, so no header can cite one yet.
+- No step register exists until D-2a, so no test checks that a `Python:` line names a step or a function that exists.
+- Older code predates the form: the 14 linted modules hold 192 procedures: 0 have a `Rule:` line, 0 a `Source:` line and 44 a `Python:` line, and those 44 name the Python counterpart in free text, not as `module:qualname`. Plan unit D-2b gives them full headers, and drops the `Python:` line of each one that is not a registered step.
+
+The old runner, `RunMarketRisk.bas`, is not one of the 14 modules and is not held to this form: the lint finds 40 procedures there with no header comment, counts them and does not refuse them.
 
 ## How the VBA engine is checked (decision A9)
 

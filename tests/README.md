@@ -529,6 +529,10 @@ cannot suppress a finding. What it leaves out is counted and named:
 - **Left to review: 13 rules** (2, 3, 5, 8, 9, 10, 12, 13, 14, 16, 17, 19, 23). `--review-sites`
   lists each place a reviewer must read: 125 sites in the 14 modules today (88 in the ten engine
   modules, 37 in the four harness modules).
+- **Not in that list: the header fields of rule 21.** The lint checks only that a comment line
+  with text comes directly before each procedure. The `Rule:`, `Source:` and `Python:` fields are
+  checked by review until plan unit D-2a adds their check (see the record's
+  [rule 21 headers](../docs/decisions/engine-architecture.md#rule-21-headers)).
 - **Not written yet: 0 modules.** All ten engine modules and all four harness modules have a file.
 - **Excluded: the old runner,** `MarketRiskRunner` (`RunMarketRisk.bas`). The rules would find 54
   things there: 5 under rule 3, 1 under rule 6, 3 under rule 10, 40 under rule 21 and 5 casings.
