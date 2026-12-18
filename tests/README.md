@@ -301,8 +301,8 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   its exact amount, whole dollars of the total draw, both cents beside each jump it meets and
   every exhaustion point, paying at a margin of at least -1e-9), or the earliest best failed
   one; nothing bisects or searches cents. A year the walk cannot prove stops the run at that
-  year (`annual.YearNeedsReview`, holding the years before it; `run_risk` saves nothing, and
-  unit K-6 shows the earlier years in the workbook); a year past 2**53 cents is
+  year (`annual.YearNeedsReview`, holding the years before it; `run_risk` saves nothing; unit K-6,
+  not yet built, will show the earlier years in the workbook); a year past 2**53 cents is
   refused with `DrawAboveCentLimit`; an `Unfunded` year short by less than a cent now sets the
   shortfall age. The released grid search and the certified cent search live on only in the
   transitional module `tools/risk_engine/workbook_cent_requests.py`, which `annual.reconcile`
