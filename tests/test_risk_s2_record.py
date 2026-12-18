@@ -18,7 +18,7 @@ Invariants:
 5. The cap on money inputs (owner ruling of 2026-12-16, round 3) refuses nothing in any
    population: the base plans (the audit cases among them), the 2,000 release endings, the 33
    stress codes and the 312 price paths each run once, the refusals are counted per
-   population and must be 0, and those runs are the ones held to the record by hex.
+   population and must be 0, and those runs (at stage S2) are the ones held to the record by hex.
 """
 
 from __future__ import annotations
@@ -69,7 +69,7 @@ def with_s2(population: str, name: str, figures: moves.Parts) -> moves.Parts:
 
 @cache
 def engine_runs() -> dict[str, Any]:
-    """Run every population once on the engine at stage S2, counting per population what the money cap checked and refused.
+    """Run every population once on the engine at stage S2 (plain state classes put back), counting per population what the money cap checked and refused.
 
     The market runs are kept by ``precision_moves``, so the tests below compare these same runs
     with the record. A refusal is counted and the run left out, never raised past the count.

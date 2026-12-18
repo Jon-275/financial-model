@@ -170,7 +170,12 @@ def _oregon(state: SharedStateQuote) -> list[InventoryJump]:
 
 
 def _missouri(state: SharedStateQuote) -> list[InventoryJump]:
-    """Return the federal deduction tiers, the owner share percents and each owner's chart floors."""
+    """Return the federal deduction tiers, the owner share percents and each owner's chart floors.
+
+    The chart floors are on the measure the schedule reads (``state_schedules.missouri_schedules``):
+    taxable income divided by the year's scale, so each knot is the unscaled 2027 floor. Whether
+    the floor falls on a cent is judged in taxable dollars (floor x scale), where the draw meets it.
+    """
     scale = state.tax_index / (1 + state.inflation)
     found = _jumps('MissouriFederalDeductionTier', 'state_agi', tuple(float(bound) for bound in _FEDERAL_DEDUCTION_BOUNDS),
                    'left', (0.35, 0.25, 0.15, 0.05, 0.0))
@@ -182,10 +187,10 @@ def _missouri(state: SharedStateQuote) -> list[InventoryJump]:
     # The tax just below a floor, from the band below, against the next band's whole-dollar base.
     reached = [scale * (base + rate * (bound - low))
                for base, rate, low, bound in zip(_BASES, _RATES, (0, *_BOUNDS), _BOUNDS)]
-    # Each owner's chart is read on taxable income divided by the scale (``state_schedules._missouri``),
-    # the measure the quote notes, so each floor is listed unscaled; the step is in tax dollars.
+    # Each floor is listed unscaled, on the measure the quote notes; whether it falls on a cent is judged in
+    # taxable dollars (floor x scale); the step is in tax dollars.
     for rule, measure in owners:
-        found += [InventoryJump(rule, measure, float(bound), 'left', _on_cent(float(bound)),
+        found += [InventoryJump(rule, measure, float(bound), 'left', _on_cent(bound * scale),
                                 abs(scale * base - below) > schedule.JUMP, LAW[rule])
                   for bound, below, base in zip(_BOUNDS, reached, _BASES[1:])]
     return found

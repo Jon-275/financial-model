@@ -55,9 +55,10 @@ SEED = 20261216
 WINDOWS, WIDTH = 2, 300
 # Pinned: declared jumps with no step in the margin, by rule (J4).
 # The probe counts 1,820: these 1,811 and the 9 owner-share ends of UNDEFINED, which it counts as share jumps with no step.
-# Counted moves, all in mo-joint: Missouri owner-share ends with no step were 1,593 on the H3-1 branch's opening
-# states (mo-joint 560), 1,594 on stage S3's (its state arithmetic; mo-joint 561) and are 1,592 on stage S4's (the
-# walk's whole-dollar draws; mo-joint 559).
+# Counted moves, all in mo-joint: Missouri owner-share ends with no step were 1,593 at stage S2 (mo-joint 560, with
+# 8 undefined), 1,594 on stage S3's opening states (one state form moves the piece ends by a few units in the last
+# place: mo-joint 2054 and 2055 leave UNDEFINED and 2056 joins it; mo-joint 561, with 7 undefined) and are 1,592 on
+# stage S4's (the walk's whole-dollar draws; mo-joint 559, with 9 undefined). The 1,820 the probe prints never changes.
 NO_STEP = {'MissouriFederalDeductionTier': 191, 'MissouriOwnerShare': 1592, 'OregonCapTier': 14, 'MarketplaceBands': 14}
 # Pinned: the same 1,811 named by rule and household; NO_STEP_DIGEST is the SHA-256 of their sorted list, one line
 # (household, year, pass, rule, piece end) each, as ``no_step_named`` builds it.
