@@ -12,11 +12,10 @@ from state_policy import (
 )
 
 from .california_exemption import CaliforniaExemptionPolicy
-from .funding_domain import FundingCutoff
 from .kansas_tax import KansasTaxQuote, resolve_kansas_year
 from .shared_state_quote import SHARED_POLICIES, SharedStateQuote
 from .state_quote import (
-    CaliforniaQuote, KansasFacts, KansasQuote, LegacyGrid, NoStateIncomeTax, SharedHousehold, StateQuote,
+    CaliforniaQuote, KansasFacts, KansasQuote, NoStateIncomeTax, SharedHousehold, StateQuote,
     StateQuoteRequest,
 )
 from .tax_charts import _Brackets, _closing_loss
@@ -129,8 +128,11 @@ class TaxResult:
     kansas: KansasTaxQuote | None = None
 
 
-def _bad_rates(rates: tuple[float, ...]) -> bool:
-    """True when any marginal rate is not a finite, non-negative number."""
+def bad_rates(rates: tuple[float, ...]) -> bool:
+    """True when any marginal rate is not a finite, non-negative number.
+
+    Used only by the certified cent search (``workbook_cent_requests``); unit K-5 deletes it with that module.
+    """
     return any(not isfinite(rate) or rate < 0 for rate in rates)
 
 
@@ -235,7 +237,11 @@ class YearTax:
         )
 
     def marketplace_magi_at_agi(self, federal_agi: float, inputs: TaxInputs) -> float:
-        """Invert the taxable Social Security schedule to translate an AGI cutoff."""
+        """Invert the taxable Social Security schedule to translate an AGI cutoff.
+
+        Used only by the certified cent search (``workbook_cent_requests``) and the test-side
+        jump inventory; unit K-5 deletes it with that module unless the inventory still reads it.
+        """
         social, exempt = inputs.social_security, inputs.tax_exempt_interest
         if social <= 0 or self._ss_high_rate <= 0:
             return federal_agi + social + exempt
@@ -259,12 +265,15 @@ class YearTax:
         return target - capped_benefit + .5 * social
 
     def certify_federal_search(self, *, marketplace: bool) -> None:
-        """Refuse federal charts or Marketplace bands the certified search cannot bound."""
+        """Refuse federal charts or Marketplace bands the certified search cannot bound.
+
+        Used only by the certified cent search (``workbook_cent_requests``); unit K-5 deletes it with that module.
+        """
         rates = (
             *self._ordinary.rates, *self._gains.rates,
             self._niit_rate, self._amt_phaseout_rate, self._amt_rate, self._amt_upper_rate,
         )
-        if (_bad_rates(rates)
+        if (bad_rates(rates)
                 or not 0 <= self._ss_low_rate <= self._ss_high_rate <= 1
                 or not isfinite(self._ss_low) or not isfinite(self._ss_high) or self._ss_low > self._ss_high
                 or any(left > right for left, right in zip(self._gains.rates, self._gains.rates[1:]))):
@@ -279,19 +288,6 @@ class YearTax:
                 or any(a[1] != b[0] or a[3] > b[2] for a, b in zip(bands, bands[1:]))
             ):
                 raise ValueError('Certified funding requires ordered Marketplace bands.')
-
-    def funding_requirements(
-        self, inputs: TaxInputs, *, marketplace: bool,
-    ) -> tuple[FundingCutoff, ...] | LegacyGrid:
-        """Supply the state's dated boundaries to the certified search, or name the released grid."""
-        boundaries = self.state.search_boundaries()
-        if isinstance(boundaries, LegacyGrid):
-            return boundaries
-        if _bad_rates(self.state.chart_rates()):
-            raise ValueError('Certified funding requires monotone tax charts.')
-        self.certify_federal_search(marketplace=marketplace)
-        return tuple(FundingCutoff(float(agi), self.marketplace_magi_at_agi(float(agi), inputs), 'federal_agi')
-                     for agi in boundaries.federal_agi)
 
     def _candidate(
         self, inputs: TaxInputs, traditional_draw: float, conversion: float, realized_gain: float, detail: bool,

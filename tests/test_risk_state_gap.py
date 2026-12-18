@@ -38,11 +38,11 @@ from __future__ import annotations
 
 import ast
 from collections import Counter
-from contextlib import nullcontext
 from pathlib import Path
 from unittest import TestCase
 from unittest.mock import patch
 
+import funding_s3
 import precision_moves as moves
 import python_baseline as baseline
 import saved_ledger
@@ -123,15 +123,16 @@ class GapTests(TestCase):
         self.assertIn(inputs.state_policy.jurisdiction, moves.UNTAXED)
 
     def test_the_s2_side_pays_the_plain_tax_and_the_s3_side_the_schedules(self) -> None:
-        """At S2 the observed engine is the engine with the oracle put back; at S3 it is the engine as it is."""
+        """At S2 the observed engine is the engine with the oracle put back; at S3 the engine with the S3 funding search."""
         name = 'x-or-single-loss-late-open'
         with state_plain.undone():
             before = moves.computed('households', name)
-        after = moves.computed('households', name)
+        with funding_s3.undone():
+            after = moves.computed('households', name)
         self.assertNotEqual(before, after)
         for side, expected in (('S2', before), ('S3', after)):
             observer = state_gap.Observer(side)
-            with state_plain.undone() if side == 'S2' else nullcontext(), state_gap.observed(observer):
+            with state_plain.undone() if side == 'S2' else funding_s3.undone(), state_gap.observed(observer):
                 observer.at('households', name)
                 self.assertEqual(moves.computed('households', name), expected, side)
             self.assertGreater(observer.gaps['households'].charging, 0)
@@ -152,7 +153,7 @@ class PlantedTests(TestCase):
     def one_household(self, name: str) -> state_gap.Gaps:
         """Measure one household's requests."""
         observer = state_gap.Observer()
-        with state_gap.observed(observer):
+        with funding_s3.undone(), state_gap.observed(observer):
             observer.at('households', name)
             moves.computed('households', name)
         return observer.gaps['households']

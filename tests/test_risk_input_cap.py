@@ -30,10 +30,11 @@ Invariants:
    workings included. Each row that runs is compared with the Example's own run and counted as
    moving the result, moving only the workings, or not used by the Example, so a row the Example
    does not use is never counted as priced at the cap. Each stop has one cause, checked here:
-   the released search brackets the draw between 0 and the year's full capacity and halves it
-   at most 49 times, and the bracket ends wider than 0.005 dollars exactly when it starts wider
-   than 0.005 x 2**49 (2.815e12). A 1e12 input grows the year's capacity past that, so the
-   search reports that it did not converge. The cap admits these plans; it is not their cause.
+   since P-5 the funding walk refuses a year whose capacity passes 2**53 whole cents ($90,071,992,547,409.91), whose
+   cents cannot all be told apart, with the named status ``DrawAboveCentLimit``. A 1e12 input
+   grows a later year's capacity past that. The cap admits these plans; it is not their cause.
+   (Before P-5 the released search stopped these plans, and others below the limit, because its
+   49 halvings could not close a bracket wider than 2.815e12.)
 
 8. The two workbook reader sites are counted on a population, the 23 audit cases, and refuse
    none; the S2 record's populations load from recorded files and reach only the constructors.
@@ -72,7 +73,7 @@ import saved_ledger
 from risk_engine import money_cap as cap
 from risk_engine.annual import _scenario_of
 from risk_engine.facts import plan_facts
-from risk_engine.funding import _FundingSearch
+from risk_engine.funding_direct import DrawAboveCentLimit
 from risk_engine.missouri_editable_tax import MissouriAtParFacts
 from risk_engine.missouri_owner_handoff import MissouriIncomeByOwner
 from risk_engine.native_annual import NativeAnnualModel
@@ -92,18 +93,18 @@ REFUSED = (ABOVE, NEXT, -ABOVE, -NEXT, math.nan, math.inf, -math.inf)
 NOT_SHOWN_IN_DOLLARS = {**dict.fromkeys(range(106, 112), 'premium'), **dict.fromkeys(range(112, 116), 'costs'),
                         118: 'benchmark', 119: 'benchmark', 120: 'benchmark', 122: 'income', 123: 'income',
                         127: 'carryforward', 128: 'carryforward'}
-# Measured on the Example: at the cap, these money rows stop the base plan in the funding search,
-# and row 30 is refused because the accessible Roth basis then exceeds the Roth balance.
-FUNDING_STOPS = (12, 25, 26, 27, 33, 46, 52)
+# Measured on the Example: at the cap, these money rows stop the base plan in the funding walk
+# (DrawAboveCentLimit), and row 30 is refused because the accessible Roth basis then exceeds the Roth balance.
+FUNDING_STOPS = (12, 33, 44, 46, 52)
 # Measured on the Example: of the rows that run at the cap, these move a balance, shortfall or cut;
 # row 49 moves only the audited workings (the income ceiling's headroom in Projection column U); the
 # rest leave the run unchanged, as the Example does not use them. Likely reasons, not each checked:
 # detailed healthcare and long-term care are off, the withdrawal order is 1, and the plan is not in California.
-MOVE_THE_RESULT = (31, 32, 34, 35, 36, 37, 38, 42, 43, 44, 47, 51, 127)
+MOVE_THE_RESULT = (25, 26, 27, 31, 32, 34, 35, 36, 37, 38, 42, 43, 47, 51, 127)
 MOVE_ONLY_THE_WORKINGS = (49,)
 NOT_USED_BY_THE_EXAMPLE = (59, 62, *range(106, 116), 118, 119, 120, 122, 123, 128)
-# The widest bracket the released search's 49 halvings close to its 0.005-dollar convergence test.
-BISECTION_REACH = 0.005 * 2 ** 49
+# The largest capacity whose whole cents doubles tell apart: 2**53 cents.
+CENT_LIMIT = 2 ** 53 / 100
 SEEN: dict[str, Any] = {}
 
 
@@ -112,16 +113,16 @@ def tearDownModule() -> None:
     if SEEN:
         print(f'\nmoney cap: {SEEN.get("fields", "?")}; {SEEN.get("sites", 0)} sites refuse and admit the cap; '
               f'at the cap the Example runs with {SEEN.get("ran", "?")} of {len(cap.MONEY_ROWS)} money rows, '
-              f'stops in the funding search with rows {SEEN.get("stops", "?")} and refuses row 30 as an input error')
+              f'stops in the funding walk with rows {SEEN.get("stops", "?")} and refuses row 30 as an input error')
         if 'moved' in SEEN:
             print('money cap, of the rows that run at the cap: ' + SEEN['moved'] + f'; {SEEN["numbers"]} numbers in '
                   f'those runs, {SEEN["non_finite"]} not finite')
         if 'readers' in SEEN:
             print('money cap, reader sites on the audit cases: ' + SEEN['readers'])
-        if 'widths' in SEEN:
-            print('money cap, cause of each funding stop: the search starts from a bracket of '
-                  f'{SEEN["widths"][0]:.4g} to {SEEN["widths"][1]:.4g} dollars, wider than the '
-                  f'{BISECTION_REACH:.4g} its 49 halvings close to 0.005 dollars')
+        if 'capacities' in SEEN:
+            print('money cap, cause of each funding stop: DrawAboveCentLimit, the year can draw '
+                  f'{SEEN["capacities"][0]:.4g} to {SEEN["capacities"][1]:.4g} dollars, past the '
+                  f'{CENT_LIMIT:.4g} of 2**53 cents')
 
 
 def numbers(value: object, where: str = 'result') -> list[tuple[str, float | Decimal]]:
@@ -462,20 +463,14 @@ class SurfaceTests(TestCase):
 class AtTheCapTests(TestCase):
     """At the cap the Example runs, or stops with a named error; each stop is named, with its cause."""
 
-    widths: ClassVar[list[float]] = []
+    capacities: ClassVar[list[float]] = []
 
-    def halved_too_few_times(self, grid: dict[float, float], selected: Any) -> None:
-        """Require a stop's bracket to start wider than 49 halvings can close, and to end exactly 49 halvings narrower."""
-        upper = min(draw for draw, margin in grid.items() if margin >= 0)
-        lower = max(draw for draw in grid if draw < upper)
-        width = upper - lower
-        self.assertTrue(selected.bisected)
-        self.assertGreater(width, BISECTION_REACH)
-        self.assertGreater(selected.draw - selected.lower, 0.005)
-        # Each midpoint is rounded to the draw's unit in the last place, so the ends may sit one off.
-        self.assertLessEqual(abs((selected.draw - selected.lower) - width / 2 ** 49), 2 * math.ulp(selected.draw))
-        self.widths.append(width)
-        SEEN['widths'] = (min(self.widths), max(self.widths))
+    def above_the_cent_limit(self, error: DrawAboveCentLimit) -> None:
+        """Require a stop to name the status and a capacity past 2**53 cents."""
+        self.assertEqual(error.status, 'DrawAboveCentLimit')
+        self.assertGreater(error.capacity, CENT_LIMIT)
+        self.capacities.append(error.capacity)
+        SEEN['capacities'] = (min(self.capacities), max(self.capacities))
 
     @staticmethod
     def example_run() -> Any:
@@ -497,7 +492,7 @@ class AtTheCapTests(TestCase):
         self.assertEqual(len(non_finite(replace(base, years=tuple(years)))), 2)
 
     def test_each_money_row_at_the_cap(self) -> None:
-        """Every money row at 1e12 in turn: the base plan runs to its end, or stops in the funding search, by name.
+        """Every money row at 1e12 in turn: the base plan runs to its end, or stops in the funding walk, by name.
 
         A run that ends holds no NaN or infinity anywhere, its audited workings included, and is
         compared with the Example's own run: each row is counted as moving the result, moving only
@@ -516,27 +511,10 @@ class AtTheCapTests(TestCase):
                                      (30, 'Inputs!B27:B30: accessible Roth IRA basis exceeds its opening balance.'))
                     continue
                 model = NativeAnnualModel.from_facts(inputs, plan_facts(inputs))
-                grids: list[dict[float, float]] = []
-                chosen: list[Any] = []
-                grid, settle = _FundingSearch._grid, _FundingSearch._settle
-
-                def kept_grid(search: _FundingSearch, convert: bool) -> dict[float, float]:
-                    """Keep each grid the released search starts from."""
-                    grids.append(grid(search, convert))
-                    return grids[-1]
-
-                def kept_settle(search: _FundingSearch, selected: Any, convert: bool, *, certified: bool) -> Any:
-                    """Keep each selection the search settles."""
-                    chosen.append(selected)
-                    return settle(search, selected, convert, certified=certified)
-
                 try:
-                    with patch.object(_FundingSearch, '_grid', autospec=True, side_effect=kept_grid), \
-                            patch.object(_FundingSearch, '_settle', autospec=True, side_effect=kept_settle):
-                        result = model.run(model.baseline_returns, audit=True)
-                except ValueError as error:
-                    self.assertRegex(str(error), r'^Funding search did not converge for \d{4}\.$')
-                    self.halved_too_few_times(grids[-1], chosen[-1])
+                    result = model.run(model.baseline_returns, audit=True)
+                except DrawAboveCentLimit as error:
+                    self.above_the_cent_limit(error)
                     stops.append(row)
                     continue
                 self.assertEqual(len(result.years), len(model.baseline_returns))
@@ -546,7 +524,7 @@ class AtTheCapTests(TestCase):
                 sorted_rows['result' if figures != base_figures else 'workings' if result != base else 'unused'].append(row)
                 ran.append(row)
         self.assertEqual(tuple(stops), FUNDING_STOPS)
-        self.assertGreater(min(self.widths), BISECTION_REACH)
+        self.assertGreater(min(self.capacities), CENT_LIMIT)
         self.assertEqual(len(ran), len(cap.MONEY_ROWS) - len(FUNDING_STOPS) - 1)
         self.assertEqual({sort: tuple(rows) for sort, rows in sorted_rows.items()},
                          {'result': MOVE_THE_RESULT, 'workings': MOVE_ONLY_THE_WORKINGS,

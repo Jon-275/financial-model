@@ -39,6 +39,7 @@ from bisect import bisect_left
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from fractions import Fraction
+from typing import Any
 
 ALLOWANCE = 1e-9
 JUMP_THRESHOLD = 1e-6
@@ -257,3 +258,145 @@ def first_legal(quote: Quote, legal: LegalSet) -> tuple[float, float, bool]:
         return found
     assert best is not None
     return best[0], best[1], False
+
+
+def _last_cent(draw: float) -> int:
+    """Return the largest whole cent within the draw, read from its shortest decimal text."""
+    from decimal import Decimal
+    return int(Decimal(str(draw)) * 100)
+
+
+def _after_tax(pre_tax: float, tax: float, credit: float) -> float:
+    """Return cash after tax with the engine's scalar arithmetic."""
+    return pre_tax - tax + credit
+
+
+def _first_changed_cent(quote: Callable[[int], Any], left: int, right: int, cutoff: Any) -> int | None:
+    """Return the first tick of [left, right] on the other side of a cutoff, or ``None`` when both ends agree.
+
+    The cent oracle's search, restated: a guess from the Marketplace MAGI hint, then halving.
+    """
+    start, stop = quote(left), quote(right)
+    higher = cutoff.is_higher
+    first_side = higher(start)
+    if first_side == higher(stop):
+        return None
+    delta = stop.marketplace_magi - start.marketplace_magi if cutoff.magi_hint is not None else 0
+    if delta:
+        estimated = left + (cutoff.magi_hint - start.marketplace_magi) * (right - left) / delta
+        guess = min(right, max(left + 1, round(estimated)))
+        if higher(quote(guess)) == first_side:
+            left = guess
+        elif higher(quote(guess - 1)) == first_side:
+            return guess
+        else:
+            right = guess - 1
+    while right - left > 1:
+        mid = (right + left) // 2
+        if higher(quote(mid)) == first_side:
+            left = mid
+        else:
+            right = mid
+    return right
+
+
+def _no_better_legal(upper: float, best_margin: float, best_tick: int, low: int) -> bool:
+    """Say whether dollars from ``low`` whose margin is at most ``upper`` hold none that pays or beats the best so far."""
+    floor_ = min(best_margin, -ALLOWANCE)
+    return upper < floor_ or upper == best_margin < -ALLOWANCE and best_tick <= low
+
+
+def first_legal_request(quote_draw: Callable[[float], Any], mandatory: float, capacity: float,
+                        structural: Iterable[float], cutoffs: Iterable[Any], *, exhaustion: Iterable[float] = (),
+                        stepping: Iterable[Any] = (),
+                        tax_floor: Callable[[float, float], float] | None = None) -> tuple[float, float, bool]:
+    """Return (draw, lower, pays): the first paying member of ``L``, or the earliest member with the largest margin.
+
+    This is the whole-dollar enumerator of stage S4b, built with this folder's code only. ``L``
+    is ``mandatory`` at its exact amount, whole dollars of the total draw in ``(mandatory,
+    capacity]``, the exhaustion points, and both adjacent whole cents of every crossing of a
+    ``stepping`` cutoff (a jump whose rule value steps), each found as the cent oracle finds
+    it: the first cent on the other side of the cutoff within a structural region. The whole
+    dollars are searched as the cent oracle searches cents (``cent_oracle``'s bound: an
+    interval is discarded only when an upper bound on its margin shows that no dollar in it
+    pays or beats the best so far), in regions fenced at the structural draws and at every
+    cutoff's first changed dollar; every other member is priced one by one. ``lower`` is the
+    member of ``L`` below the answer when it pays, else ``mandatory``.
+    """
+    nodes, fences, steps = tuple(structural), tuple(cutoffs), tuple(stepping)
+    last_cent = _last_cent(capacity)
+
+    def by_cent(cent: int) -> Any:
+        """Price one whole cent."""
+        return quote_draw(cent / 100)
+
+    cent_starts = sorted({0, last_cent + 1, *(_last_cent(draw) + 1 for draw in nodes
+                                               if draw >= 0 and _last_cent(draw) < last_cent)})
+    edges: set[float] = set()
+    for left, after in zip(cent_starts, cent_starts[1:]):
+        for cutoff in steps:
+            crossing = _first_changed_cent(by_cent, left, after - 1, cutoff)
+            if crossing is not None:
+                edges.update(cent / 100 for cent in (crossing - 1, crossing))
+    listed = sorted({mandatory, capacity, *(point for point in exhaustion if mandatory <= point <= capacity),
+                     *(edge for edge in edges if mandatory < edge <= capacity)})
+
+    first, last = math.floor(mandatory) + 1, math.floor(capacity)
+
+    def by_dollar(dollar: int) -> Any:
+        """Price one whole dollar of the total draw."""
+        return quote_draw(float(dollar))
+
+    best_tick, best_margin = -1, -math.inf
+    found: int | None = None
+    if first <= last:
+        starts = sorted({first, last + 1, *(math.floor(draw) + 1 for draw in nodes if first <= math.floor(draw) + 1 <= last)})
+        regions: list[tuple[int, int]] = []
+        for left, after in zip(starts, starts[1:]):
+            right, cuts = after - 1, {left, after}
+            for cutoff in fences:
+                crossing = _first_changed_cent(by_dollar, left, right, cutoff)
+                if crossing is not None:
+                    cuts.add(crossing)
+            ordered = sorted(cuts)
+            regions += [(low, end - 1) for low, end in zip(ordered, ordered[1:])]
+        for left, right in regions:
+            pending = [(left, right)]
+            while pending and found is None:
+                low, high = pending.pop()
+                start, stop = by_dollar(low), by_dollar(high)
+                if pays(start.margin):
+                    found = low
+                    break
+                for tick, margin in ((low, start.margin), (high, stop.margin)):
+                    if (margin, -tick) > (best_margin, -best_tick):
+                        best_tick, best_margin = tick, margin
+                if low == high:
+                    continue
+                credit = max(start.premium_credit, stop.premium_credit)
+                upper = _after_tax(stop.pre_tax_margin, min(start.tax, stop.tax), credit)
+                if tax_floor is not None and _no_better_legal(upper, best_margin, best_tick, low):
+                    upper = _after_tax(stop.pre_tax_margin, min(start.tax, stop.tax, tax_floor(float(low), float(high))),
+                                       credit)
+                if _no_better_legal(upper, best_margin, best_tick, low):
+                    continue
+                mid = (high + low) // 2
+                pending.extend(((mid + 1, high), (low, mid)))
+            if found is not None:
+                break
+
+    paying = [point for point in listed if (found is None or point < found) and pays(quote_draw(point).margin)]
+    if found is not None or paying:
+        answer = min([*paying[:1], *([float(found)] if found is not None else [])])
+        below = [point for point in listed if point < answer]
+        dollar = math.ceil(answer) - 1
+        if dollar > mandatory:
+            below.append(float(dollar))
+        return answer, max(below, default=mandatory), True
+    best: tuple[float, float] | None = (float(best_tick), best_margin) if best_tick >= 0 else None
+    for point in listed:
+        margin = quote_draw(point).margin
+        if best is None or margin > best[1] or margin == best[1] and point < best[0]:
+            best = (point, margin)
+    assert best is not None
+    return best[0], mandatory, False

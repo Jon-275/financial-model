@@ -92,9 +92,9 @@ def engine_runs() -> dict[str, Any]:
         counts[population] = (outputs or len(runs), cap.SEEN['checked'] - before['checked'], refused)
 
     def plan(population: str, name: str) -> Callable[[], moves.Parts]:
-        """Return the run of one base plan at stage S2."""
+        """Return the run of one base plan at stage S2 (the plain state classes put back)."""
         def run() -> moves.Parts:
-            """Price the plan with the plain state classes put back."""
+            """Run the plan inside the stage S2 engine."""
             with moves.ENGINE[record.STAGE]():
                 return moves.computed(population, name)
         return run

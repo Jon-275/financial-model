@@ -11,7 +11,6 @@ carry the result returns is posted only when a year settles. Contract version ``
 from __future__ import annotations
 
 from dataclasses import dataclass
-from decimal import Decimal
 from math import isfinite
 from typing import Protocol
 
@@ -110,20 +109,6 @@ class StateQuoteResult:
     kansas: KansasTaxQuote | None = None
 
 
-@dataclass(frozen=True, slots=True)
-class SearchBoundaries:
-    """Federal AGI values where the state charge steps; the certified search checks each side."""
-
-    federal_agi: tuple[Decimal, ...]
-
-
-@dataclass(frozen=True, slots=True)
-class LegacyGrid:
-    """Use the released grid-and-bisection search; ``reason`` says why no boundaries are certified."""
-
-    reason: str
-
-
 class StateQuote(Protocol):
     """Price one state's income tax and employee payroll charges for a tax year."""
 
@@ -146,12 +131,12 @@ class StateQuote(Protocol):
         """Return the employee state payroll charge on the two earners' wages."""
         ...
 
-    def search_boundaries(self) -> SearchBoundaries | LegacyGrid:
-        """Return the dated steps for the certified search, or the released grid with its reason."""
-        ...
-
     def chart_rates(self) -> tuple[float, ...]:
-        """Return every marginal rate the quote applies, for the certified search's monotone check."""
+        """Return every marginal rate the quote applies, for the certified search's monotone check.
+
+        Used only by the certified cent search (``workbook_cent_requests``); unit K-5 deletes
+        this member and every quote's ``chart_rates`` with that module.
+        """
         ...
 
 
@@ -174,10 +159,6 @@ class NoStateIncomeTax:
     def payroll(self, primary_wages: float, spouse_wages: float) -> float:
         """No employee state payroll charge."""
         return 0.0
-
-    def search_boundaries(self) -> SearchBoundaries | LegacyGrid:
-        """Keep the released grid until the no-tax states are admitted to the certified search."""
-        return LegacyGrid('no-tax states are not yet admitted to the certified search')
 
     def chart_rates(self) -> tuple[float, ...]:
         """No state rates."""
@@ -209,12 +190,6 @@ class CaliforniaQuote:
     def payroll(self, primary_wages: float, spouse_wages: float) -> float:
         """Employee SDI on all wages, with no wage cap."""
         return (primary_wages + spouse_wages) * self.sdi_rate if self.sdi_rate is not None else 0.0
-
-    def search_boundaries(self) -> SearchBoundaries | LegacyGrid:
-        """The dated Form 540 credit steps; a forecast year keeps the workbook's grid search."""
-        if self.exemption is None:
-            return LegacyGrid(f'the workbook search for {self.policy.version} does not test both sides of each credit step')
-        return SearchBoundaries(self.exemption.agi_cutoffs())
 
     def chart_rates(self) -> tuple[float, ...]:
         """California bracket rates and the surcharge rate."""
@@ -249,10 +224,6 @@ class KansasQuote:
     def payroll(self, primary_wages: float, spouse_wages: float) -> float:
         """Kansas has no employee state payroll charge in this model."""
         return 0.0
-
-    def search_boundaries(self) -> SearchBoundaries | LegacyGrid:
-        """Kansas has kinks but no steps; keep the released grid search."""
-        return LegacyGrid('Kansas is not yet admitted to the certified search')
 
     def chart_rates(self) -> tuple[float, ...]:
         """Kansas rates are checked inside its own schedule."""

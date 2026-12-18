@@ -526,7 +526,7 @@ What S8 added, on real state and Marketplace quotes:
 - **Check the left limit at every piece end.** The engine compares the value just after the end of a piece with the piece's own prediction. A difference above `1e-6` is either a jump or a missed rule change. The engine then takes the value just before the end. If that matches the prediction, the knot is a jump and its cents become legal requests. If it does not, a rule change was missed and the year returns `Needs review`.
 - **Jumps go both ways.** Most jumps lower the margin. Two kinds raise it. Entry to the Marketplace credit at 100% of the poverty line raised the margin by 9,104 to 10,558 dollars in the base years of the Texas Marketplace scenario, and by 23,114 to 25,513 dollars in the Missouri one. Missouri's chart tax, rounded at each bracket floor, jumps by −0.43 to +0.87 dollars. A failing piece does not end the walk; a later piece may pay.
 - **A quadratic piece needs both roots.** The requests that pay on a quadratic piece can form two separate ranges. S8 solved the Marketplace pieces in closed form with both roots. It needed no bisection.
-- **Some cases stay outside the walk.** Owned brokerage and Missouri at-par are not walked. The engine sends them to `Needs review`.
+- **Some cases stay outside the walk.** Owned brokerage and Missouri at-par are not walked. The engine sends them to `Needs review`. (Superseded in P-5: they are walked with the registered constant-tax shape; see [the walk as built](#the-walk-as-built-p-5).)
 
 **"Just before" and "just after" have a fixed size.** A value just after a point is read `1e-6` dollars of draw beyond it. A value just before is read `1e-6` dollars of draw short of it. This is the probe offset. It is the value S8 used. If two rule changes lie closer together than the probe offset, the year returns `Needs review`. The probe offset is a [search tolerance](#search-tolerances).
 
@@ -547,14 +547,14 @@ Each engine computes amounts with these floating-point formulas and no others:
 | Amount | Formula |
 | --- | --- |
 | Zero discretionary | `d = M` |
-| Whole-dollar candidate | `d = M + n`, for a whole number `n` of 1 or more, while `d` is at most `M + C` |
+| Whole-dollar candidate | `d = n`, a whole number of dollars above `M` and at most `M + C` (owner ruling of December 16, 2026, round 3: whole dollars of the total draw; the earlier rule was `d = M + n`) |
 | Cutoff edge | `d = k / 100`, for a whole number `k`. It is computed directly. It is never computed as `M` plus a discretionary amount. |
 | Exhaustion point | The account amount as the engine computes it. It may carry cents. |
 | Discretionary request, for reporting only | `d - M` |
 
 - An edge must lie above `M` and at or below `M + C`. An edge outside that range is dropped.
 - `Funding_Detail` records both the total draw and the discretionary request.
-- Whole dollars apply to the discretionary request, not to the total draw. In the Texas Example, 1,515 draw years have a mandatory amount with cents, so the two readings differ (reported by the run; output not kept).
+- Whole dollars apply to the total draw (owner ruling of December 16, 2026, round 3): the forced distribution is legal at its exact amount, then whole dollars of the total. This replaces the earlier rule that whole dollars apply to the discretionary request. In the Texas Example, 1,515 draw years have a mandatory amount with cents, so the two readings differ (reported by the run; output not kept).
 
 Why edges are computed directly. In floating point, `M + (k / 100 - M)` is not always `k / 100`. A check of 200,000 random amounts found a difference in 4 to 5 percent of them. An edge that misses its cent by one bit can land on the wrong side of a jump. Oregon's cutoffs are whole-dollar limits on federal AGI, so a jump that falls exactly on a cent is normal there. A jump at an Oregon cutoff was worth 270 to 726 dollars of margin in the S8 base years.
 
@@ -671,6 +671,23 @@ Both engines use the same five values. A change to any of them is a change to th
 
 A failed check means a rule change was missed. All three ran on every walk in S6, in S8's walked years and in S8's forced tests. All three are kept. S6 had no jumps, so its piece-end check needed no left limit. The midpoint probe costs one more full quote per piece. Its CI threshold, and whether production runs it on every walk, are set with the probe test (plan unit H3-2).
 
+### The walk as built (P-5)
+
+`tools/risk_engine/funding_direct.py` differs from the design above in these ways. Each is named in the P-5 pull request.
+
+- **Whole dollars of the total draw**, per the owner ruling of December 16, 2026 (round 3). See [the priced coordinate](#the-priced-coordinate).
+- **On a cent.** No `1e-7` tolerance is applied. A jump is on a cent only when the double at the piece end is exactly a whole cent (`edge_pair`, in exact fractions); the walk then prices the full quote there and compares it with the piece's prediction within the reprice threshold to decide which side owns the cent. 11 of 897 edges over the recorded years were on a cent.
+- **No left-limit probe.** The walk reads each knot's kind (jump or kink) from the schedules' declared rule changes, not from a probe just before the piece end. A rule change the schedules leave out is caught only where the walk reprices with the full quote (below).
+- **Step 4 as built.** A failing candidate inside its piece is compared with the piece's prediction: more than the reprice threshold apart is `Needs review` (`MissedKnot`); within it is a near tie, counted, and the next legal request is priced. There is no once-per-piece limit; the step budget (600 local quotes a pass) bounds the walk. No recorded year had a near tie.
+- **Step 5 and 6 as built.** A paying candidate inside its piece is compared with the prediction too. A request below that pays by at most the reprice threshold is a move down, once and counted; one that pays by more, or a second move, is `Needs review`. No recorded year moved down; constructed tests fire both.
+- **Step 7 as built.** Every best-failed candidate inside its piece is compared with the piece's prediction, so a rule the schedules left out reaches review in an Unfunded pass as well.
+- **The reprice threshold** is `max(1e-6, 8 units in the last place of the year's scale)`, the scale being the largest of capacity, cash income and required spending; one number for steps 4 to 7 and the on-a-cent test. It is `1e-6` in every recorded year; at the $1e12 input cap (cash needs up to about $3e13) it keeps a correct walk out of review.
+- **No staircase.** Each California exemption step is walked as its own jump (`staircase_runs` stays 0). Over every recorded year that draws or is Unfunded, California forecast years take a median of 6 quotes and at most 52 (x-ca-single-high-conv 2042), above v1.7's 51. The maxima by state are pinned in `test_risk_funding_direct.QUOTES_BY_STATE`.
+- **`LegacyGrid`, `funding_requirements`, `tax_floor`, the states' `search_boundaries` and the S3 cent search** live in one transitional module, `tools/risk_engine/workbook_cent_requests.py`, which only `annual.reconcile` calls (to hold the workbook, see "Held to the cent run" below) and unit K-5 deletes. No shown result comes from it (an isolation test holds that); `tests/funding_s3.py` re-exports it for the stage engines.
+- **Counters.** Each year's result carries each pass's counters, and a path adds them up (`PathResult.walk`). `test_risk_funding_direct.CounterTests` and `MarketPathTests` print them for the base plans, the 312 price paths and the 33 stress codes, and name each year paid inside the `-1e-9` allowance (one price-path year).
+
+**What the walk can detect.** A rule the schedules do not describe is seen only where it changes the margin at a point the walk reprices with the full quote: a candidate, the request below it, a listed point (an exhaustion point or an edge cent), or a best-failed candidate inside its piece. On recorded years (`test_risk_funding_direct.InjectionTests`), a step down, a step up and a kink either way before the root of a Funded year are each sent to review, and so is a step that makes a dollar of an Unfunded year pay. Not detected: a bump over a few dollars before the root, which the walk never reprices (the answer is then wrong), and a rule that starts after the last repriced point of an Unfunded pass (the verdict stays right). The midpoint probe of plan unit H3-2 is the check for these.
+
 ### The oracle
 
 Selection is proven by exhaustive enumeration of legal requests over the pure quote. Two rules for the oracle come from S1:
@@ -737,8 +754,8 @@ The forced-test counts in this table are totals. [Their split by law is below](#
 | Jump at a cutoff | Check the left limit. Record both sides. The cent edges are legal requests. | Exercised in S1 and, on real state and Marketplace quotes, in S8: 677 forced tests met a jump and 31 answers sat on a jump cent. No walked year had its answer on a jump cent. Python only, with discretionary cents. Not run with cents of the total draw. |
 | Run of equal steps (California exemption credit) | Treat as one staircase and solve the first paying step as an arithmetic progression | The staircase method is not exercised. S8 walked each step as its own jump. That was correct but slow: 27 to 32 jumps a year, in the 16 base years that reached the staircase. |
 | Smooth rule with no reliable inverse | Bounded bisection on legal-request indices, only after proving the piece is monotonic. Never across a jump. | Unused so far. No such rule is registered, and S8 needed none. |
-| Owned brokerage, and Missouri at-par | Outside the walk. `Needs review`. | Not walked in any spike. S8 sent them to `Needs review` before walking. |
-| Unknown shape, missing schedule or step budget exhausted | `Needs review`, naming the rule, year, piece and pass | Exercised in S1 (a cubic). No S8 year returned it. |
+| Owned brokerage, and Missouri at-par: the constant-tax shape | Rule: the quote is priced in exact decimals by owner and its tax does not move with the draw over the whole range, so the margin is `zero + d`, slope exactly 1. Domain: `0` to the pool's value. Proof, checked on every walk: the first account's exhaustion point and capacity each reprice to `zero + d` within the reprice threshold, and so must the paying candidate; otherwise `Needs review` (`ConstantTax`). Bound: at most 6 plain quotes a pass (zero, both ends, the candidate, one near tie, the request below and one move down). Tests: `test_risk_shared_missouri_owned_quote`, `test_risk_owned_brokerage_annual`. | Built in P-5 (`funding_direct._constant`). No recorded year reaches it (counter `constant_tax` 0 over all 2,169 recorded years and 312 price paths); only the hand tests do. |
+| Unknown shape, missing schedule or step budget exhausted | `Needs review`, naming the rule, year, piece and pass | Exercised in S1 (a cubic). No S8 year returned it. In P-5 the schedules' own `NeedsReview` (an undeclared measure, a term above degree two, a missing schedule) becomes `UnknownShape`, and the year is written as the owner decided on December 17, 2026: the years before it written, the later ones withheld (`test_risk_funding_direct.ReviewTests`). |
 
 ### Jump sources
 
@@ -887,6 +904,35 @@ of the recorded households (the S1c record with the S2 movement is the S2 record
 engine with H2 undone is the S1c record) and `tests/reference`, which reprices each recorded
 year from the engine's own inputs and checks that each year opens at the last year's closing
 value, basis and carried loss. VBA parity compares VBA with Python and does not judge Python.
+
+Held to the cent run (lead ruling of 2026-12-17, transitional until unit K-5). The workbook's
+formulas choose each draw to the cent and the engine walks whole dollars of total draw, so
+the engine as it runs no longer equals the saved rows even before the first sale. Until K-5
+deletes the formula sheets, `annual.reconcile` runs the plan a second time under the
+workbook's own request rule, the cent search of stage S3 (`tools/risk_engine/workbook_cent_requests.py`,
+"the walk undone"), and holds the saved rows to that run by the first-sale rule above,
+unchanged. The run is refused exactly when the workbook disagrees with that run in the
+compared years. The results shown always come from the walk, never from that run: it is made
+on a copy of the model, `reconcile` returns counts only, and `reconcile` is its only caller
+(`test_risk_reconcile_walk_undone.OnlyCallerTests`). The receipt and the line count what the
+walk moves: the audited values of the results shown that differ from the cent run by more
+than a cent, over every year, with the years, the first year and the largest difference and
+its cell. They also name the age at which the workbook's rows and the results shown first show
+a shortfall and the years whose shortfall state differs, because not every move is a matter
+of cents: a draw the cent search funds a cent short of can be Unfunded for the walk. The run
+passed to `reconcile` must be the plan's own run of the path (it is run again and compared),
+so a run of another engine or another path is refused. When the cent rule cannot finish a
+year (the search refuses, or ends in another status), the run is refused if that year must be
+held to the workbook; if the year falls at or after the workbook's first yielding sale, the
+years before it are held and the years from it are reported as held to nothing and not
+measured. On the shipped example 335 of 5,760 values move, in 36 years from 2051, the largest
+by 1.38 at `Projection!BD44`; 551 of the 3,456 later values differ between the workbook and
+the cent run (H2) and 614 between the workbook and the results shown. Over the 52 recorded
+households 20,895 of 210,164 values move, in 44 households; 8 move nothing. The first
+shortfall age differs between workbook and results shown in 4 households, 2 of them by the
+walk (audit-edge-oregon 66 against none, audit-other-oregon 66 against 67) and 2 by H2.
+K-5 deletes the module, the second run and these counts together
+(`test_risk_reconcile_walk_undone.OnlyCallerTests` prints the list).
 
 Measured against stage S1c and printed by
 `PYTHONPATH=tools:tests python tests/precision_moves.py` from `tests/golden/precision_moves/MOVES.json`:
@@ -1630,12 +1676,12 @@ Each item is a gap a spike or the review named. None may be assumed closed.
 | Edges computed as `k / 100` | Designed. S8 built edges as the mandatory amount plus whole cents. The reference enumerator now computes edges directly and is tested on constructed cases. | A run of a walk with edges computed directly, including jumps that fall exactly on a cent |
 | The `-1e-9` rule for paying | Decided by the owner after S8. S6 and S8 ran strict zero. In S8's forced tests, 31 cases had a margin of −1.5e-11 to −4.5e-13 and 83 had about −0.004. No walked year differed. | A run of the walk with the rule, and the count it reports. The reference enumerator applies the rule and has tests at exactly `-1e-9` and just beyond; no engine does yet. |
 | Withdrawal of the v1.7 sub-cent rule | Decided here. 83 forced tests would move from funded to unfunded. | A run on real paths that counts the years that move |
-| The move-down rule | Designed: one step, bounded by `1e-6`, else `Needs review`. It never fired: 0 moves in S6, in S8's walked years and in S8's forced tests. S8's code allowed up to 8 steps. | A case that fires it, in both engines |
+| The move-down rule | Designed: one step, bounded by `1e-6`, else `Needs review`. It never fired: 0 moves in S6, in S8's walked years and in S8's forced tests. S8's code allowed up to 8 steps. Built in Python in P-5 and fired by constructed tests; 0 moves over every recorded year and price path. | A real year that fires it. The same in VBA. |
 | The next-legal-request rule | Designed: once on a piece, else `Needs review`. It never fired: no predicted request failed its full quote in any spike. | A case that fires it, in both engines |
 | The best failed request, ranked by full quotes | Designed. S8 ranked by predicted margins and repriced the winner. | A run that ranks by full-quote margins, and a tie that the two rankings break differently |
 | The probe offset rule | Designed: `1e-6` dollars of draw, and `Needs review` when two rule changes are closer than that. S8 used the same offset. No S8 year had two changes that close. | A case with two rule changes closer than the offset |
 | The retry | The rule is v1.7's. A funded retry ran only in 8 forced tests on one scenario. The retry pass ran in 28 walked years, all unfunded. S6 never took it, so the VBA retry code has never run. | A funded retry on a real path, in both engines. A count of conversions dropped on real plans. |
-| The count of paying windows with no legal request | Designed | The engine code that counts and names them, and a test with a known window |
+| The count of paying windows with no legal request | Built in Python in P-5 (`between_dollars`), with a test of a known window; 0 over every recorded year and price path | Naming each such year in `Funding_Detail` and the run summary (CP3) |
 | The spending guardrail on harder plans | Ported and run on the Texas Example. S8's market paths used fixed spending. | The guardrail on the S8 scenarios |
 | Plans that vary inflation | S8 ran no market paths for them. The Kansas and Oregon shared cases are of this kind. | Market paths for those plans. Kansas "no jumps found" rests on 8 base years and forced tests. |
 | Married filing separately, and dependents | No spike scenario had either | A scenario of each kind |
@@ -1643,9 +1689,9 @@ Each item is a gap a spike or the review named. None may be assumed closed.
 | Coincident knots | The joint net investment income tax threshold and Oregon's first joint cap tier fall on the same AGI. S8 logged the jump under the wrong rule. | A schedule that keeps both rule names at one knot |
 | Jumps and cent edges on a real quote | Exercised in S8 in Python: 677 forced tests met a jump and 31 answers sat on a jump cent. 283 of the 677 and 7 of the 31 were under a synthetic law. | The same in VBA, and with cents of the total draw |
 | Quadratic pieces on a real quote | Exercised in S8 in Python on the real Marketplace credit: 92 forced tests, 21 of them under a synthetic law | The same in VBA |
-| Staircase exception | Designed in the plan. S8 walked each California step as its own jump, at up to 128 quotes in a year. | A build of the staircase method, and its time |
+| Staircase exception | Designed in the plan. S8 walked each California step as its own jump, at up to 128 quotes in a year. P-5 does the same: at most 52 quotes in a recorded California year, against v1.7's 51. | A build of the staircase method, and its time, or a decision to keep one jump per step |
 | Bounded-bisection exception | Designed in the plan. Unused so far. | A rule that needs it, or a decision to remove it |
-| Owned brokerage and Missouri at-par | Outside the walk. S8 sent them to `Needs review`. | A method for them, or a decision that they stay `Needs review` |
+| Owned brokerage and Missouri at-par | Walked in P-5 with the registered constant-tax shape, proved on every walk by repricing both ends | A recorded plan that reaches it; the same in VBA |
 | The oracle's independence | S8's oracle found jumps itself, but took exhaustion points from the walk's expression. Its sweep discarded windows within a cent of a paying legal request. | The reference enumerator now takes exhaustion points and jumps from its caller and its sweep discards nothing. Still missing: a caller that builds those lists from the rule definitions of a real quote, and a walk compared with it. |
 | Speed on jump-heavy plans, and the 30 s budget | Quote counts from S8 in Python. Excel times for the Texas Example only: about 6 s for the kernel on 2,033 paths. | A timed VBA run of a jump-heavy plan. A run with state tax, the stresses, path generation and the write, against the 30 s budget. A test that holds the budget. |
 | Cent sweeps | Bounded in S8: 2 dollars below the answer to 0.50 above it when funded, 5 dollars either side when unfunded. The reference enumerator sweeps cents of the total draw, up to 1,000,000 points a call. | A wider sweep on real quotes. A window that holds no whole cent stays invisible. |

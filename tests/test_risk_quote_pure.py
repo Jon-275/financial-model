@@ -17,9 +17,11 @@ from unittest import TestCase
 
 import schedule_cases
 from risk_engine.california_exemption import CaliforniaExemptionPolicy
-from risk_engine.funding import FundingInputs, FundingResult, _FundingSearch, solve_funding
+import funding_s3
+from funding_s3 import _FundingSearch
+from risk_engine.funding import FundingInputs, FundingResult, solve_funding
 from risk_engine.quote import Quote, QuoteFacts, post, quote, quote_cash, quote_facts
-from risk_engine.state_quote import LegacyGrid
+from risk_engine.workbook_cent_requests import LegacyGrid, funding_requirements
 from risk_engine.tax import TaxInputs, YearTax
 from test_risk_tax_funding import joint_2027
 
@@ -105,7 +107,7 @@ class RepeatedCallTests(TestCase):
         before = search._score(year.result.requested_draw, False)
         search.allocation = replace(search.allocation, taxable=0.0, traditional=0.0, roth=0.0, capacity=0.0)
         self.assertEqual(search._score(year.result.requested_draw, False), before)
-        self.assertEqual(search.solve(False), year.result)
+        self.assertEqual(search.solve(False), funding_s3.solve_funding(year.tax, year.income, year.cash))
 
     def test_the_quote_prices_the_facts_it_is_given(self) -> None:
         """Exact-decimal money without owners is turned to floats once, in the facts, and the caller's record is kept."""
@@ -166,7 +168,7 @@ class QuoteEqualsPostTests(TestCase):
         for year in schedule_cases.all_years():
             where = (year.household, year.year)
             facts = year.facts
-            requirements = year.tax.funding_requirements(year.income, marketplace=facts.marketplace)
+            requirements = funding_requirements(year.tax, year.income, marketplace=facts.marketplace)
             COUNTED['recorded years on the legacy search' if isinstance(requirements, LegacyGrid)
                     else 'recorded years on the certified search'] += 1
             self.assertEqual(self.check(year.tax, year.income, year.cash, year.exact, where), year.result, where)
@@ -179,21 +181,26 @@ class QuoteEqualsPostTests(TestCase):
         """Constructed California years on the cent search, regular and with the conversion kept."""
         for tax, income, cash in certified_cases():
             facts = quote_facts(tax, income, cash)
-            self.assertNotIsInstance(tax.funding_requirements(income, marketplace=facts.marketplace), LegacyGrid)
+            self.assertNotIsInstance(funding_requirements(tax, income, marketplace=facts.marketplace), LegacyGrid)
             for exact in (False, True):
                 result = self.check(tax, income, cash, exact, (cash, exact))
                 self.assertIn(result.status, ('Funded', 'Unfunded'))
                 COUNTED['certified results posted from their quote'] += 1
 
     def test_the_released_grid_search_stays_callable_and_unchanged(self) -> None:
-        """The grid and bisection give the recorded draw and lower bound on every recorded year."""
+        """The grid and bisection give the stage S3 draw and lower bound on every recorded year.
+
+        Since P-5 the recorded years are solved by the walk, so the S3 answer is the test-side
+        copy's own ``solve_funding`` (the grid and bisection, then the certified cent search).
+        """
         for year in schedule_cases.all_years():
             search = _FundingSearch(year.tax, year.income, year.cash)
             convert = search.conversion
             selected = search._legacy_selection(convert)
             if not selected.funded and convert:
                 selected = search._legacy_selection(False)
-            self.assertEqual((selected.draw, selected.lower), (year.result.requested_draw, year.result.lower_draw),
+            released = funding_s3.solve_funding(year.tax, year.income, year.cash, exact=year.exact)
+            self.assertEqual((selected.draw, selected.lower), (released.requested_draw, released.lower_draw),
                              (year.household, year.year))
             COUNTED['grid selections equal to the record'] += 1
         for tax, income, cash in certified_cases():
