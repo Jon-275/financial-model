@@ -127,6 +127,11 @@ STOPPING_MUTANTS: dict[str, tuple[str, str, str, dict[str, str]]] = {
     "the spouse's cells read from the primary's columns": (
         'EngineFacts', 'If owner = 2 Then OwnerColumn = primaryColumn + PAYROLL_OWNER_COLUMNS',
         'If owner = 3 Then OwnerColumn = primaryColumn + PAYROLL_OWNER_COLUMNS', {KS: AGES, FIXED: AGES}),
+    # test_engine_facts_export.SHORT_INDEX: the wages of the first year are not indexed, so the household
+    # with one working year does not stop.
+    'a price index one year short': (
+        'EngineFacts', '    For k = 1 To times\n        result = result * factor',
+        '    For k = 2 To times\n        result = result * factor', {CA: WAGES, KS: WAGES}),
 }
 
 

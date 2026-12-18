@@ -979,7 +979,9 @@ MUTANTS: dict[str, tuple[str, str, str, dict[str, list[str]]]] = {
         'federal = federal + OwnerCents(r, 1, PAYROLL_COLUMN_PRIMARY_FEDERAL_WAGES)',
         {name: ['Pay!federal_compensation', 'Pay!federal_income'] for name in (PAY_KS, PAY_FIXED)}),
 }
-# A price index compounded one year short moves the indexes of every household.
+# A price index compounded one year short moves the indexes of every household. It also moves the
+# projected wages, so a household with confirmed payroll stops with a refusal instead of comparing;
+# test_engine_payroll_facts.STOPPING_MUTANTS holds that, and the households below are the others.
 SHORT_INDEX = ('EngineFacts', '    For k = 1 To times\n        result = result * factor',
                '    For k = 2 To times\n        result = result * factor')
 # Seeded changes the whole fixture does not catch, measured once in LibreOffice on all households, by
@@ -998,6 +1000,7 @@ EQUIVALENT_MUTANTS = {
     'the best benefit index replaced on a tie': 'a tie keeps the same value',
     'the last one-off match, not the first': 'the exporter refuses duplicate years',
 }
+SHORT_HOUSEHOLDS = tuple(name for name in MUTANT_HOUSEHOLDS if name not in fixture.PAYROLL)
 SURVIVING_MUTANTS = {
     'the asset mix summed from the last class': 'no mix rounds differently in reverse order',
     'max(core - fixed, 0) for max(0, core - fixed)': 'no year has core spending of negative zero',
@@ -1083,6 +1086,9 @@ class FactsInLibreOffice(TestCase):
             sources = parity.loader_sources()
             self.assertEqual(sources[module].count(text), 1, label)
             parity.install_profile(self.profile, {**sources, module: sources[module].replace(text, replacement)})
+            if label == 'short':   # the last one: the payroll households would stop, so they are left out
+                (folder / 'households.txt').write_text(''.join(f'{name}\n' for name in SHORT_HOUSEHOLDS), encoding='ascii')
+                total = sum(len(Fixture.rows[name]) for name in SHORT_HOUSEHOLDS)
             outcome, report = parity.run_facts(self.profile, folder, total=total)
             if outcome.status in ('timeout', 'missing'):
                 self.settled(outcome)
@@ -1098,10 +1104,12 @@ class FactsInLibreOffice(TestCase):
         for label, (_, _, _, expected) in MUTANTS.items():
             for name, fields_moved in expected.items():
                 self.assertLessEqual(set(fields_moved), set(moved[label][name]), (label, name))
-        self.assertEqual(sorted(short), sorted(MUTANT_HOUSEHOLDS))
+        self.assertEqual(sorted(short), sorted(SHORT_HOUSEHOLDS))
+        self.assertEqual(len(SHORT_HOUSEHOLDS), len(MUTANT_HOUSEHOLDS) - len(fixture.PAYROLL))
         self.assertTrue(all('Year!cpi' in fields for fields in short.values()))
         print(f'\nfacts parity in LibreOffice: {len(MUTANTS) + 1} seeded VBA mutants each fail by field on '
-              f'{len(MUTANT_HOUSEHOLDS)} households')
+              f'{len(MUTANT_HOUSEHOLDS)} households ({len(MUTANTS)} on the fields and households named; the short '
+              f'price index on the {len(SHORT_HOUSEHOLDS)} without confirmed payroll)')
 
 
     def test_vba_refuses_what_python_refuses_with_the_same_reason(self) -> None:
