@@ -527,6 +527,26 @@ class RepositorySourceTests(unittest.TestCase):
         self.assertEqual([str(finding) for finding in lint_project(packaged)
                           if not vba_lint.old_runner_counted(finding)], [])
 
+    def test_the_guide_and_the_record_give_the_lint_figures_it_prints(self) -> None:
+        words = {4: 'four', 10: 'ten'}
+        engine = [(listed, listed.path.read_text(encoding='ascii')) for listed in vba_modules.ENGINE]
+        harness = [(listed, listed.path.read_text(encoding='ascii')) for listed in vba_modules.HARNESS]
+        engine_sites = sum(len(review_sites(listed, source)) for listed, source in engine)
+        harness_sites = sum(len(review_sites(listed, source)) for listed, source in harness)
+        modules = len(engine) + len(harness)
+        guide = ' '.join((ROOT / 'tests' / 'README.md').read_text(encoding='utf-8').split())
+        self.assertIn(f'{engine_sites + harness_sites} sites in the {modules} modules today ({engine_sites} in the '
+                      f'{words[len(engine)]} engine modules, {harness_sites} in the {words[len(harness)]} harness '
+                      'modules)', guide)
+        self.assertIn(f'All {words[len(engine)]} engine modules and all {words[len(harness)]} harness modules have '
+                      'a file.', guide)
+        record = (ROOT / 'docs' / 'decisions' / 'engine-architecture.md').read_text(encoding='utf-8')
+        self.assertIn(f'It runs on the {words[len(engine)]} engine modules and the {words[len(harness)]} harness '
+                      f'modules, {modules} in all: 0 findings and {engine_sites + harness_sites} review sites '
+                      f'({engine_sites} in the engine modules, {harness_sites} in the harness).', record)
+        self.assertIn(f'| The port-rule lint on {modules} modules |', record)
+        self.assertNotIn('nine engine modules', record)
+
 
 if __name__ == '__main__':
     unittest.main()
