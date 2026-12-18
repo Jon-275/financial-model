@@ -700,11 +700,14 @@ class RecordedYearTests(TestCase):
 QUOTES_BY_STATE = {'California forecast': (80, 6, 52), 'Kansas shared': (39, 7, 17), 'Missouri': (98, 5, 41),
                    'Oregon': (180, 4, 31), 'no tax': (766, 4, 26)}
 # The walk's counters added up over every recorded year (base plans), and over the 312 price paths of the 52 households.
-BASE_COUNTERS = {'local_quotes': 3_523, 'plain_quotes': 3_696, 'pieces': 3_523, 'near_ties': 0, 'moves_down': 0,
-                 'between_dollars': 0, 'edges': 897, 'edges_on_a_cent': 11, 'constant_tax': 0,
+# A jump at capacity lists its cents (PR 476): audit-control-smaller 2027 meets the Oregon exemption cutoff at its
+# $750 capacity, adding one edge on a cent and one plain quote to the base plans, and three edges on a cent and one
+# plain quote over its price paths. No request or status moves.
+BASE_COUNTERS = {'local_quotes': 3_523, 'plain_quotes': 3_697, 'pieces': 3_523, 'near_ties': 0, 'moves_down': 0,
+                 'between_dollars': 0, 'edges': 898, 'edges_on_a_cent': 12, 'constant_tax': 0,
                  'paid_inside_the_allowance': 0, 'staircase_runs': 0, 'bisection_steps': 0, 'cent_searches': 0}
-PATH_COUNTERS = {'local_quotes': 25_429, 'plain_quotes': 23_388, 'pieces': 25_429, 'near_ties': 0, 'moves_down': 0,
-                 'between_dollars': 0, 'edges': 5_787, 'edges_on_a_cent': 55, 'constant_tax': 0,
+PATH_COUNTERS = {'local_quotes': 25_429, 'plain_quotes': 23_389, 'pieces': 25_429, 'near_ties': 0, 'moves_down': 0,
+                 'between_dollars': 0, 'edges': 5_790, 'edges_on_a_cent': 58, 'constant_tax': 0,
                  'paid_inside_the_allowance': 1, 'staircase_runs': 0, 'bisection_steps': 0, 'cent_searches': 0}
 STRESS_COUNTERS = {'local_quotes': 995, 'plain_quotes': 3_121, 'pieces': 995, 'near_ties': 0, 'moves_down': 0,
                    'between_dollars': 0, 'edges': 0, 'edges_on_a_cent': 0, 'constant_tax': 0,
@@ -832,6 +835,33 @@ class GateControlTests(TestCase):
                     self.assertTrue(pays(funding.quote_cash(facts, 750.0, facts.conversion).margin))
                     if capacity > 750:
                         self.assertFalse(pays(funding.quote_cash(facts, 751.0, facts.conversion).margin))
+
+    def test_a_jump_at_capacity_lists_its_paying_cent(self) -> None:
+        """An Oregon cap tier at capacity: $50,749.99 pays, $50,749 and $50,750 fail; the walk takes the cent.
+
+        audit-other-oregon 2027 with only a $50,750 traditional account, whose end is the
+        right-owned Oregon cap tier at $50,750 of draw (the margin drops about $153 there).
+        Required spending is set so the cent below the tier pays by $0.003. Both cents beside
+        a jump are legal (rule 3), so the answer is Funded at $50,749.99; with the spending
+        $0.004 higher nothing pays and the best failed request is that cent, not capacity.
+        """
+        source = schedule_cases.years('audit-other-oregon')[0]
+        capacity = 50_750.0
+        cash = replace(source.cash, taxable_available=0.0, roth_available=0.0, traditional_available=capacity,
+                       opening_traditional=max(source.cash.opening_traditional, capacity), roth_access=(),
+                       requested_conversion=0.0, conversion_allowed=False, headroom=0.0)
+        cent = float(funding.quote_cash(funding.quote_facts(source.tax, source.income, cash), 50_749.99, False).margin)
+        for extra, expected in ((0.003, (50_749.99, 50_749.0, 'Funded')), (-0.001, (50_749.99, 0.0, 'Unfunded'))):
+            with self.subTest(extra=extra):
+                short = replace(cash, required_spending=float(cash.required_spending) + cent - extra)
+                facts = funding.quote_facts(source.tax, source.income, short)
+                self.assertEqual(facts.allocation.capacity, capacity)
+                self.assertFalse(pays(funding.quote_cash(facts, 50_749.0, False).margin))
+                self.assertLess(float(funding.quote_cash(facts, capacity, False).margin), -150)
+                result = funding.solve_funding(source.tax, source.income, short)
+                self.assertEqual((float(result.requested_draw), float(result.lower_draw), result.status), expected)
+                answer = jump_inventory.legal_answer(source.tax, source.income, short, access=())
+                self.assertEqual((answer.draw, answer.funded), (expected[0], expected[2] == 'Funded'))
 
     def test_the_full_one_million_dollar_sale(self) -> None:
         """audit-other-large 2027 sells its whole $1,000,000 at cost: $1,000,000 funds at margin 0, $999,999 fails.
