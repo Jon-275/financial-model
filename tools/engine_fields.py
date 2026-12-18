@@ -2,8 +2,10 @@
 
 ``contracts/engine_facts.json`` names, in order, every field of ``YearFacts``,
 ``OpeningFacts`` and ``Assumptions`` in ``risk_engine.facts``, the federal policy values of a
-year, the 44 computed law cells, the codes that stand for text, and the input blocks a
-plan is loaded from. This module loads and checks that file and writes two files of
+year, the 44 computed law cells, the confirmed payroll of a year (``AnnualPay`` in
+``risk_engine.annual_payroll``), the codes that stand for text, and the input blocks a
+plan is loaded from: eight every plan has, then ``Payroll``, which only a plan with
+confirmed payroll has. This module loads and checks that file and writes two files of
 constants from it:
 
 - ``tools/risk_engine/fact_fields.py`` for the Python side;
@@ -48,10 +50,14 @@ GENERATED_VBA = ROOT / 'tools' / 'vba' / 'engine' / 'EngineFactFields.bas'
 VBA_MODULE = 'EngineFactFields'
 SCHEMA = 1
 KINDS = ('number', 'whole', 'flag', 'code')
-UNITS = ('usd_nominal', 'index', 'rate', 'share', 'age', 'year', 'years', 'count', 'flag', 'code')
+UNITS = ('usd_nominal', 'usd_cents', 'index', 'rate', 'share', 'age', 'year', 'years', 'count', 'flag', 'code')
 GROUPS = (('year', 'Year', 'FACT'), ('policy', 'Policy', 'POLICY'), ('opening', 'Opening', 'OPENING'),
-          ('assumptions', 'Assume', 'ASSUME'), ('law', 'Law', 'LAW'))
+          ('assumptions', 'Assume', 'ASSUME'), ('law', 'Law', 'LAW'), ('payroll', 'Pay', 'PAY'))
 BLOCKS = ('Plan', 'Law', 'Mix', 'OneOffs', 'Rules', 'Market', 'View', 'Samples')
+# A block only some plans have, after the eight: the confirmed payroll, one row a confirmed year.
+OPTIONAL_BLOCKS = ('Payroll',)
+# The payroll block's columns for one owner; the spouse's follow the primary's under the same names.
+PAYROLL_OWNERS = ('primary', 'spouse')
 # The Python type a dataclass field is declared with, and the kind and part count it must have here.
 DECLARED: dict[str, tuple[str, int]] = {
     'int': ('whole', 0), 'bool': ('flag', 0), 'str': ('code', 0), 'float': ('number', 0),
@@ -193,25 +199,35 @@ def _engine_problems(registry: Registry) -> list[str]:
     cells += [f'E{row}' for row in facts.SURCHARGE_ROWS]
     if [field.name for field in registry.group('law').fields] != cells:
         found.append(f'group law must list the {len(cells)} computed law cells in the order law_cells computes them')
+    from risk_engine.annual_payroll import AnnualPay
+
+    pay = [field.name for field in dataclass_fields(AnnualPay)]
+    if [field.name for field in registry.group('payroll').fields] != pay:
+        found.append(f'group payroll must list the {len(pay)} fields of AnnualPay in order')
     return found
 
 
 def problems(registry: Registry) -> list[str]:
     """Name every way the registry breaks its rules; an empty list passes.
 
-    The rules: the five groups and the eight blocks in their fixed order; a known kind and
+    The rules: the six groups and the nine blocks in their fixed order, the payroll block's
+    columns of the spouse under the names of the primary's; a known kind and
     unit; a ``flag`` unit only for a flag and a ``code`` unit only for a code; a code field
     names a code table and no other field does; ``optional`` only with parts; names in lower
     snake case (a law cell by its address); codes numbered from 1 with no gap; no two
     constants alike; and the year, opening and assumptions groups equal to the engine's
-    dataclasses field for field, the law group to the engine's computed cells.
+    dataclasses field for field, the law group to the engine's computed cells and the payroll
+    group to the fields of ``AnnualPay``.
     """
     found = []
     if [(group.name, group.list, group.prefix) for group in registry.groups] != list(GROUPS):
         return [f'the groups must be {", ".join(name for name, _, _ in GROUPS)} in that order with their list names '
                 'and prefixes']
-    if [block.get('name') for block in registry.blocks] != list(BLOCKS):
-        found.append(f'the blocks must be {", ".join(BLOCKS)} in that order')
+    if [block.get('name') for block in registry.blocks] != [*BLOCKS, *OPTIONAL_BLOCKS]:
+        return [f'the blocks must be {", ".join((*BLOCKS, *OPTIONAL_BLOCKS))} in that order']
+    first, second = (_owner_columns(registry, owner) for owner in PAYROLL_OWNERS)
+    if not first or [name for name, _ in first] != [name for name, _ in second]:
+        found.append('the Payroll block must give the spouse the columns of the primary, in the same order')
     for table, codes in registry.codes.items():
         if not _NAME.fullmatch(table) or sorted(codes.values()) != list(range(1, len(codes) + 1)):
             found.append(f'code table {table}: a lower snake case name and codes numbered from 1 with no gap')
@@ -238,6 +254,12 @@ def problems(registry: Registry) -> list[str]:
     return found or _engine_problems(registry)
 
 
+def _owner_columns(registry: Registry, owner: str) -> list[tuple[str, int]]:
+    """Return the name (without the owner) and the column of each payroll column of one owner."""
+    return [(name.removeprefix(f'{owner}_'), column)
+            for column, name in enumerate(registry.layout('Payroll'), start=1) if name.startswith(f'{owner}_')]
+
+
 def _layout_constants(registry: Registry) -> dict[str, int]:
     """Return the constants that say where each input block holds what, by name."""
     plan, law = registry.blocks[0], registry.blocks[1]
@@ -251,6 +273,11 @@ def _layout_constants(registry: Registry) -> dict[str, int]:
     found |= {'RULE_TOTAL': len(rules)}
     found |= {constant('MARKET_ROW', name): row for row, name in enumerate(market, start=1)}
     found |= {'MARKET_FIXED_ROWS': len(market) - 1}
+    # A spouse's payroll column is the primary's plus PAYROLL_OWNER_COLUMNS.
+    payroll = registry.layout('Payroll')
+    found |= {constant('PAYROLL_COLUMN', name): column for column, name in enumerate(payroll, start=1)
+              if not name.startswith('spouse_')}
+    found |= {'PAYROLL_OWNER_COLUMNS': len(_owner_columns(registry, 'spouse')), 'PAYROLL_COLUMN_TOTAL': len(payroll)}
     return found
 
 
@@ -282,9 +309,10 @@ def emit(registry: Registry) -> str:
         *(f'    {table!r}: {dict(codes)!r},' for table, codes in registry.codes.items()),
         '}',
         f'BLOCKS: tuple[str, ...] = {BLOCKS!r}',
+        f'OPTIONAL_BLOCKS: tuple[str, ...] = {OPTIONAL_BLOCKS!r}',
         *(f'{name} = {value}' for name, value in _layout_constants(registry).items()),
         *(f'{constant("LAYOUT", block)}: tuple[str, ...] = {registry.layout(block)!r}'
-          for block in ('Mix', 'OneOffs', 'Rules', 'Market')),
+          for block in ('Mix', 'OneOffs', 'Rules', 'Market', 'Payroll')),
         '',
         'SPECS: dict[str, tuple[Spec, ...]] = {',
     ]
@@ -328,6 +356,7 @@ def emit_vba(registry: Registry) -> str:
         "' facts field list of the parity harness is the group's FACTS_BASE constant plus its own.",
         "'",
         f"' The input blocks load in this order: {', '.join(BLOCKS)}.",
+        f"' A plan with confirmed payroll has one more after them: {', '.join(OPTIONAL_BLOCKS)}.",
     ]
     for table, codes in registry.codes.items():
         lines += ['', f"' Codes: {table}"]

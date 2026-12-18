@@ -36,7 +36,8 @@
     {"name": "Rules", "rows": 4, "columns": 1, "layout": [ "real_wage_growth", "benefit_floor", "retained_basis", "dated_history" ]},
     {"name": "Market", "rows": "13 + stress returns", "columns": 1, "layout": [ "stress_years", "guardrail_1", "guardrail_2", "guardrail_3", "return_basis", "pairs", "seed", "volatility", "vary_inflation", "inflation_sd", "persistence", "inflation_lower", "inflation_upper", "stress_returns" ]},
     {"name": "View", "rows": 1, "columns": 1, "layout": [ "path" ]},
-    {"name": "Samples", "rows": "plan years", "columns": 1, "layout": [ "inflation" ]}
+    {"name": "Samples", "rows": "plan years", "columns": 1, "layout": [ "inflation" ]},
+    {"name": "Payroll", "optional": true, "rows": "confirmed years", "columns": 35, "layout": [ "state", "year", "quote_year", "filing_status", "net_cash", "social_security", "medicare", "additional_medicare", "sdi", "direct_hsa", "spouse", "primary_age", "primary_gross", "primary_federal_wages", "primary_california_wages", "primary_workplace", "primary_committed", "primary_fixed_employer", "primary_roth", "primary_traditional", "primary_match", "primary_hsa", "primary_hsa_deposit", "spouse_age", "spouse_gross", "spouse_federal_wages", "spouse_california_wages", "spouse_workplace", "spouse_committed", "spouse_fixed_employer", "spouse_roth", "spouse_traditional", "spouse_match", "spouse_hsa", "spouse_hsa_deposit" ]}
   ],
   "groups": [
     {
@@ -211,6 +212,25 @@
         {"name": "E92", "kind": "number", "unit": "usd_nominal"},
         {"name": "E93", "kind": "number", "unit": "usd_nominal"},
         {"name": "E94", "kind": "number", "unit": "usd_nominal"}
+      ]
+    },
+    {
+      "name": "payroll",
+      "list": "Pay",
+      "prefix": "PAY",
+      "source": "risk_engine.annual_payroll.AnnualPay of a confirmed year",
+      "fields": [
+        {"name": "pre_tax_cash", "kind": "number", "unit": "usd_nominal"},
+        {"name": "federal_income", "kind": "number", "unit": "usd_nominal"},
+        {"name": "federal_compensation", "kind": "number", "unit": "usd_nominal"},
+        {"name": "california_addback", "kind": "number", "unit": "usd_nominal"},
+        {"name": "federal_payroll_tax", "kind": "number", "unit": "usd_nominal"},
+        {"name": "sdi", "kind": "number", "unit": "usd_nominal"},
+        {"name": "traditional_deferral", "kind": "number", "unit": "usd_nominal"},
+        {"name": "employer_match", "kind": "number", "unit": "usd_nominal"},
+        {"name": "hsa_deposit", "kind": "number", "unit": "usd_nominal"},
+        {"name": "workplace_roth", "kind": "number", "unit": "usd_nominal", "parts": [ "primary", "spouse" ]},
+        {"name": "fixed_employer_cents_by_owner", "kind": "whole", "unit": "usd_cents", "parts": [ "primary", "spouse" ], "optional": true}
       ]
     }
   ]

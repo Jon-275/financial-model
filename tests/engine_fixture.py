@@ -24,13 +24,15 @@ Invariants (each has a test in ``tests/test_engine_fixture.py``):
 The facts fixture (mode ``facts``) is one folder a household under the fixture folder:
 
 - ``inputs.txt``          the eight input blocks, in load order: ``Plan``, ``Law``, ``Mix``,
-                          ``OneOffs``, ``Rules``, ``Market``, ``View``, ``Samples``;
+                          ``OneOffs``, ``Rules``, ``Market``, ``View``, ``Samples``; a household
+                          with confirmed payroll has a ninth, ``Payroll``, one row a confirmed year;
 - ``identity.txt``        what only Python needs to give the same ``PlanInputs`` back: the
                           input digest and the state policy. The VBA engine never reads it;
 - ``expected_facts.txt``  every value the VBA facts must equal, as ledger lines
                           ``path 0 year field`` and the number: path 0 is the entered
                           inflation rate and path 1 the rates in ``Samples``; the year is the
-                          calendar year, or 0 for a value of the whole plan.
+                          calendar year, or 0 for a value of the whole plan. A confirmed
+                          year also has its payroll values (the group ``payroll``).
 
 ``households.txt`` lists the folders in order and ``manifest.txt`` holds the counts. The
 folder ``refusals`` holds the inputs both engines must refuse (``export_refusals``): the
@@ -46,6 +48,16 @@ Invariants of the facts fixture (each has a test in ``tests/test_engine_facts_ex
    from the presence of a blank row.
 8. Every fact is exported under one name with one kind, and the export can be read back
    into the same facts: text as a code, a flag as 0 or 1, a tuple as one value a part.
+
+Invariants of confirmed payroll (each has a test in ``tests/test_engine_payroll_facts.py``):
+
+9. The ``Payroll`` block holds everything ``AnnualPay.from_quote`` reads of a receipt, and
+   nothing else decides a payroll value: receipts read back from the block alone give the
+   same ``AnnualPay`` for every confirmed year.
+10. Payroll values exist under a confirmed year only, 14 a year and path; a household
+    without the block has the files it had before the block existed, byte for byte.
+11. A money cell of the block is whole cents below 10^15 (15 digits), so every sum of cents
+    is exact in a double and ``cents / 100`` is one correctly rounded division in both engines.
 """
 
 from __future__ import annotations
@@ -65,6 +77,8 @@ from risk_engine import fact_fields
 from risk_engine.money_cap import EXPENSE_TOTAL_CAP, MONEY_CAP
 
 if TYPE_CHECKING:
+    from payroll_policy import PayrollReturnQuote
+    from risk_engine.annual_payroll import AnnualPay
     from risk_engine.facts import PlanFacts, YearFacts
     from risk_engine.plan_inputs import PlanInputs
     from risk_engine.tax import TaxTables
@@ -526,6 +540,8 @@ def load_blocks(blocks: Mapping[str, Block],
                 identity: Mapping[str, Block] | None = None) -> tuple[PlanInputs, tuple[float, ...]]:
     """Read the eight blocks back into plan inputs and the price path: the inverse of ``plan_blocks``.
 
+    A ninth block, ``Payroll``, is allowed and not read here: ``payroll_quotes`` reads it.
+
     Every number is a double. A blank ``Plan`` cell is an absent row, except that the four
     history entry rows hold ``None`` when the rule ``dated_history`` is set. Without
     ``identity`` the digest is empty and the state policy is one with no state income tax:
@@ -535,8 +551,9 @@ def load_blocks(blocks: Mapping[str, Block],
     from risk_engine.scenario import Allocation
     from state_policy import FLORIDA_POLICY, StatePolicy
 
-    if tuple(blocks) != fact_fields.BLOCKS:
-        raise TransportError(f'The blocks must be {", ".join(fact_fields.BLOCKS)} in that order, not {", ".join(blocks)}.')
+    if tuple(blocks) not in (fact_fields.BLOCKS, fact_fields.BLOCKS + fact_fields.OPTIONAL_BLOCKS):
+        raise TransportError(f'The blocks must be {", ".join(fact_fields.BLOCKS)} in that order, then '
+                             f'{", ".join(fact_fields.OPTIONAL_BLOCKS)} or nothing, not {", ".join(blocks)}.')
     rules = _column(blocks['Rules'], 'Rules', fact_fields.RULE_TOTAL)
     if not all(type(rule) is bool for rule in rules):
         raise TransportError('Every rule is a logical value.')
@@ -652,7 +669,9 @@ def group_values(group: str, record: object) -> list[float]:
             continue
         if optional:
             numbers.append(0.0 if held is None else 1.0)
-            held = (0.0,) * len(parts) if held is None else held
+            if held is None:
+                numbers += [0.0] * len(parts)
+                continue
         if not isinstance(held, tuple) or len(held) != len(parts):
             raise TransportError(f'{place} must be a tuple of {len(parts)} parts, not {held!r}.')
         numbers += [fact_number(kind, codes, part, place) for part in held]
@@ -719,12 +738,15 @@ def federal_policy(tables: TaxTables, year: YearFacts) -> list[float]:
     return numbers
 
 
-def expected_facts(inputs: PlanInputs, inflation: Sequence[float]) -> dict[Key, float]:
+def expected_facts(inputs: PlanInputs, inflation: Sequence[float],
+                   payroll: Mapping[int, PayrollReturnQuote] | None = None) -> dict[Key, float]:
     """Every value the VBA facts of one plan must equal, by ledger key, for both price paths.
 
     Path 0 is the entered inflation rate and path 1 is ``inflation``. Each year gives its
     facts and its federal policy values under its calendar year; the opening facts, the
-    assumptions and the computed law cells are given once a path under year 0.
+    assumptions and the computed law cells are given once a path under year 0. With
+    ``payroll``, each confirmed year also gives its payroll values, as ``AnnualModel`` binds
+    the receipts to that path's facts.
     """
     from risk_engine.facts import law_cells, plan_facts
     from risk_engine.tax import TaxTables
@@ -739,6 +761,9 @@ def expected_facts(inputs: PlanInputs, inflation: Sequence[float]) -> dict[Key, 
             for group, numbers in (('year', group_values('year', year)), ('policy', federal_policy(tables, year))):
                 for place, number in enumerate(numbers, start=1):
                     rows[(path, 0, year.year, bases[group] + place)] = number
+        for calendar_year, numbers in (expected_payroll(inputs, facts, payroll) if payroll else {}).items():
+            for place, number in enumerate(numbers, start=1):
+                rows[(path, 0, calendar_year, bases['payroll'] + place)] = number
         whole = (('opening', group_values('opening', facts.opening)),
                  ('assumptions', group_values('assumptions', facts.assumptions)), ('law', law_values(cells)))
         for group, numbers in whole:
@@ -762,13 +787,13 @@ def facts_of(rows: Mapping[Key, float], path: int) -> PlanFacts:
                      tuple(group_record('year', group('year', year)) for year in years))
 
 
-def value_counts(inputs: PlanInputs, inflation: Sequence[float]) -> dict[str, int]:
-    """How many values one plan's expected facts hold, from the plan's length and the registry alone."""
+def value_counts(inputs: PlanInputs, inflation: Sequence[float], confirmed: int = 0) -> dict[str, int]:
+    """How many values one plan's expected facts hold, from its length, its confirmed years and the registry alone."""
     years = len(inflation)
     totals = {group: len(names) for group, names in fact_fields.VALUES.items()}
     whole = totals['opening'] + totals['assumptions'] + totals['law']
     return {'years': years, 'fact_values': 2 * (years * totals['year'] + whole),
-            'policy_values': 2 * years * totals['policy']}
+            'policy_values': 2 * years * totals['policy'], 'payroll_values': 2 * confirmed * totals['payroll']}
 
 
 def export_facts_household(folder: Path, inputs: PlanInputs) -> dict[str, int]:
@@ -780,9 +805,12 @@ def export_facts_household(folder: Path, inputs: PlanInputs) -> dict[str, int]:
     """
     inflation = price_path(folder.name, inputs)
     blocks = plan_blocks(inputs, inflation)
-    rows = expected_facts(inputs, inflation)
-    counts = value_counts(inputs, inflation)
-    counts['values'] = counts['fact_values'] + counts['policy_values']
+    payroll = confirmed_payroll(folder.name, inputs)
+    if payroll is not None:
+        blocks['Payroll'] = payroll_block(inputs.state_policy.jurisdiction, payroll)
+    rows = expected_facts(inputs, inflation, payroll)
+    counts = value_counts(inputs, inflation, len(payroll or ()))
+    counts['values'] = counts['fact_values'] + counts['policy_values'] + counts['payroll_values']
     counts['cells'] = sum(len(row) for block in blocks.values() for row in block)
     if len(rows) != counts['values']:
         raise ValueError(f'{folder.name}: {len(rows)} expected values, but the plan length gives {counts["values"]}.')
@@ -795,13 +823,14 @@ def export_facts_household(folder: Path, inputs: PlanInputs) -> dict[str, int]:
 def export_facts(out: Path, households: Mapping[str, PlanInputs]) -> Manifest:
     """Write the facts fixture of every household and its manifest; return the manifest.
 
-    The manifest counts the households, plan years, input cells, fact values, policy values
-    and all expected values. ``households.txt`` lists the household folders in order. When
+    The manifest counts the households, plan years, input cells, fact values, policy values,
+    payroll values and all expected values. ``households.txt`` lists the household folders in order. When
     the set holds ``REFUSAL_HOUSEHOLD`` the refusal cases are written from it and counted
     (``export_refusals``); otherwise the count is zero and the host runs none.
     """
     out = fixture_folder(out)
-    totals = {'households': 0, 'years': 0, 'cells': 0, 'fact_values': 0, 'policy_values': 0, 'values': 0, 'refusals': 0}
+    totals = {'households': 0, 'years': 0, 'cells': 0, 'fact_values': 0, 'policy_values': 0, 'payroll_values': 0,
+              'values': 0, 'refusals': 0}
     for name, inputs in households.items():
         if not name.isascii() or not name.replace('-', '').isalnum():
             raise ValueError(f'A household folder is named with ASCII letters, digits and hyphens, not {name!r}.')
@@ -1044,6 +1073,280 @@ def constructed_households(found: Mapping[str, PlanInputs]) -> dict[str, PlanInp
     return built
 
 
+PAYROLL_CA, PAYROLL_KS, PAYROLL_FIXED = 'payroll-ca-single', 'payroll-ks-joint', 'payroll-fl-joint-fixed'
+PAYROLL_CA_JOINT = 'payroll-ca-joint'
+PAYROLL = (PAYROLL_CA, PAYROLL_KS, PAYROLL_FIXED, PAYROLL_CA_JOINT)
+# A money cell of the Payroll block is whole cents below this: 15 digits, and exact in a double.
+CENTS_LIMIT = 10 ** 15
+# A wage whose shortest decimal text ends in half a cent while its double lies below it: the rule
+# rounds the text up to 41,800.01, and rounding the double's product by 100 gives 41,800.00.
+HALF_CENT_WAGE = 41800.005
+OWNER_CELLS = len(fact_fields.LAYOUT_PAYROLL[fact_fields.PAYROLL_COLUMN_PRIMARY_AGE - 1:]) // 2
+
+
+def payroll_households(found: Mapping[str, PlanInputs]) -> dict[str, PlanInputs]:
+    """The households with confirmed payroll, each a recorded plan whose every working year has a receipt.
+
+    All values are fictional; ``confirmed_payroll`` builds the receipts.
+
+    - ``PAYROLL_CA``: a single Californian with 24 working years, a traditional and a Roth
+      deferral, a match, and a health savings account paid by the employer, by payroll and directly.
+    - ``PAYROLL_KS``: a Kansas couple with 5 working years, each with a health savings account;
+      the primary defers and is matched and the spouse makes Roth deferrals. In the last year
+      the spouse has no workplace plan and no health savings account.
+    - ``PAYROLL_FIXED``: a Florida couple with one working year, 2027, each paid
+      ``HALF_CENT_WAGE``, each with a confirmed fixed employer deposit.
+    - ``PAYROLL_CA_JOINT``: a Californian couple with 3 working years, each with a workplace plan
+      and California wages of their own. In the last year the spouse's receipt holds no
+      California wages, which Python counts as zero.
+    """
+    built = {PAYROLL_CA: changed_plan(found['ca-single'], PAYROLL_CA, {}),
+             PAYROLL_KS: changed_plan(found['x-ks-joint-save-cobra-sell'], PAYROLL_KS, {})}
+    built[PAYROLL_FIXED] = changed_plan(found['fl-joint'], PAYROLL_FIXED, {10: 37, 12: 2 * HALF_CENT_WAGE, 13: 0})
+    built[PAYROLL_CA_JOINT] = changed_plan(found['ca-joint'], PAYROLL_CA_JOINT, {10: 39})
+    return built
+
+
+def _later_receipt(first: PayrollReturnQuote, step: int, wages: tuple[int, int]) -> PayrollReturnQuote:
+    """A fictional receipt ``step`` years after the first: each owner older, the year's own pay, no amount as before."""
+    from dataclasses import replace
+
+    def earner(one: Any, gross: int, k: int) -> Any:
+        """One owner's receipt, each amount moved by a multiple of the step that is the owner's own."""
+        move = 101 * k * step
+        workplace = one.workplace and replace(
+            one.workplace, regular_traditional_cents=one.workplace.regular_traditional_cents + move,
+            regular_roth_cents=one.workplace.regular_roth_cents + 3 * move,
+            employer_match_cents=one.workplace.employer_match_cents + 5 * move)
+        pit = one.california_pit_wages_cents
+        return replace(one, gross_cash_wages_cents=gross, age_at_year_end=one.age_at_year_end + step,
+                       federal_income_wages_cents=one.federal_income_wages_cents + 7 * move,
+                       california_pit_wages_cents=None if pit is None else pit + 11 * move, workplace=workplace,
+                       hsa=one.hsa and replace(one.hsa, employer_cents=one.hsa.employer_cents + 13 * move))
+
+    return replace(
+        first, year=first.year + step, primary=earner(first.primary, wages[0], 1),
+        spouse=first.spouse and earner(first.spouse, wages[1], 2),
+        social_security_cents=first.social_security_cents + 17 * step, medicare_cents=first.medicare_cents + 19 * step,
+        additional_medicare_cents=first.additional_medicare_cents + 23 * step,
+        california_sdi_cents=first.california_sdi_cents + (29 * step if first.california_sdi_cents else 0),
+        net_cash_before_income_taxes_cents=first.net_cash_before_income_taxes_cents + 31 * step,
+        federal_direct_hsa_deduction_cents=first.federal_direct_hsa_deduction_cents + (
+            37 * step if first.federal_direct_hsa_deduction_cents else 0))
+
+
+def confirmed_payroll(name: str, inputs: PlanInputs) -> dict[int, PayrollReturnQuote] | None:
+    """The confirmed payroll of a household by calendar year, in year order; ``None`` for every other household.
+
+    The first working year, 2027, has the receipt ``payroll_policy.quote_payroll_return``
+    prices for the year's projected pay. No payroll amounts are published for a later year,
+    so a later year's receipt is the first one changed by ``_later_receipt``.
+    """
+    if name not in PAYROLL:
+        return None
+    from dataclasses import replace
+
+    from contribution_policy import HSAContributionRequest, HSACoverage, HSAMonth, WorkplaceContributionRequest
+    from payroll_policy import CaliforniaMatchSDI, PayrollEarnerRequest, quote_payroll_return
+    from risk_engine.annual_payroll import _cents
+    from risk_engine.facts import plan_facts
+
+    working = [year for year in plan_facts(inputs).years if year.working]
+    pay = [(_cents(year.primary_wages), _cents(year.spouse_wages)) for year in working]
+    start, (gross, other) = working[0], pay[0]
+
+    def plan(age: int, wages: int, **more: Any) -> WorkplaceContributionRequest:
+        """A workplace request on the whole of one owner's pay."""
+        return WorkplaceContributionRequest(age_at_year_end=age, compensation_cents=wages, available_pay_cents=wages, **more)
+
+    def savings(age: int, wages: int, **asked: int) -> HSAContributionRequest:
+        """A health savings request of one owner covered alone all year."""
+        return HSAContributionRequest(age_at_year_end=age, months=(HSAMonth(coverage=HSACoverage.SELF_ONLY),) * 12,
+                                      eligible_payroll_cents=wages, **asked)
+
+    if name == PAYROLL_CA:
+        hsa = savings(start.age, gross, employer_requested_cents=90_000, payroll_requested_cents=300_000,
+                      direct_requested_cents=100_000)
+        workplace = plan(start.age, gross, traditional_requested_cents=2_000_000, roth_requested_cents=800_000,
+                         roth_permitted=True, match_rate_bps=5_000, match_pay_share_bps=400)
+        first = quote_payroll_return(start.year, 'Single', PayrollEarnerRequest(
+            gross_cash_wages_cents=gross, workplace=workplace, hsa=hsa,
+            california_match_sdi=CaliforniaMatchSDI.EXCLUDED), california=True)
+    elif name == PAYROLL_KS:
+        workplace = plan(start.age, gross, traditional_requested_cents=1_800_000, match_rate_bps=5_000,
+                         match_pay_share_bps=600)
+        first = quote_payroll_return(
+            start.year, 'MFJ', PayrollEarnerRequest(
+                gross_cash_wages_cents=gross, workplace=workplace,
+                hsa=savings(start.age, gross, payroll_requested_cents=120_000)),
+            spouse=PayrollEarnerRequest(
+                gross_cash_wages_cents=other, hsa=savings(start.spouse_age, other, employer_requested_cents=60_000),
+                workplace=plan(start.spouse_age, other, roth_requested_cents=450_000, roth_permitted=True)))
+    elif name == PAYROLL_CA_JOINT:
+        first = quote_payroll_return(
+            start.year, 'MFJ', PayrollEarnerRequest(
+                gross_cash_wages_cents=gross, california_match_sdi=CaliforniaMatchSDI.EXCLUDED, workplace=plan(
+                    start.age, gross, traditional_requested_cents=900_000, match_rate_bps=5_000, match_pay_share_bps=400)),
+            spouse=PayrollEarnerRequest(
+                gross_cash_wages_cents=other, workplace=plan(start.spouse_age, other, traditional_requested_cents=350_000)),
+            california=True)
+    else:
+        first = quote_payroll_return(
+            start.year, 'MFJ', PayrollEarnerRequest(gross_cash_wages_cents=gross, workplace=plan(
+                start.age, gross, traditional_requested_cents=612_000, fixed_employer_traditional_cents=204_000)),
+            spouse=PayrollEarnerRequest(gross_cash_wages_cents=other, workplace=plan(
+                start.spouse_age, other, traditional_requested_cents=306_000, fixed_employer_traditional_cents=150_050)))
+    found = {year.year: _later_receipt(first, step, wages) if step else first
+             for step, (year, wages) in enumerate(zip(working, pay))}
+    if name == PAYROLL_KS:
+        # In the last year the spouse has left the workplace plan and the health savings account.
+        last = found[working[-1].year]
+        found[last.year] = replace(last, spouse=replace(last.spouse, workplace=None, hsa=None))
+    if name == PAYROLL_CA_JOINT:
+        # In the last year the spouse's receipt holds no California wages.
+        last = found[working[-1].year]
+        found[last.year] = replace(last, spouse=replace(last.spouse, california_pit_wages_cents=None))
+    return found
+
+
+def _payroll_cell(value: object, place: str) -> CellValue:
+    """One cell of the Payroll block: a blank, a logical value, a text, or whole cents (or a year, or an age)."""
+    if value is None or isinstance(value, (bool, str)):
+        return _cell(value, place)
+    if type(value) is not int or abs(value) >= CENTS_LIMIT:
+        raise TransportError(f'{place} must be a whole number below 10^15, not {value!r}.')
+    return float(value)
+
+
+def payroll_block(state: str, quotes: Mapping[int, Any]) -> Block:
+    """The ``Payroll`` block: one row a confirmed year in year order, in the registry's layout.
+
+    A row holds what ``AnnualPay.from_quote`` reads of the year's receipt and no more: the
+    plan's state, the year it is confirmed for, the receipt's own year and filing status,
+    six amounts of the return, whether there is a spouse, and twelve cells an owner. A value
+    the receipt holds as ``None`` is a blank cell, and so is every cell of an absent spouse,
+    workplace plan or health savings account. At least one year must be confirmed: the block
+    cannot say "confirmed, for no year".
+    """
+    if not quotes:
+        raise TransportError('The Payroll block needs at least one confirmed year.')
+    rows: Block = []
+    for year, quote in sorted(quotes.items()):
+        row: list[object] = [state, year, quote.year, quote.filing_status, quote.net_cash_before_income_taxes_cents,
+                             quote.social_security_cents, quote.medicare_cents, quote.additional_medicare_cents,
+                             quote.california_sdi_cents, quote.federal_direct_hsa_deduction_cents,
+                             quote.spouse is not None]
+        for earner in (quote.primary, quote.spouse):
+            if earner is None:
+                row += [None] * OWNER_CELLS
+                continue
+            plan, hsa = earner.workplace, earner.hsa
+            row += [earner.age_at_year_end, earner.gross_cash_wages_cents, earner.federal_income_wages_cents,
+                    earner.california_pit_wages_cents, plan is not None,
+                    *((None,) * 5 if plan is None else (
+                        plan.committed_additions_cents, plan.fixed_employer_traditional_cents,
+                        plan.employee_roth_cents, plan.employee_traditional_cents, plan.employer_match_cents)),
+                    hsa is not None, None if hsa is None else hsa.account_contribution_cents]
+        rows.append([_payroll_cell(value, f'Payroll {year} {name}') for name, value in
+                     zip(fact_fields.LAYOUT_PAYROLL, row, strict=True)])
+    return rows
+
+
+def payroll_quotes(block: Block) -> tuple[str, dict[int, Any]]:
+    """The plan's state and a stand-in receipt for each confirmed year, from the ``Payroll`` block alone.
+
+    A stand-in has the attributes ``AnnualPay.from_quote`` reads and no others, so a value
+    the block does not carry cannot reach a payroll value computed from it.
+    """
+    from types import SimpleNamespace
+
+    def whole(cell: CellValue, place: str) -> int | None:
+        """A blank as ``None``, any other cell as a whole number."""
+        return None if cell is None else _whole_cell(cell, place)
+
+    def earner(cells: Sequence[CellValue]) -> Any:
+        """One owner's stand-in from the owner's twelve cells."""
+        age, gross, federal, pit, has_plan, committed, fixed, roth, traditional, match, has_hsa, deposit = cells
+        plan = SimpleNamespace(
+            committed_additions_cents=whole(committed, 'committed'), fixed_employer_traditional_cents=whole(fixed, 'fixed'),
+            employee_roth_cents=whole(roth, 'roth'), employee_traditional_cents=whole(traditional, 'traditional'),
+            employer_match_cents=whole(match, 'match')) if has_plan is True else None
+        return SimpleNamespace(
+            age_at_year_end=whole(age, 'age'), gross_cash_wages_cents=whole(gross, 'gross'),
+            federal_income_wages_cents=whole(federal, 'federal wages'), california_pit_wages_cents=whole(pit, 'pit'),
+            workplace=plan,
+            hsa=SimpleNamespace(account_contribution_cents=whole(deposit, 'deposit')) if has_hsa is True else None)
+
+    found: dict[int, Any] = {}
+    states: set[str] = set()
+    first = fact_fields.PAYROLL_COLUMN_PRIMARY_AGE - 1
+    for row in block:
+        if len(row) != fact_fields.PAYROLL_COLUMN_TOTAL:
+            raise TransportError(f'Block Payroll must be {fact_fields.PAYROLL_COLUMN_TOTAL} columns.')
+        state, year, quote_year, status, net, social, medicare, additional, sdi, direct, spouse = row[:first]
+        numbers = [_whole_cell(cell, 'A payroll amount') for cell in (year, quote_year, net, social, medicare,
+                                                                     additional, sdi, direct)]
+        if found and numbers[0] <= max(found):
+            raise TransportError('The Payroll block must list its years in order, no year twice.')
+        states.add(_text(state, 'The state'))
+        found[numbers[0]] = SimpleNamespace(
+            year=numbers[1], filing_status=_text(status, 'The filing status'), net_cash_before_income_taxes_cents=numbers[2],
+            federal_payroll_tax_cents=numbers[3] + numbers[4] + numbers[5], california_sdi_cents=numbers[6],
+            federal_direct_hsa_deduction_cents=numbers[7], primary=earner(row[first:first + OWNER_CELLS]),
+            spouse=earner(row[first + OWNER_CELLS:]) if spouse is True else None)
+    if len(states) != 1:
+        raise TransportError('The Payroll block must name one state.')
+    return states.pop(), found
+
+
+def payroll_values(pay: AnnualPay) -> list[float]:
+    """The values of one confirmed year in registry order: the fields of ``AnnualPay``.
+
+    The fixed employer deposits are a tuple of one amount an owner, or empty when no deposit
+    is confirmed: here they are a present flag and two amounts, zero for an owner the tuple
+    does not reach.
+    """
+    from dataclasses import asdict
+    from types import SimpleNamespace
+
+    fixed = pay.fixed_employer_cents_by_owner
+    record = SimpleNamespace(**{**asdict(pay), 'fixed_employer_cents_by_owner': (*fixed, 0)[:2] if fixed else None})
+    return group_values('payroll', record)
+
+
+def block_payroll(block: Block, facts: PlanFacts) -> dict[int, list[float]]:
+    """Each confirmed year's payroll values from the ``Payroll`` block and one path's facts alone.
+
+    The receipts are the block's stand-ins and the state is the block's: nothing else of the
+    household is read, as in the VBA engine. The years are bound as ``AnnualModel._bind``
+    binds them, and each receipt is checked and priced by ``AnnualPay.from_quote`` itself.
+    """
+    from types import SimpleNamespace
+
+    from risk_engine.annual_payroll import AnnualPay
+
+    state, quotes = payroll_quotes(block)
+    working = {year.year: year for year in facts.years if year.working}
+    if quotes.keys() != working.keys():
+        raise ValueError('Confirm dated payroll for every working year.')
+    found: dict[int, list[float]] = {}
+    for calendar_year, quote in quotes.items():
+        year = working[calendar_year]
+        period: Any = SimpleNamespace(sheet=SimpleNamespace(year=year.year), filing_status=year.filing_status,
+                                      age=year.age, spouse_age=year.spouse_age)
+        found[calendar_year] = payroll_values(AnnualPay.from_quote(quote, period, state,
+                                                                    (year.primary_wages, year.spouse_wages)))
+    return found
+
+
+def expected_payroll(inputs: PlanInputs, facts: PlanFacts, quotes: Mapping[int, Any]) -> dict[int, list[float]]:
+    """Each confirmed year's payroll values on one path's facts, as ``AnnualModel`` binds the receipts."""
+    from risk_engine.annual import AnnualModel
+
+    model = AnnualModel.from_facts(inputs, facts, confirmed_payroll=quotes)
+    return {year: payroll_values(pay) for year, pay in model.confirmed_payroll.items()}
+
+
 def price_path(name: str, inputs: PlanInputs) -> tuple[float, ...]:
     """The price path a household's ``Samples`` block holds: the varying path, or one constant rate.
 
@@ -1058,13 +1361,13 @@ def price_path(name: str, inputs: PlanInputs) -> tuple[float, ...]:
 
 
 def fixture_households() -> dict[str, PlanInputs]:
-    """The households of the facts fixture by name: the frozen record's, the three older-layout plans, the constructed.
+    """The households of the facts fixture: the frozen record's, the older-layout plans, the constructed, the payroll.
 
     A recorded household is its entered inputs, read from the tracked workbook's formula
     view with the record's overrides. An older-layout plan has no such workbook: it enters
     through ``facts.scenario_inputs`` over its frozen record, as the engine admits it. The
     constructed households (``constructed_households``) follow, in the order ``CONSTRUCTED``
-    names them.
+    names them, then the households with confirmed payroll (``payroll_households``).
     """
     import older_layout_baseline as older
     import python_baseline as baseline
@@ -1079,7 +1382,7 @@ def fixture_households() -> dict[str, PlanInputs]:
     for name in older.PLANS:
         found[name] = scenario_inputs(saved_ledger.scenario(baseline.read(name, older.GOLDEN)))
     built = constructed_households(found)
-    return {**found, **{name: built[name] for name in CONSTRUCTED}}
+    return {**found, **{name: built[name] for name in CONSTRUCTED}, **payroll_households(found)}
 
 
 # --- The refusals: inputs both engines must refuse with one reason, written beside the households. ---

@@ -82,7 +82,7 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
             printf '%s\n' 'route=full' >> "$GITHUB_OUTPUT"
           elif [[ "$GITHUB_BASE_REF" == integration/* ]]; then
-            # Integration PRs run four core jobs; the integration-to-main PR runs all 6.
+            # Integration PRs run five core jobs; the integration-to-main PR runs all 7.
             # A documentation-only PR, as judged by the base branch's classifier, runs the
             # documentation checks instead. Any other answer, or a classifier that cannot be
             # read or exits with an error whatever it printed, keeps the core jobs.
@@ -192,14 +192,16 @@ jobs:
       - name: Lint the VBA port rules and test the engine packaging, skeleton and parity harness
         # No LibreOffice here: test_engine_parity skips its thirteen Calc tests by name,
         # test_engine_facts_export its four facts parity tests (the review of every seeded
-        # mutant among them, which also needs ENGINE_FACTS_ALL_MUTANTS=1), and test_engine_fixture
-        # skips one test on a file system that tells casings apart.
+        # mutant among them, which also needs ENGINE_FACTS_ALL_MUTANTS=1), test_engine_payroll_facts
+        # its two refusal tests, and test_engine_fixture skips one test on a file system that
+        # tells casings apart.
         # test_engine_state_mac and test_engine_facts_mac check the Excel for Mac drivers' own
         # parts; Excel is not started, and test_engine_facts_mac skips its two Calc tests by name.
         run: |
           python tools/vba_lint.py
           python tools/engine_fields.py --check
           python -m unittest discover -s tests -p 'test_engine_facts_export.py'
+          python -m unittest discover -s tests -p 'test_engine_payroll_facts.py'
           python -m unittest discover -s tests -p 'test_vba_lint.py'
           python -m unittest discover -s tests -p 'test_engine_packaging.py'
           python -m unittest discover -s tests -p 'test_engine_fixture.py'
@@ -311,15 +313,38 @@ jobs:
           python -m unittest discover -s tests -p 'test_engine_state_calc.py'
           python -m unittest discover -s tests -p 'test_engine_status_formulas.py'
           python -m unittest discover -s tests -p 'test_engine_kernel_parity.py'
+
+  # The VBA facts in Calc take about 21 minutes on a Mac. published_workbook_calc took 79.4 of
+  # its 90 minutes on the hosted runner without them, so they run here, beside it. The facts
+  # need no workbook build, so this job waits for the scope alone.
+  engine_facts_calc:
+    needs: scope
+    if: ${{ contains(fromJSON('["full", "integration"]'), needs.scope.outputs.route) }}
+    name: VBA facts against Python in Calc
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.scope.outputs.tested_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - name: Install Python dependencies
+        run: python -m pip install --require-hashes -r tools/requirements-test.txt
+      - name: Install LibreOffice Calc
+        run: bash .github/scripts/install-calc.sh
       - name: Compare the VBA facts with Python in Calc
         # Every value of every household of the facts fixture, exact, and the seeded VBA
-        # mutants, and the refusals both engines share; then the Mac facts route with
-        # LibreOffice in Excel's place, on a household that stops with an error. A missing
-        # soffice or a run past the time limit fails here.
+        # mutants, and the refusals both engines share, those of confirmed payroll included;
+        # then the Mac facts route with LibreOffice in Excel's place, on a household that
+        # stops with an error. A missing soffice or a run past the time limit fails here.
         env:
           ENGINE_PARITY_REQUIRE_CALC: '1'
         run: |
           python -m unittest discover -s tests -p 'test_engine_facts_export.py' -k FactsInLibreOffice
+          python -m unittest discover -s tests -p 'test_engine_payroll_facts.py' -k PayrollInLibreOffice
           python -m unittest discover -s tests -p 'test_engine_facts_mac.py' -k test_a_household_that_stops
 
   input_validation:
@@ -549,6 +574,7 @@ jobs:
       - fresh_workbooks
       - structure_and_reports
       - published_workbook_calc
+      - engine_facts_calc
       - release_workbook
       - inputs_and_healthcare
       - input_validation
@@ -585,7 +611,7 @@ jobs:
               and (if $event == "pull_request" then
                      (.scope.outputs.base_sha | is_sha) and (.scope.outputs.head_sha | is_sha)
                    else $event == "workflow_dispatch" and $route == "full" end)
-              and ($jobs | length) == 6
+              and ($jobs | length) == 7
               and if $route == "docs" then ($source.focused_check // "") == ""
                         and all($jobs[]; .result == "skipped")
                   elif $route == "matrix-tools" or $route == "gate-migration" then
@@ -597,7 +623,8 @@ jobs:
                         and ($source.focused_check // "") == ""
                         and all($jobs | to_entries[];
                               if .key == "fresh_workbooks" or .key == "structure_and_reports"
-                                 or .key == "published_workbook_calc" or .key == "release_workbook"
+                                 or .key == "published_workbook_calc" or .key == "engine_facts_calc"
+                                 or .key == "release_workbook"
                               then .value.result == "success" else .value.result == "skipped" end)
                   else false end
           ' <<< "$CHECK_RESULTS" > /dev/null; then
