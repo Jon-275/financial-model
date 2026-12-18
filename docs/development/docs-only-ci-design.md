@@ -6,13 +6,13 @@ Keep `Workbook checks` required on `main`. A pull request that only adds or
 edits ordinary Markdown guides or development notes can run existing
 documentation checks without building or recalculating the workbook. Keep the
 workbook jobs for changes to workbook code, tests, workflows, release
-artifacts, and any other unclassified file. The workflow has six workbook
-jobs: `fresh_workbooks`, `structure_and_reports`, `published_workbook_calc`,
-`release_workbook`, `input_validation` and `inputs_and_healthcare`. The full
-route runs all six. A pull request into an `integration/<version>` branch runs
-the first four, the core jobs; where this note says a change uses the full
-suite, such a pull request runs those four. Manual runs from `main` run all
-six; the workflow does not run on pushes.
+artifacts, and any other unclassified file. The workflow has seven workbook
+jobs: `fresh_workbooks`, `structure_and_reports`, `risk_tests`,
+`published_workbook_calc`, `release_workbook`, `input_validation` and
+`inputs_and_healthcare`. The full route runs all seven. A pull request into an
+`integration/<version>` branch runs the first five, the core jobs; where this
+note says a change uses the full suite, such a pull request runs those five.
+Manual runs from `main` run all seven; the workflow does not run on pushes.
 
 Repository drift, protected reviews, website build and deployment, and native
 release qualification continue through their existing workflows. The public
@@ -50,17 +50,17 @@ or a published asset uses the full suite.
   documentation route only when the base classifier can be read, exits
   successfully and prints the documentation route. A missing classifier, an
   error exit whatever it printed, or any other answer selects the integration
-  route with its four core jobs. For a pull request into `main`, the base
+  route with its five core jobs. For a pull request into `main`, the base
   classifier's answer is used as given, and a classifier that fails stops the
   routing job, which fails the required result.
 - On the documentation route, run the existing documentation tests for local
   links and anchors, copy and glossary checks, and the shipped example. Record
   the route and results in `Workbook checks`, or in `Integration workbook
   checks` for an integration base. Require the routing and
-  documentation job to succeed, and require all six workbook jobs to be skipped.
-- On the integration route, require the routing job and the four core jobs to
+  documentation job to succeed, and require all seven workbook jobs to be skipped.
+- On the integration route, require the routing job and the five core jobs to
   succeed, and require the other two workbook jobs to be skipped.
-- On the full route, require the routing job and all six workbook jobs to
+- On the full route, require the routing job and all seven workbook jobs to
   succeed. A failing routing or documentation job, missing route, or unexpected
   workbook job status fails the required result. Keep the aggregate job
   unconditional so skipped or failed prerequisites cannot leave it pending.
@@ -69,9 +69,9 @@ or a published asset uses the full suite.
 
 | Case | Required result |
 | --- | --- |
-| Edit the README, an approved guide, a development note, a decision record or a changelog fragment, on `main` or an integration base | Documentation checks run and all six workbook jobs are skipped. |
-| Edit a development note that a law fixture cites by line number | Workbook jobs run: all six on `main`, the four core jobs on an integration base. |
-| Integration base whose classifier is missing, or prints the documentation route and exits with an error | The four core jobs run. |
+| Edit the README, an approved guide, a development note, a decision record or a changelog fragment, on `main` or an integration base | Documentation checks run and all seven workbook jobs are skipped. |
+| Edit a development note that a law fixture cites by line number | Workbook jobs run: all seven on `main`, the five core jobs on an integration base. |
+| Integration base whose classifier is missing, or prints the documentation route and exits with an error | The five core jobs run. |
 | Break a checked local link | Documentation fails and `Workbook checks` fails. |
 | Mix Markdown with projection, tax, runner, test, workflow, release or asset changes | Full suite runs. |
 | Delete or rename a guide, introduce a symlink, change a file mode, report no paths, or lose the exact Git comparison | Full suite runs. |
@@ -81,7 +81,7 @@ or a published asset uses the full suite.
 Run the implementation PR against `main` to exercise the full suite. After
 merge, verify both routes against the protected branch on real PR heads.
 Check a broken relative link on a documentation PR, then fix it and check the
-new revision. Require all six workbook jobs to pass on a shared-engine PR.
+new revision. Require all seven workbook jobs to pass on a shared-engine PR.
 Record the event, base, head and test-merge commits, job results, and required
 check contexts from GitHub. Reuse existing PRs for positive checks when possible.
 

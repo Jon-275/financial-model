@@ -38,19 +38,20 @@ example are checked. The two development notes that law fixtures cite by line nu
 are the exception: a change to either runs the workbook jobs. The base
 branch's copy of `tools/workbook_ci_scope.py` decides the route, so on an
 integration branch the documentation route starts once that branch holds
-this rule. Until then every pull request into it runs the four core jobs.
+this rule. Until then every pull request into it runs the five core jobs.
 Workbook code, tests, workflows, release files, and
-other changes run all 6 workbook jobs on the verified test merge. The
+other changes run all 7 workbook jobs on the verified test merge. The
 workflow has two more jobs, which run on every route: `scope` chooses the
 route and `workbook` reports the required result.
-Any other pull request into an `integration/<version>` branch runs only the four
+Any other pull request into an `integration/<version>` branch runs only the five
 core jobs: the current workbook builds (`fresh_workbooks`), workbook structure
-and reports (`structure_and_reports`), the published workbook calculations
+and reports (`structure_and_reports`), the market risk tests on the current
+builds (`risk_tests`), the published workbook calculations
 (`published_workbook_calc`), and the active six-state workbook
 (`release_workbook`). Their result is named
 `Integration workbook checks`, so a pull request retargeted to `main` has
 no passing `Workbook checks` until a new run. The pull request that
-merges the integration branch into `main` runs all 6: the four core jobs,
+merges the integration branch into `main` runs all 7: the five core jobs,
 `input_validation` and `inputs_and_healthcare`.
 A checkout that fails to match the GitHub event fails the required
 result before any of the full workbook jobs start.
