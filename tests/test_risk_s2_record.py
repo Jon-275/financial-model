@@ -35,12 +35,16 @@ import precision_moves as moves
 import precision_record
 import python_baseline as baseline
 import s2_record as record
+import saved_ledger
 from risk_engine import money_cap as cap
 from test_python_baseline import differences
 
 CENT = 0.005
 MANIFEST_SHA256 = '5356a982e6dda6f5785d6b6ceeab38c57c48d997eeae71b8395c387518f11c06'
 SEEN: Counter[str] = Counter()
+# Money values the cap checks per population when every run is made here, not read from a kept run.
+CHECKED = {'audit_cases': 3749, 'other_households': 4731, moves.RECORDED[1]: 492, moves.ENDINGS: 82,
+           'stress_codes': 656, 'price_paths': 25596}
 
 
 def tearDownModule() -> None:
@@ -54,6 +58,12 @@ def tearDownModule() -> None:
         print('money cap, refusals per population: ' + '; '.join(
             f'{population} {outputs} ({checked} money values checked, {refused} refused)'
             for population, (outputs, checked, refused) in engine_runs()['cap'].items()))
+
+
+def checked_some(population: str, checked: int) -> None:
+    """Stop when a population's runs showed the cap no money value: its runs were kept from before, not made here."""
+    if checked <= 0:
+        raise AssertionError(f'{population}: 0 money values checked; its runs were not made by the money cap count')
 
 
 def s1c_plan(population: str, name: str) -> moves.Parts:
@@ -73,7 +83,13 @@ def engine_runs() -> dict[str, Any]:
 
     The market runs are kept by ``precision_moves``, so the tests below compare these same runs
     with the record. A refusal is counted and the run left out, never raised past the count.
+    Every run and input kept before (by another module in the same process) is forgotten first,
+    so the cap sees each population whole and the counts do not depend on test order; a
+    population with no money value checked stops the runs.
     """
+    saved_ledger.forget_inputs()
+    moves.endings_at.cache_clear()
+    moves.market_at.cache_clear()
     plans: dict[tuple[str, str], moves.Parts] = {}
     counts: dict[str, tuple[int, int, int]] = {}
 
@@ -89,7 +105,9 @@ def engine_runs() -> dict[str, Any]:
                 continue
             if recorded:
                 plans[(recorded, name)] = found
-        counts[population] = (outputs or len(runs), cap.SEEN['checked'] - before['checked'], refused)
+        checked = cap.SEEN['checked'] - before['checked']
+        checked_some(population, checked)
+        counts[population] = (outputs or len(runs), checked, refused)
 
     def plan(population: str, name: str) -> Callable[[], moves.Parts]:
         """Return the run of one base plan at stage S2 (the plain state classes put back)."""
@@ -126,7 +144,28 @@ class CapTests(TestCase):
                          {'audit_cases': 23, 'other_households': 29, moves.RECORDED[1]: 3, moves.ENDINGS: 2000,
                           'stress_codes': 33, 'price_paths': 312})
         self.assertEqual(len(engine_runs()['plans']), 55)
-        self.assertTrue(all(checked > 0 for _, checked, _ in counts.values()), counts)
+        self.assertEqual({population: checked for population, (_, checked, _) in counts.items()}, CHECKED)
+
+    def test_runs_another_module_kept_are_run_and_counted_again(self) -> None:
+        """Market runs kept before this module (``test_risk_s3_record`` keeps the S2 price paths) are counted in full.
+
+        Run after another module in one process, the cap counted 0 money values for the price
+        paths, because their runs were already kept and the cap never saw them.
+        """
+        moves.endings_at(record.STAGE)
+        moves.market_at(record.STAGE, 'stress_codes', baseline.EXAMPLE)
+        for name in moves.market_names('price_paths'):
+            moves.market_at(record.STAGE, 'price_paths', name)
+        engine_runs.cache_clear()
+        self.addCleanup(engine_runs.cache_clear)
+        counts = engine_runs()['cap']
+        self.assertEqual({population: checked for population, (_, checked, _) in counts.items()}, CHECKED)
+
+    def test_a_population_with_no_value_checked_stops_the_runs(self) -> None:
+        """A population whose runs show the cap no money value is an error, never a pass with 0 checked."""
+        with self.assertRaisesRegex(AssertionError, 'price_paths: 0 money values checked'):
+            checked_some('price_paths', 0)
+        checked_some('price_paths', 1)
 
 
 class RecorderTests(TestCase):
