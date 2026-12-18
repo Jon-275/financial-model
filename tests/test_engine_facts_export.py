@@ -965,7 +965,8 @@ class Refusals(TestCase):
 
     def test_python_answers_each_refusal_case_as_pinned(self) -> None:
         folder = Fixture.folder / fixture.REFUSALS
-        self.assertEqual(sorted(path.name for path in folder.iterdir()), sorted(fixture.REFUSAL_FILES))
+        # A host's run leaves its answers (actual.txt) beside them; nothing else.
+        self.assertEqual(sorted({path.name for path in folder.iterdir()} - {'actual.txt'}), sorted(fixture.REFUSAL_FILES))
         cases = fixture.REFUSAL_CASES
         self.assertEqual((folder / 'cases.txt').read_text(encoding='ascii').splitlines(), [case.line() for case in cases])
         python = dict(line.split(': ', 1) for line in (folder / 'python.txt').read_text(encoding='ascii').splitlines())

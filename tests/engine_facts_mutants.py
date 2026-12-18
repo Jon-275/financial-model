@@ -551,7 +551,7 @@ def sub_fixture(source: Path, folder: Path, names: Sequence[str]) -> int:
         total += len(fixture.read_ledger(folder / name / 'expected_facts.txt', FACT_FIELDS)[0])
     if (source / fixture.REFUSALS).is_dir():
         copytree(source / fixture.REFUSALS, folder / fixture.REFUSALS,
-                 ignore=lambda _, files: [file for file in files if file in ('actual.txt', 'bits.bin')])
+                 ignore=lambda _, files: [file for file in files if file == 'actual.txt'])
     return total
 
 

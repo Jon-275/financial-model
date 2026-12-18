@@ -138,8 +138,8 @@ Private Function RunFacts(ByVal folderName As String) As Long
     RunFacts = stopped
 End Function
 
-' The double with these top 32 bits and a zero low half, through a scratch file: no arithmetic
-' makes it, so infinity and NaN arrive as they are.
+' The double with these top 32 bits and a zero low half, through a scratch file of its own
+' that it deletes: no arithmetic makes it, so infinity and NaN arrive as they are.
 ' Python: engine_fixture.RefusalCase.line writes the bits.
 Private Function FromBits(ByVal folderName As String, ByVal highWord As Long) As Double
     Dim f As Integer
@@ -151,10 +151,13 @@ Private Function FromBits(ByVal folderName As String, ByVal highWord As Long) As
     Put #f, 5, highWord
     Get #f, 1, x
     Close #f
+    Kill folderName & "/bits.bin"
     FromBits = x
 End Function
 
 ' One refusal case: the facts' answer to one file of blocks with one number put into it.
+' No file is open when the plan is loaded or the facts are built, so a refusal leaves none
+' open; the codec's scratch file stays open for the run.
 ' Python: engine_fixture.refusal_answer.
 Private Function Tried(ByVal folderName As String, ByVal fileName As String, ByVal onSamples As Boolean, _
                        ByVal blockIndex As Long, ByVal r As Long, ByVal highWord As Long) As String
@@ -172,10 +175,6 @@ Private Function Tried(ByVal folderName As String, ByVal fileName As String, ByV
     Exit Function
 Refused:
     Tried = "Error " & CStr(Err.Number) & ": " & Err.Description
-    Resume Finished
-Finished:
-    On Error Resume Next
-    Reset
 End Function
 
 ' How many refusal cases the manifest counts; none when it has no such line.
