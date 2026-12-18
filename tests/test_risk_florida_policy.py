@@ -141,9 +141,11 @@ class FloridaPolicyTests(unittest.TestCase):
         self.assertEqual((ca.status, fl.status), ('Funded', 'Funded'))
         self.assertEqual(fl.taxable_draw, 20000)
         self.assertEqual((fl.tax.total_tax, fl.margin), (0, 0))
-        # Workbook continuous California calculation: d - (0.02d - 390.56) = $20,000.
-        self.assertAlmostEqual(ca.taxable_draw, 19609.44 / .98, places=2)
-        self.assertAlmostEqual(ca.tax.california_tax, ca.taxable_draw - 20000, places=2)
+        # Workbook continuous California calculation: d - (0.02d - 390.56) = $20,000 at d = 20,009.63;
+        # the first legal request is the next whole dollar (P-5), which keeps the 0.36 left over.
+        self.assertEqual(ca.taxable_draw, 20010)
+        self.assertAlmostEqual(ca.tax.california_tax, .02 * 20010 - 390.56, places=2)
+        self.assertAlmostEqual(ca.margin, 20010 - 20000 - ca.tax.california_tax, places=9)
 
 
 if __name__ == '__main__':

@@ -297,6 +297,25 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   `tests/golden/python_s3/` is the record of the engine after stage `S3`, written under the
   recorder rule (`tests/s3_record.py --write`); `tests/test_risk_s3_record.py` requires the
   `S2` record with the `S3` movement applied to equal it, and holds the engine to it.
+  `S4` is the funding walk (P-5): `tools/risk_engine/funding_direct.py` walks the pieces of a
+  year's cash margin and takes the first legal request that pays (the forced distribution at
+  its exact amount, whole dollars of the total draw, both cents beside each jump it meets and
+  every exhaustion point, paying at a margin of at least -1e-9), or the earliest best failed
+  one; nothing bisects or searches cents. A year the walk cannot prove stops the run at that
+  year (`annual.YearNeedsReview`, holding the years before it); a year past 2**53 cents is
+  refused with `DrawAboveCentLimit`; an `Unfunded` year short by less than a cent now sets the
+  shortfall age. The released grid search and the certified cent search live on only in the
+  transitional module `tools/risk_engine/workbook_cent_requests.py`, which `annual.reconcile`
+  alone calls and unit K-5 deletes; `tests/funding_s3.py` re-exports it (`funding_s3.undone()`
+  puts the search back, with the released shortfall age, for every stage before). The movement has three sections, each against the
+  one before: `S4a` the cent oracle against S3, `S4b` the whole-dollar enumerator against
+  `S4a` (with the new shortfall age), `S4c` the walk against `S4b`, which must move nothing
+  (`tests/funding_stages.py`). `tests/test_risk_funding_direct.py` holds the walk to its
+  invariants by hand, on synthetic margins against the test-side legal set, on every recorded
+  and constructed year against the enumerator, on five end-state households with their quote
+  counts pinned, and against planted defects. `tests/golden/python_s4/` is the record of the
+  engine after stage `S4` (`tests/s4_record.py --write`); `tests/test_risk_s4_record.py`
+  requires the `S3` record with `S4a`, `S4b` and `S4c` applied in order to equal it.
   Reconcile-to-first-sale (owner ruling of 2026-12-16): the workbook's formulas still tax
   brokerage income on the whole opening value, so `annual.reconcile` proves the engine equals
   the saved rows in every year before the first brokerage sale with a yield, read from the
@@ -315,7 +334,21 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   18 of 52 recorded base plans and 5 of the 23 audit cases sell with a yield in their first
   plan year, so they reconcile no year; their line says that no year was compared, not that the
   reconciliation passed (printed by `test_risk_reconcile_first_sale`). The risk report states
-  the same line (`statement` in its reconciliation, printed by `tools/render_risk.mjs`).
+  the same line (`statement` in its reconciliation, printed by `tools/render_risk.mjs`, whose row
+  height follows the statement's length).
+  Held to the cent run (lead ruling of 2026-12-17, until unit K-5): the workbook's formulas
+  choose draws to the cent and the engine walks whole dollars, so `annual.reconcile` holds the
+  saved rows to a second run of the plan under the workbook's own request rule
+  (`workbook_cent_requests.run`, on a copy of the model) by the same first-sale rule, and
+  counts what the walk moves: the values of the results shown that differ from that run by
+  more than a cent, with years and the largest, and the first shortfall age on both sides.
+  `tests/test_risk_reconcile_walk_undone.py` pins this for the 52 recorded households (20,895
+  of 210,164 values move, in 44 households), the refusals, a cent rule that cannot finish, the
+  only caller of the module, and the census of every script that holds workbook cells to an
+  engine run. The trial-sheet checks (`native_model_acceptance.validate_trial`,
+  `single_native_profile_acceptance`, `native_capture_acceptance`) hold the sheets to the
+  engine under `funding_s3.undone()` and print the walk's moves beside it. The Mac Excel
+  captures compare the Excel runner (cent requests) with the walk and wait for K-5.
   Money-input cap (owner ruling of 2026-12-16, round 3): the Python engine refuses any money
   input above 1e12 dollars in size, or not a number, with the status `InputAboveCap`, which
   names the cell or field, the value and the cap; exactly 1e12 is admitted
@@ -337,10 +370,11 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   crossed inside a piece) and to the quote at adjacent cents both ways. No recorded year is on
   the dated California steps, so a widened California dated year (a $600,000 traditional
   account) crosses all 82 of its dated knots, and a widened Kansas year shows none. The 1,820
-  declared jumps with no step that `test_risk_schedule_probe` prints are the 1,813 that
+  declared jumps with no step that `test_risk_schedule_probe` prints are the 1,811 that
   `test_risk_h3_jump_inventory` pins by rule and household (and by a digest of the full list)
-  plus 7 owner-share ends where the return's AGI is within a dollar of zero, each named (1,812
-  and 8 at stage S2: stage S3 moves three Missouri owner-share ends between the two lists). The
+  plus 9 owner-share ends where the return's AGI is within a dollar of zero, each named (1,812
+  and 8 at stage S2, 1,813 and 7 at stage S3, which moves three Missouri owner-share ends
+  between the two lists; stage S4's whole-dollar draws move mo-joint ends again). The
   council design's 1,771 is not reproduced: the probe prints 1,820 both at the stage S2 engine
   (commit 2d4086fc) and at the merged H2 engine (commit 44f5857d), so the printed figure replaces it.
   Each stepped end's oracle cutoff fences the cent where the quote jumps; dropping the state
@@ -360,13 +394,8 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   the sweeps count and name every margin they price in [-1e-9, 0) (none on the recorded years).
   With `RISK_ALL_STAGES=1` the test also sweeps every whole dollar and exhaustion point before each
   answer, and over each pass searched and found unpaid, naming the years it skips as too large.
-  `tests/golden/s3a_moves/MOVES.json` names each recorded year whose request, status or Roth
-  conversion from the engine in this checkout (stage S2 today) differs from the oracle's, at the
-  year's own question, under the recorder rule above (`tests/s3a_record.py --write`;
-  `test_risk_h3_s3a_moves` recomputes it and prints the counts). The council design gave H3-1
-  no record; this one is the forerunner of movement S4a. PR C (stage S3) re-makes it against
-  the S3 engine under the recorder rule, and PR D replaces it with S4a, measured from that
-  re-make.
+  The cent oracle's moves against the stage S3 engine are movement `S4a` (the H3-1 record
+  `s3a_moves` that came before it is retired).
   Only the v1.7.0 engine may write the v1.7.0 record. The recorder refuses `--write` unless the
   `tools` folder of the checkout is the tree the manifest names, so record in a scratch
   checkout of the manifest's `engine_commit`: `git worktree add --detach <folder> <engine_commit>`,
@@ -381,7 +410,7 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   `test_risk_market`) are all that holds them. Shapes the 52 households still do not cover:
   Marketplace coverage at age 65 or later (0 years), coverage of the "Other" kind (0 years),
   more than one one-time expense in a plan (0 plans), and a funding year that selects
-  through the cent search (0 years; `test_risk_funding_quote_count` counts them).
+  through the cent search (0 years under the v1.7.0 arithmetic; `test_risk_funding_quote_count` counts them).
 - `tests/golden/older_layout_v170/` holds what the v1.7.0 engine computes for three fictional
   plans with detailed healthcare on workbook layouts older than the dated Medicare return
   history: a couple with survivor years, a couple both living, and a one-person plan on the
@@ -426,8 +455,9 @@ Three checks keep the engine on entered inputs and named fields.
   holds it.
 - `tests/test_risk_no_calculated_reads.py` is the guard on saved-workbook reads. Its source
   check walks every Python file under `tools` and allows a saved yearly cell to be read in
-  five functions (the loader's four and `reconcile`); five more are listed because they read
-  computed amounts by column letter. It is a lint on names and says what it cannot see. Its
+  six functions (the loader's four, `reconcile` and its comparison `held_to_workbook`); six more
+  entries are listed because they read computed amounts by column letter or the years of the
+  engine's own runs. It is a lint on names and says what it cannot see. Its
   run check is the real guard: it poisons every calculated cell of a loaded plan and
   requires the base plan of five households, one priced market path and a whole run's
   capture to be unchanged.

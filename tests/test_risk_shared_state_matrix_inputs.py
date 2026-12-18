@@ -12,7 +12,9 @@ from openpyxl import load_workbook
 from openpyxl.styles import Protection
 
 import input_order
-from six_state_release_matrix import CASES, case_route, checked_matrix, digest, independent_result, stage, write_json
+from six_state_release_matrix import (
+    CASES, WALK_COUNT, case_route, checked_matrix, digest, independent_result, stage, without_walk_count, write_json,
+)
 from test_risk_shared_state_editable_layout import stage as stage_editor
 from xlsx_read import MAIN, q, sheet_parts
 
@@ -213,6 +215,18 @@ class MatchedMatrixInputsTests(TestCase):
             independent_result(dumps(result))
         result.update(return_tape_sha256='a' * 64, inflation_tape_sha256='b' * 64)
         self.assertEqual(independent_result(dumps(result)), result)
+
+    def test_the_walk_count_is_optional_until_cp3_and_a_receipt_without_it_is_named(self) -> None:
+        """A receipt may lack the count of what the whole-dollar walk moves; a wrong one is refused; the lack is named."""
+        result = {'outcomes': 2033, 'ranked_histories': 3, 'compared_fields': 50000, 'base_years': 43,
+                  'base_compared_fields': 4200, 'return_tape_sha256': 'a' * 64, 'inflation_tape_sha256': 'b' * 64}
+        self.assertEqual(independent_result(dumps(result)), result)
+        self.assertEqual(independent_result(dumps({**result, WALK_COUNT: 0}))[WALK_COUNT], 0)
+        for wrong in (-1, 1.5, '3', None, True):
+            with self.subTest(count=wrong), self.assertRaisesRegex(ValueError, 'whole-dollar walk moves'):
+                independent_result(dumps({**result, WALK_COUNT: wrong}))
+        records = [{'case': 'or-single', 'independent': result}, {'case': 'or-joint', 'independent': {**result, WALK_COUNT: 180}}]
+        self.assertEqual(without_walk_count(records), ['or-single'])
 
     def test_stages_matched_inputs_across_different_slots(self) -> None:
         """Compare the selected scenario and keep legitimate state facts available."""

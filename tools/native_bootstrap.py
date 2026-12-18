@@ -570,6 +570,26 @@ def _stress_years_past(end_age: int) -> int:
     return sum(max(0, stress.end_age - end_age) for stress in FIXED_STRESSES if stress.end_age is not None)
 
 
+def filing_base_fields(receipt: Mapping[str, Any]) -> dict[str, Any]:
+    """Name the base plan's reconcile figures as the filing receipt carries them, each from its own key."""
+    return {
+        'base_years': receipt['years'],
+        'base_values_compared': receipt['values_compared'],
+        # Owner ruling of 2026-12-16: the years from the first brokerage sale with a yield are
+        # known H2 differences, counted here and not compared.
+        'base_first_yielding_sale_year': receipt['first_yielding_sale_year'],
+        'base_known_h2_years': receipt['known_h2_years'],
+        'base_known_h2_values': receipt['known_h2_values'],
+        'base_known_h2_values_differing': receipt['known_h2_values_differing'],
+        # Lead ruling of 2026-12-17, until unit K-5: the base years are held to the engine under the
+        # workbook's own cent requests; what the whole-dollar walk moves is counted here.
+        'base_held_to': receipt['held_to'],
+        'base_known_walk_values': receipt['known_walk_values'],
+        'base_known_walk_values_differing': receipt['known_walk_values_differing'],
+        'base_known_walk_max_difference': receipt['known_walk_max_difference'],
+    }
+
+
 def compare_filing_candidate(source: Path, destination: Path, executable: str, timeout: int) -> None:
     """Write expected capture values without opening the workbook publication path."""
     source, destination = Path(source), Path(destination)
@@ -609,14 +629,7 @@ def compare_filing_candidate(source: Path, destination: Path, executable: str, t
             'seed': base.settings.seed,
             'base_end_age': end_age,
             'stress_end_age': horizon,
-            'base_years': baseline_receipt['years'],
-            'base_values_compared': baseline_receipt['values_compared'],
-            # Owner ruling of 2026-12-16: the years from the first brokerage sale with a yield are
-            # known H2 differences, counted here and not compared.
-            'base_first_yielding_sale_year': baseline_receipt['first_yielding_sale_year'],
-            'base_known_h2_years': baseline_receipt['known_h2_years'],
-            'base_known_h2_values': baseline_receipt['known_h2_values'],
-            'base_known_h2_values_differing': baseline_receipt['known_h2_values_differing'],
+            **filing_base_fields(baseline_receipt),
             'stress_values_compared': 0,
             'stress_years_not_reconciled': unreconciled,
             'trial_count': expected_trials,

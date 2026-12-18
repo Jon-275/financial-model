@@ -16,7 +16,8 @@ import unittest
 from brokerage_reference_check import reference
 from funding_selection_witness import earlier_feasible_draw
 from risk_engine.allocation import plain_draws
-from risk_engine.funding import FundingInputs, _FundingSearch, solve_funding
+from funding_s3 import _FundingSearch, solve_funding
+from risk_engine.funding import FundingInputs
 from risk_engine.quote import quote_cash, quote_facts
 from risk_engine.tax import TaxInputs, TaxTables, YearTax
 

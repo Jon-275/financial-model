@@ -93,8 +93,12 @@
    "reason": "New in v1.8.0 (stage S2, owner ruling of 2026-12-16). The engine leg's tests add 11 that name the six H2 checks (other/large Z6, AC6, AF6, AV6 and edge/liquidate AC6, AF6) that the audit record holds by cell."
   },
   "tests/test_risk_reconcile_first_sale.py": {
-   "count": 1,
-   "reason": "New in v1.8.0 (stage S2, owner ruling of 2026-12-16). The module text names the workbook's sale column, Projection!V, that the tests hold reconcile to."
+   "count": 2,
+   "reason": "New in v1.8.0 (stage S2, owner ruling of 2026-12-16). The module text names the workbook's sale column, Projection!V, that the tests hold reconcile to. One more since the S4 reconciliation (lead ruling of 2026-12-17): the shipped example's pinned line names the cell of the walk's largest move, Projection!BD44, as the line itself prints it."
+  },
+  "tests/test_risk_reconcile_walk_undone.py": {
+   "count": 11,
+   "reason": "New in v1.8.0 (S4 reconciliation, lead ruling of 2026-12-17; transitional until unit K-5). The receipt names the cell of the walk's largest move and a refusal names the cell that differs; the pins and the two refusal tests hold those printed coordinates (8 pinned largest cells, 3 in refusals)."
   }
  }
 }

@@ -4,6 +4,9 @@ Until the formula sheets are deleted, the workbook's brokerage formulas still ta
 the whole opening value, and the engine taxes the income of what a sale leaves invested (H2).
 States and invariants:
 
+0. Since the lead ruling of 2026-12-17 the run the workbook is held to is the engine under the
+   workbook's own cent requests (``test_risk_reconcile_walk_undone``); "the engine" below is
+   that run. The synthetic cases give one run as both the held and the shown run.
 1. The first yielding sale is read from the workbook's own rows: the first year whose saved
    taxable withdrawal (``Projection!V``) is above the tolerance while its saved brokerage
    interest (``AC``) or dividends (``AF``) are not zero. ``None`` when no year sells with a yield.
@@ -43,7 +46,7 @@ import audit_cases
 import h2_undone
 import precision_moves
 import python_baseline
-from risk_engine.annual import SHORTFALL, first_yielding_sale, reconcile, reconciled_line
+from risk_engine.annual import SHORTFALL, first_yielding_sale, held_to_workbook, reconcile, reconciled_line
 from risk_engine.native_annual import NativeAnnualModel
 from risk_engine.report import run_analysis
 from risk_engine.scenario import load_scenario
@@ -52,13 +55,18 @@ ROOT = Path(__file__).resolve().parents[1]
 SHIPPED = ROOT / 'workbook' / 'retirement-model.xlsm'
 SHIPPED_LINE = ('No-shock reconciliation passed for 24 of 60 years and 2,304 values; from the first brokerage sale with a '
                 'yield in 2051, 36 years and 3,456 values are reported as known H2 differences, not held to the workbook '
-                '(551 differ by more than 0.01, the largest by 3718.90).')
+                "(551 differ by more than 0.01, the largest by 3718.90); the workbook is held to the engine run under the "
+                "workbook's own requests to the cent, not to the results shown: 335 of 5,760 values of the results shown "
+                'differ from that run by more than 0.01, in 36 years from 2051, the largest by 1.38 at Projection!BD44.')
+# What every line of a synthetic plan ends with: its one run is both the held and the shown run.
+NO_WALK_MOVE = ("; the workbook is held to the engine run under the workbook's own requests to the cent, not to the results "
+                'shown, which differ from that run in none of {values} values by more than 0.01.')
 
 
 def year(position: int, sale: float, interest: float, dividends: float = 0.0, other: float = 100.0) -> dict[str, dict[str, float]]:
     """Return one year's audited cells: a sale, its brokerage income and one other amount on each sheet."""
     return {'Projection': {'V': sale, 'AC': interest, 'AF': dividends, 'BH': other + position},
-            'Cash_Flow': {'B': other}, 'Healthcare': {'C': other}, 'Roth_Access': {'D': other}}
+            'Cash_Flow': {'B': other, 'V': 0.0}, 'Healthcare': {'C': other}, 'Roth_Access': {'D': other}}
 
 
 def plan(saved: list[dict[str, dict[str, float]]], engine: list[dict[str, dict[str, float]]],
@@ -75,12 +83,22 @@ def plan(saved: list[dict[str, dict[str, float]]], engine: list[dict[str, dict[s
     entered = {63: 0.0, 64: 0.0, 65: interest_yield, 66: interest_yield} if inputs is None else dict(inputs)
     model = SimpleNamespace(scenario=SimpleNamespace(years=years), inputs=entered,
                             periods=tuple(SimpleNamespace(working=position < working) for position in range(len(saved))))
-    return model, SimpleNamespace(years=tuple(SimpleNamespace(audit=cells) for cells in engine))
+    return model, SimpleNamespace(years=tuple(SimpleNamespace(audit=cells, short=False, age=60 + position)
+                                              for position, cells in enumerate(engine)))
+
+
+def held(model: Any, base: Any) -> dict[str, Any]:
+    """Hold a synthetic plan's saved rows to its one engine run, which stands for the held and the shown run alike.
+
+    These tests are about the first-yielding-sale rule, which reads the workbook's rows and
+    the run they are held to; ``test_risk_reconcile_walk_undone`` holds the two runs apart.
+    """
+    return held_to_workbook(model.scenario.years, base.years, base.years)
 
 
 def values(count: int) -> int:
-    """Count the compared values of ``count`` synthetic years: seven a year."""
-    return 7 * count
+    """Count the compared values of ``count`` synthetic years: eight a year."""
+    return 8 * count
 
 
 class FirstSaleTests(TestCase):
@@ -92,7 +110,7 @@ class FirstSaleTests(TestCase):
                       [year(position, 1000.0, 0.0) for position in range(5)]):
             with self.subTest(saved=saved[0]['Projection']):
                 model, base = plan(saved, saved, interest_yield=0.02 if saved[0]['Projection']['V'] == 0 else 0.0)
-                found = reconcile(model, base)
+                found = held(model, base)
                 self.assertEqual((found['years'], found['years_reconciled'], found['values_compared']), (5, 5, values(5)))
                 self.assertEqual((found['first_yielding_sale_year'], found['known_h2_years'], found['known_h2_values'],
                                   found['known_h2_values_differing']), (None, 0, 0, 0))
@@ -102,7 +120,7 @@ class FirstSaleTests(TestCase):
         saved = [year(0, 0.0, 500.0), year(1, 0.0, 510.0), year(2, 4000.0, 520.0), year(3, 4000.0, 530.0)]
         engine = [year(0, 0.0, 500.0), year(1, 0.0, 510.0), year(2, 4000.0, 400.0), year(3, 4100.0, 300.0)]
         model, base = plan(saved, engine)
-        found = reconcile(model, base)
+        found = held(model, base)
         self.assertEqual((found['first_yielding_sale_year'], found['years_reconciled'], found['values_compared']),
                          (2032, 2, values(2)))
         self.assertEqual((found['known_h2_years'], found['known_h2_values'], found['known_h2_values_differing']),
@@ -117,7 +135,7 @@ class FirstSaleTests(TestCase):
         engine = [year(0, 0.0, 500.0), year(1, 0.0, 510.0, other=100.0 + 2 * SHORTFALL), year(2, 4000.0, 400.0)]
         model, base = plan(saved, engine)
         with self.assertRaisesRegex(ValueError, 'No-shock reconciliation failed for 4 values'):
-            reconcile(model, base)
+            held(model, base)
 
     def test_a_first_sale_the_two_sides_disagree_on_is_reconciled_to_the_earlier_year_and_reported(self) -> None:
         """A draw of 0.005 against 0.012, either way round: the draws agree within a cent, so up to the earlier year."""
@@ -133,12 +151,13 @@ class FirstSaleTests(TestCase):
             with self.subTest(sales=([cells['Projection']['V'] for cells in saved],
                                      [cells['Projection']['V'] for cells in engine])):
                 model, base = plan(saved, engine)
-                found = reconcile(model, base)
+                found = held(model, base)
                 self.assertEqual((found['first_yielding_sale_year'], found['years_reconciled'], found['known_h2_years']),
                                  (2031, 1, 2))
                 self.assertEqual(found['first_yielding_sale_years'], {'workbook': workbook_year, 'engine': engine_year})
-                self.assertIn(f'the workbook first sells with a yield in {workbook_year} and the engine in '
-                              f'{engine_year}, so the years are compared up to the earlier', reconciled_line(found))
+                self.assertIn(f"the workbook first sells with a yield in {workbook_year} and the engine under the "
+                              f"workbook's own requests in {engine_year}, so the years are compared up to the earlier",
+                              reconciled_line(found))
 
     def test_a_first_sale_disagreement_that_h2_cannot_explain_is_refused(self) -> None:
         """An engine selling 28 years before the workbook, one that never sells, and 0.005 against 0.02: refused."""
@@ -161,7 +180,7 @@ class FirstSaleTests(TestCase):
             with self.subTest(message):
                 model, base = plan(saved, engine)
                 with self.assertRaisesRegex(ValueError, message):
-                    reconcile(model, base)
+                    held(model, base)
 
     def test_the_two_sides_and_the_movement_counter_read_one_definition(self) -> None:
         """The engine's rows go through ``first_yielding_sale`` as the workbook's do; the counter calls it with no tolerance."""
@@ -180,7 +199,7 @@ class FirstSaleTests(TestCase):
         saved = [year(0, 0.0, 0.0, 300.0), year(1, 4000.0, 0.0, 300.0), year(2, 4000.0, 0.0, 280.0)]
         engine = [year(0, 0.0, 0.0, 300.0), year(1, 4000.0, 0.0, 250.0), year(2, 4000.0, 0.0, 200.0)]
         model, base = plan(saved, engine, inputs={63: 0.01, 64: 0.01, 65: 0.0, 66: 0.0})
-        found = reconcile(model, base)
+        found = held(model, base)
         self.assertEqual((found['first_yielding_sale_year'], found['years_reconciled'], found['known_h2_years']),
                          (2031, 1, 2))
 
@@ -189,7 +208,7 @@ class FirstSaleTests(TestCase):
         saved = [year(0, 4000.0, 0.0), year(1, 4000.0, 0.0), year(2, 4000.0, 520.0), year(3, 4000.0, 530.0)]
         engine = [year(0, 4000.0, 0.0), year(1, 4000.0, 0.0), year(2, 4000.0, 400.0), year(3, 4000.0, 410.0)]
         model, base = plan(saved, engine, working=2)
-        found = reconcile(model, base)
+        found = held(model, base)
         self.assertEqual((found['first_yielding_sale_year'], found['years_reconciled']), (2032, 2))
         self.assertEqual(found['first_yielding_sale_years'], {'workbook': 2032, 'engine': 2032})
         self.assertNotIn('so the years are compared up to the earlier', reconciled_line(found))
@@ -199,7 +218,7 @@ class FirstSaleTests(TestCase):
         saved = [year(0, 0.0, 500.0, 200.0), year(1, 9000.0, 510.0, 210.0), year(2, 0.0, 0.0)]
         engine = [year(0, 0.0, 500.0, 200.0), year(1, 9000.0, 0.0, 0.0), year(2, 0.0, 0.0)]
         model, base = plan(saved, engine)
-        found = reconcile(model, base)
+        found = held(model, base)
         self.assertEqual((found['first_yielding_sale_year'], found['years_reconciled'], found['known_h2_values_differing']),
                          (2031, 1, 2))
         self.assertEqual(found['first_yielding_sale_years'], {'workbook': 2031, 'engine': None})
@@ -208,18 +227,19 @@ class FirstSaleTests(TestCase):
         """With no yielding sale the line says every year passed; with one in the first year, that none was compared."""
         saved = [year(position, 0.0, 500.0) for position in range(3)]
         model, base = plan(saved, saved)
-        self.assertEqual(reconciled_line(reconcile(model, base)),
-                         'No-shock reconciliation passed for 3 of 3 years and 21 values.')
+        self.assertEqual(reconciled_line(held(model, base)),
+                         'No-shock reconciliation passed for 3 of 3 years and 24 values'
+                         + NO_WALK_MOVE.format(values=24))
         saved = [year(position, 4000.0, 500.0) for position in range(3)]
         engine = [year(position, 4000.0, 400.0) for position in range(3)]
         model, base = plan(saved, engine)
-        found = reconcile(model, base)
+        found = held(model, base)
         self.assertEqual((found['years_reconciled'], found['values_compared']), (0, 0))
         self.assertEqual(reconciled_line(found),
                          'No-shock reconciliation compared no year with the workbook: the first plan year sells from '
                          'the brokerage account with a yield; from the first brokerage sale with a yield in 2030, 3 years '
-                         'and 21 values are reported as known H2 differences, not held to the workbook (3 differ by more '
-                         'than 0.01, the largest by 100.00).')
+                         'and 24 values are reported as known H2 differences, not held to the workbook (3 differ by more '
+                         'than 0.01, the largest by 100.00)' + NO_WALK_MOVE.format(values=24))
 
 
 class RecordedPlanTests(TestCase):
@@ -257,10 +277,18 @@ class ShippedExampleTests(TestCase):
                           found['values_compared'], found['known_h2_years'], found['known_h2_values']),
                          (60, 2051, 24, 2304, 36, 3456))
         self.assertLess(found['max_difference'], SHORTFALL)
-        self.assertEqual(found['known_h2_values_differing'], 551)
+        # The workbook against the engine under the workbook's own cent requests: the stage S3 figure. The
+        # results shown (whole-dollar requests, P-5) differ from the workbook in 614 values, kept in the receipt.
+        self.assertEqual((found['known_h2_values_differing'], found['shown_values_differing_from_workbook'],
+                          found['known_walk_values_differing']), (551, 614, 335))
 
     def test_with_h2_undone_every_year_of_the_shipped_example_reconciles(self) -> None:
-        """The label's backing: with the rule before H2 put back, all 60 years agree, so the 36 differ by H2 alone."""
+        """The label's backing: with the rule before H2 put back, all 60 years agree.
+
+        ``h2_undone`` is the whole engine of stage S1c, so it also puts back the state arithmetic
+        before S3 and the funding search before S4: the run is then the cent run itself, and no
+        walk value moves.
+        """
         model = NativeAnnualModel(load_scenario(SHIPPED))
         with h2_undone.undone():
             found = reconcile(model, model.run(model.baseline_returns, audit=True))
@@ -268,7 +296,7 @@ class ShippedExampleTests(TestCase):
         print(f'\nreconcile, shipped example with H2 undone: {found["values_compared"] + found["known_h2_values"]:,} values '
               f'in {found["years"]} years, {found["known_h2_values_differing"]} beyond {SHORTFALL}, the largest {largest:.3g}')
         self.assertEqual((found['years'], found['values_compared'] + found['known_h2_values']), (60, 5760))
-        self.assertEqual(found['known_h2_values_differing'], 0)
+        self.assertEqual((found['known_h2_values_differing'], found['known_walk_values_differing']), (0, 0))
         self.assertLess(largest, SHORTFALL)
 
     def test_the_risk_report_states_the_reconciliation_as_the_run_does(self) -> None:
@@ -280,3 +308,19 @@ class ShippedExampleTests(TestCase):
         render = (ROOT / 'tools' / 'render_risk.mjs').read_text()
         self.assertEqual(re.findall(r'paragraph\(overview, "A22:E22", ([^,]+)', render), ['check.statement'])
         self.assertNotIn('matched the workbook', render)
+
+    def test_the_report_row_grows_with_the_statement(self) -> None:
+        """The statement's row height is computed from its length: 18 px a line of 95 characters, never under 64 px."""
+        render = (ROOT / 'tools' / 'render_risk.mjs').read_text()
+        self.assertIn('paragraph(overview, "A22:E22", check.statement, statementHeight(check.statement));', render)
+        found = re.search(r'function statementHeight\(text\) \{\n  return Math\.max\((\d+), (\d+) \+ (\d+) \* '
+                          r'Math\.ceil\(text\.length / (\d+)\)\);\n\}', render)
+        assert found is not None
+        least, padding, line, width = map(int, found.groups())
+
+        def height(text: str) -> int:
+            """The renderer's rule, read from its source."""
+            return max(least, padding + line * -(-len(text) // width))
+        self.assertEqual((least, padding, line, width), (64, 14, 18, 95))
+        # The shipped example's statement is 520 characters: six lines. The shortest statement keeps the old row.
+        self.assertEqual((len(SHIPPED_LINE), height(SHIPPED_LINE), height('x' * 190), height('x' * 760)), (520, 122, 64, 158))

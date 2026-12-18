@@ -21,6 +21,7 @@ from pathlib import Path
 
 from risk_engine.california_exemption import CaliforniaExemptionPolicy
 from risk_engine.tax import KansasTaxInputs, TaxInputs, TaxTables, YearTax
+from risk_engine.workbook_cent_requests import funding_requirements
 from state_policy import (
     CALIFORNIA_POLICY_V1, FLORIDA_POLICY, KANSAS_CANDIDATE_POLICY, KANSAS_PLANNING_POLICY, TEXAS_POLICY, StatePolicy,
 )
@@ -164,7 +165,7 @@ def price_all() -> dict[str, list[object]]:
             })
         if setting.dated_exemption:
             income = TaxInputs(50_000.0, social_security=30_000.0)
-            rows.append({'cutoffs': _plain(tax.funding_requirements(income, marketplace=True))})
+            rows.append({'cutoffs': _plain(funding_requirements(tax, income, marketplace=True))})
         record[setting.key] = rows
     return record
 
