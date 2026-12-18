@@ -366,7 +366,7 @@ REGISTRY: tuple[Suite, ...] = (
     Suite('codec', 'ops-nightly-parity', '100,000 doubles through the transport and the stub kernel', 'transport',
           run=codec, pins={'compared': 362_745, 'doubles': CODEC_DOUBLES, 'doubles_changed': 0}, limit_s=3600.0),
     Suite('facts', 'cp3-k3', 'the facts of every fixture household, every value', 'transport', run=facts,
-          pins={'compared': 544_666, 'households': 62}, limit_s=3600.0),
+          pins={'compared': 656_842, 'households': 71}, limit_s=3600.0),
     Suite('run-states', 'ops-nightly-parity', 'the run-state cases in Calc and the sample numbers read through the '
           'sheet', 'sheet', run=run_states, pins={'cases': 18, 'read': 2001},
           read_changes=('-0x0.0p+0 -> 0x0.0p+0', '0x1.0000000000001p+0 -> 0x1.0000000000000p+0'), limit_s=1800.0),
