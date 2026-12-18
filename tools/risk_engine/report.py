@@ -23,7 +23,11 @@ def _outcome(path, trial):
 
 
 def _first_shortfall(path, periods):
-    """Use the same funding amounts that the no-shock audit reconciles to Excel."""
+    """Read the first shortfall year's funding amounts from the run shown (the walk).
+
+    Until unit K-5 the no-shock audit holds the workbook to the engine under the workbook's
+    own cent requests, not to these amounts; its receipt counts what differs.
+    """
     for row, period in zip(path.years, periods, strict=True):
         if not row.short:
             continue
@@ -132,7 +136,7 @@ def run_analysis(scenario, *, trials, seed, volatility, source_sha256, workbook_
     age, retirement = model.ages, model.retirement_age
     baseline = returns.random_path(age, retirement, seed, 0, 0, scenario.return_basis, model.baseline_returns)
     base = model.run(baseline, audit=True)
-    parity = reconcile(model, base)
+    parity = reconcile(model, base, baseline)
     planned_openings = model.planned_openings(base)
     if progress:
         progress(reconciled_line(parity))

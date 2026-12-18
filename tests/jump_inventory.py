@@ -42,12 +42,12 @@ from reference import cent_oracle
 from reference.legal_requests import exhaustion_points, first_legal_request
 from risk_engine import annual, quote_local, schedule
 from risk_engine import oregon_shared_quote as oregon
-from funding_s3 import _FundingSearch
+from funding_s3 import _FundingSearch, tax_floor
 from risk_engine.funding import FundingInputs
 from risk_engine.funding_domain import CashQuote
 from risk_engine.missouri_shared_quote import _BASES, _BOUNDS, _RATES
 from risk_engine.missouri_tax import _FEDERAL_DEDUCTION_BOUNDS
-from risk_engine.quote import QuoteFacts, quote_cash, tax_floor
+from risk_engine.quote import QuoteFacts, quote_cash
 from risk_engine.schedule import Schedule
 from risk_engine.shared_state_quote import SharedStateQuote
 from risk_engine.state_quote import CaliforniaQuote, KansasQuote, NoStateIncomeTax

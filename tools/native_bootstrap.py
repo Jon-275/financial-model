@@ -617,6 +617,12 @@ def compare_filing_candidate(source: Path, destination: Path, executable: str, t
             'base_known_h2_years': baseline_receipt['known_h2_years'],
             'base_known_h2_values': baseline_receipt['known_h2_values'],
             'base_known_h2_values_differing': baseline_receipt['known_h2_values_differing'],
+            # Lead ruling of 2026-12-17, until unit K-5: the base years are held to the engine under the
+            # workbook's own cent requests; what the whole-dollar walk moves is counted here.
+            'base_held_to': baseline_receipt['held_to'],
+            'base_known_walk_values': baseline_receipt['known_walk_values'],
+            'base_known_walk_values_differing': baseline_receipt['known_walk_values_differing'],
+            'base_known_walk_max_difference': baseline_receipt['known_walk_max_difference'],
             'stress_values_compared': 0,
             'stress_years_not_reconciled': unreconciled,
             'trial_count': expected_trials,

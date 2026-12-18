@@ -70,6 +70,13 @@ def verify_report(source: Path, output: Path, original_digest: str, *, pairs: in
     # The years from the first brokerage sale with a yield are counted as known H2 differences, not compared.
     assert result['base_values_compared'] + result['base_known_h2_values'] == 96 * (end_age - 62)
     assert result['base_known_h2_years'] * 96 == result['base_known_h2_values']
+    # Until unit K-5 the base years are held to the engine under the workbook's own cent requests, and what
+    # the whole-dollar walk moves is counted over every audited value of every base year.
+    assert result['base_held_to'] == 'cent requests'
+    assert result['base_known_walk_values'] == 96 * (end_age - 62)
+    assert type(result['base_known_walk_values_differing']) is int
+    assert 0 <= result['base_known_walk_values_differing'] <= result['base_known_walk_values']
+    assert (result['base_known_walk_max_difference'] > 0.01) == (result['base_known_walk_values_differing'] > 0)
     # The stress years past the plan's last age are computed from entered inputs with no second
     # recalculation, so none is compared with Calc: the receipt says zero and counts those years
     # (codes 2203, 2204 and 2205 run to ages 100, 105 and 105).

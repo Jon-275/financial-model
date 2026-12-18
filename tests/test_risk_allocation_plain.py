@@ -7,6 +7,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 import funding_s3
+from risk_engine import workbook_cent_requests
 from risk_engine import funding
 from risk_engine.allocation import AllocationFacts, allocation_facts, plain_draws
 from risk_engine.funding import FundingInputs
@@ -71,6 +72,6 @@ class PlainDrawTests(TestCase):
         """The search holds no second copy of the split: it calls ``plain_draws`` on ``allocation_facts``."""
         search = funding_s3._FundingSearch.__new__(funding_s3._FundingSearch)
         search.allocation = allocation_facts(CASH)
-        with patch.object(funding_s3, 'plain_draws', return_value=(1.0, 2.0, 3.0, 4.0)) as split:
+        with patch.object(workbook_cent_requests, 'plain_draws', return_value=(1.0, 2.0, 3.0, 4.0)) as split:
             self.assertEqual(search._draws(80.0, True), (1.0, 2.0, 3.0, 4.0))
         split.assert_called_once_with(search.allocation, 80.0, True)

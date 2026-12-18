@@ -21,7 +21,7 @@ import funding_s3
 from funding_s3 import _FundingSearch
 from risk_engine.funding import FundingInputs, FundingResult, solve_funding
 from risk_engine.quote import Quote, QuoteFacts, post, quote, quote_cash, quote_facts
-from risk_engine.state_quote import LegacyGrid
+from risk_engine.workbook_cent_requests import LegacyGrid, funding_requirements
 from risk_engine.tax import TaxInputs, YearTax
 from test_risk_tax_funding import joint_2027
 
@@ -168,7 +168,7 @@ class QuoteEqualsPostTests(TestCase):
         for year in schedule_cases.all_years():
             where = (year.household, year.year)
             facts = year.facts
-            requirements = year.tax.funding_requirements(year.income, marketplace=facts.marketplace)
+            requirements = funding_requirements(year.tax, year.income, marketplace=facts.marketplace)
             COUNTED['recorded years on the legacy search' if isinstance(requirements, LegacyGrid)
                     else 'recorded years on the certified search'] += 1
             self.assertEqual(self.check(year.tax, year.income, year.cash, year.exact, where), year.result, where)
@@ -181,7 +181,7 @@ class QuoteEqualsPostTests(TestCase):
         """Constructed California years on the cent search, regular and with the conversion kept."""
         for tax, income, cash in certified_cases():
             facts = quote_facts(tax, income, cash)
-            self.assertNotIsInstance(tax.funding_requirements(income, marketplace=facts.marketplace), LegacyGrid)
+            self.assertNotIsInstance(funding_requirements(tax, income, marketplace=facts.marketplace), LegacyGrid)
             for exact in (False, True):
                 result = self.check(tax, income, cash, exact, (cash, exact))
                 self.assertIn(result.status, ('Funded', 'Unfunded'))

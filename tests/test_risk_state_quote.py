@@ -8,9 +8,10 @@ from unittest import TestCase
 import state_plain
 from risk_engine.california_exemption import CaliforniaExemptionPolicy
 from risk_engine.state_quote import (
-    CONTRACT, CaliforniaQuote, KansasFacts, KansasQuote, LegacyGrid, NoStateIncomeTax, StateQuoteRequest,
+    CONTRACT, CaliforniaQuote, KansasFacts, KansasQuote, NoStateIncomeTax, StateQuoteRequest,
 )
 from risk_engine.tax import KansasTaxInputs, TaxInputs, TaxTables
+from risk_engine.workbook_cent_requests import LegacyGrid, search_boundaries
 from state_policy import (
     CALIFORNIA_POLICY_V1,
     CALIFORNIA_POLICY, FLORIDA_POLICY, KANSAS_PLANNING_POLICY, TEXAS_POLICY,
@@ -88,7 +89,7 @@ class StateQuoteContractTests(TestCase):
             self.assertEqual(state_plain.price(quote, request(), detail=True).income_tax, 0.0)
             self.assertEqual(quote.payroll(200_000.0, 100_000.0), 0.0)
             self.assertFalse(quote.charges_state_tax)
-            self.assertIsInstance(quote.search_boundaries(), LegacyGrid)
+            self.assertIsInstance(search_boundaries(quote), LegacyGrid)
 
     def test_every_quote_reports_its_return_steps(self) -> None:
         """Taxable income and tax follow from the steps the workbook shows; FL and TX steps are 0."""
@@ -191,7 +192,7 @@ class CaliforniaThresholdTests(TestCase):
             self.assertLessEqual(value, previous)
             self.assertEqual((full - value) % (6 * n) if value else 0, 0)
             previous = value
-        self.assertIsInstance(self.quote.search_boundaries(), LegacyGrid)
+        self.assertIsInstance(search_boundaries(self.quote), LegacyGrid)
 
     def test_a_ca_individual_v1_workbook_keeps_its_continuous_phaseout(self) -> None:
         """A saved v1 workbook is checked against the phaseout it was built with, from the unrounded amounts."""

@@ -6,8 +6,9 @@ it runs only on a plan with a workbook: the audit cases. Stage S3 moves the base
 of them (``MOVED``, the audit cases among the households S3 moved in
 ``tests/golden/precision_moves/MOVES.json``); every other audit case's base plan is the same at
 S2 and S3 by hex, so its receipt cannot move. For each moved case the workbook is calculated
-in LibreOffice Calc, the engine runs at S3 (as it is) and at S2 (the plain state classes put
-back, ``state_plain.undone``), and every field of the two ``reconcile`` receipts is compared:
+in LibreOffice Calc, the engine runs at S3 (the stage S3 funding search put back,
+``funding_s3.undone``: since stage S4 the engine as it is walks whole dollars) and at S2 (the
+plain state classes put back as well, ``state_plain.undone``), and every field of the two ``reconcile`` receipts is compared:
 the fields that differ are pinned in ``CHANGES`` and printed. Two receipts move, each only in
 ``max_difference`` and by less than 1e-11 dollars; no year, count or status moves. The engine values that S3 moves
 on the workbook's plan are counted too, so the check cannot pass on a plan S3 does not touch.
@@ -19,13 +20,13 @@ counted as skipped, without it.
 from __future__ import annotations
 
 import json
-from contextlib import nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 from unittest import TestCase, skipUnless
 
 import audit_cases
+import funding_s3
 import precision_moves as moves
 import state_plain
 from native_capture_acceptance import prepare_trial_copy
@@ -54,9 +55,12 @@ def household(case: str) -> str:
 def run(file: Path, side: str) -> tuple[dict[str, Any], dict[str, str]]:
     """Run a calculated workbook's base plan at S3 or S2; return its reconcile receipt and its audited values by hex."""
     model = NativeAnnualModel(load_state_runtime_scenario(file))
-    with state_plain.undone() if side == 'S2' else nullcontext():
+    with state_plain.undone() if side == 'S2' else funding_s3.undone():
         plan = model.run(model.baseline_returns, audit=True)
         receipt = reconcile(model, plan)
+    # Both sides are stage engines with the cent search put back, so the run shown is the cent run itself.
+    assert (receipt['known_walk_values_differing'], receipt['known_walk_years_differing'],
+            receipt['request_rule_ended_year']) == (0, 0, None), (side, receipt)
     values = {f'{position}:{sheet}:{column}': value.hex()
               for position, year in enumerate(plan.years) for sheet, cells in year.audit.items()
               for column, value in cells.items() if isinstance(value, float)}

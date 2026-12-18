@@ -17,7 +17,6 @@ from dataclasses import dataclass
 from state_policy import KANSAS_SHARED_POLICY, MISSOURI_POLICY, OREGON_SHARED_POLICY, StatePolicy
 
 from .state_payroll import NO_PAYROLL, OREGON, PayrollRates, employee_payroll
-from .state_quote import LegacyGrid, SearchBoundaries
 
 
 SHARED_POLICIES = (KANSAS_SHARED_POLICY, OREGON_SHARED_POLICY, MISSOURI_POLICY)
@@ -60,10 +59,6 @@ class SharedStateQuote:
     def payroll(self, primary_wages: float, spouse_wages: float) -> float:
         """Return the employee state payroll on the two earners' wages."""
         return employee_payroll(self.payroll_rates, primary_wages, spouse_wages, self.wage_base)
-
-    def search_boundaries(self) -> SearchBoundaries | LegacyGrid:
-        """These states keep the released grid search, as the workbook does."""
-        return LegacyGrid('the shared state rows are not yet admitted to the certified search')
 
     def chart_rates(self) -> tuple[float, ...]:
         """Rates are checked inside each state's own rules."""

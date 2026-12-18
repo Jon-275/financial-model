@@ -28,8 +28,11 @@ import python_baseline_model
 import v170_precision
 import funding_s3
 from funding_s3 import select_funding_cent
+from test_risk_quote_pure import certified_cases
 from risk_engine import funding
-from risk_engine.funding_domain import CashQuote, FundingCutoff, Money
+from risk_engine import workbook_cent_requests
+from risk_engine.funding_domain import CashQuote, Money
+from risk_engine.workbook_cent_requests import FundingCutoff
 
 Quote = Callable[[Money], CashQuote]
 # Name: quote, balance, structural draws, income cutoffs; then the selection, the quotes asked for
@@ -90,7 +93,7 @@ class QuoteCountTests(TestCase):
         """All 2,169 funding solves, one a recorded year, use the walk; under v1.7.0 the grid search: 0 cent selections."""
         calls: list[int] = []
         solves = [0]
-        original, solve = funding_s3.select_funding_cent, funding_s3._FundingSearch.solve
+        original, solve = workbook_cent_requests.select_funding_cent, funding_s3._FundingSearch.solve
 
         def selecting(*arguments: Any, **options: Any) -> tuple[Money, Money, bool]:
             """Count a selection and make it."""
@@ -118,7 +121,7 @@ class QuoteCountTests(TestCase):
             return solves[0] + walked[0]
 
         years = sum(len(baseline.read(household.name)['ledger']['years']) for household in baseline.households())
-        with patch.object(funding_s3, 'select_funding_cent', selecting), \
+        with patch.object(workbook_cent_requests, 'select_funding_cent', selecting), \
                 patch.object(funding_s3._FundingSearch, 'solve', solving), \
                 patch.object(funding, 'solve_funding_counted', walking):
             plain = run_all()
@@ -127,6 +130,17 @@ class QuoteCountTests(TestCase):
                 as_v170 = run_all() - plain
             self.assertEqual(walked[0], plain)
         self.assertEqual((plain, years, as_v170, len(calls)), (2169, 2169, 4431, 0))
+        recorded = len(calls)
+        # The two counters do count where the search runs: under the workbook's own request rule each plan
+        # year is one solve by the search, and a constructed certified year is one cent selection a pass.
+        with patch.object(workbook_cent_requests, 'select_funding_cent', selecting), \
+                patch.object(funding_s3._FundingSearch, 'solve', solving):
+            before = solves[0]
+            model = python_baseline_model.model(baseline.read('ca-joint'))
+            workbook_cent_requests.run(model, model.baseline_returns)
+            self.assertEqual(solves[0] - before, len(model.periods))
+            funding_s3.solve_funding(*certified_cases()[0])
+        self.assertGreater(len(calls), recorded)
         print(f'\nfunding quotes: {plain} funding solves in 52 households, one a recorded year ({as_v170} with the '
-              f'v1.7.0 arithmetic, which runs simple-budget plans again), {len(calls)} through the cent selection '
+              f'v1.7.0 arithmetic, which runs simple-budget plans again), {recorded} through the cent selection '
               f'(each uses the grid search), so 0 quotes there before and after')

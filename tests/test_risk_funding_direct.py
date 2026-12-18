@@ -43,6 +43,8 @@ from typing import Any
 from unittest import SkipTest, TestCase, TestResult, mock
 
 import jump_inventory
+import python_baseline
+import python_baseline_model
 import schedule_cases
 import walk_synthetic as synthetic
 from risk_engine import annual, funding, funding_direct, schedule
@@ -584,13 +586,20 @@ class ReviewTests(TestCase):
 
 
 class IsolationTests(TestCase):
-    """The production path imports no cent search, no released grid and no test-side copy."""
+    """The production path reaches no cent search, no released grid and no test-side copy.
+
+    The search lives in one transitional tools module, ``workbook_cent_requests``, which only
+    ``annual.reconcile`` imports (``test_risk_reconcile_walk_undone.OnlyCallerTests``); unit K-5 deletes it.
+    """
 
     def test_tools_never_reach_the_released_search(self) -> None:
-        """No module under tools names select_funding_cent, _legacy_selection or funding_s3; funding calls no grid."""
+        """No tools module but the transitional one names the search or funding_s3; funding calls no grid."""
         for path in sorted(TOOLS.rglob('*.py')):
             text = path.read_text()
             for name in ('select_funding_cent', '_legacy_selection', 'funding_s3', 'bisected'):
+                if path.name == 'workbook_cent_requests.py' and name != 'funding_s3':
+                    self.assertIn(name, text)
+                    continue
                 self.assertNotIn(name, text, f'{path.name} names {name}')
         tree = ast.parse((TOOLS / 'risk_engine' / 'funding.py').read_text())
         called = {node.func.attr for node in ast.walk(tree) if isinstance(node, ast.Call)
@@ -598,19 +607,28 @@ class IsolationTests(TestCase):
         self.assertNotIn('funding_requirements', called)
 
     def test_a_population_builds_no_grid(self) -> None:
-        """Running a household calls no funding_requirements (so builds no LegacyGrid) and no bisection."""
-        from risk_engine.tax import YearTax
+        """Running a household calls no funding_requirements (so builds no LegacyGrid) and no cent search."""
+        from risk_engine import workbook_cent_requests
         calls = Counter()
-        original = YearTax.funding_requirements
 
-        def counted(*arguments: object, **options: object) -> object:
-            """Count a call."""
-            calls['funding_requirements'] += 1
-            return original(*arguments, **options)
-        with mock.patch.object(YearTax, 'funding_requirements', counted):
+        def counting(name: str) -> object:
+            """Return a stand-in for one function of the transitional module that counts its calls."""
+            original = vars(workbook_cent_requests)[name]
+
+            def counted(*arguments: object, **options: object) -> object:
+                """Count a call."""
+                calls[name] += 1
+                return original(*arguments, **options)
+            return counted
+        with mock.patch.object(workbook_cent_requests, 'funding_requirements', counting('funding_requirements')), \
+                mock.patch.object(workbook_cent_requests, 'solve_funding', counting('solve_funding')):
             schedule_cases.years.cache_clear()
             found = schedule_cases.years('ca-joint')
-        self.assertEqual(calls['funding_requirements'], 0)
+            self.assertEqual((calls['funding_requirements'], calls['solve_funding']), (0, 0))
+            # The counters do count: the same plan under the workbook's rule asks both, once a year.
+            model = python_baseline_model.model(python_baseline.read('ca-joint'))
+            workbook_cent_requests.run(model, model.baseline_returns)
+        self.assertEqual((calls['funding_requirements'], calls['solve_funding']), (len(model.periods),) * 2)
         self.assertGreater(len(found), 0)
 
 

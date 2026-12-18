@@ -1,32 +1,15 @@
-"""The cash quote of one draw and the income cutoffs the released search located.
+"""The cash quote of one draw.
 
-The certified cent search that lived here moved with the stage S3 funding search to a
-test-side copy under ``tests`` when the interval walk replaced it (P-5).
+The certified cent search that lived here, and the income cutoffs it located, are the
+workbook's own request rule: they live in ``workbook_cent_requests`` until unit K-5 deletes it.
 """
 
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Literal
 
 from .cash_precision import decimal_sum
 
 Money = float | Decimal
-
-
-@dataclass(frozen=True, slots=True)
-class FundingCutoff:
-    """An income threshold and a Marketplace MAGI hint used to locate it."""
-
-    value: float
-    magi_hint: float
-    metric: Literal['federal_agi', 'marketplace_magi']
-    inclusive: bool = True
-    divisor: float = 1.0
-
-    def is_higher(self, quote: 'CashQuote') -> bool:
-        """Classify the actual quote using the rule's exact comparison."""
-        income = getattr(quote, self.metric) / self.divisor
-        return income >= self.value if self.inclusive else income > self.value
 
 
 @dataclass(frozen=True, slots=True)

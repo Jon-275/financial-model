@@ -65,11 +65,12 @@ import schedule_cases
 from reference import cent_oracle
 from reference.cent_oracle import Answer, first_paying_cent
 from reference.legal_requests import ALLOWANCE, Point, first_paying, pays
-from risk_engine import funding, state_quote
+from risk_engine import funding, workbook_cent_requests
 import funding_s3
 from funding_s3 import _FundingSearch, select_funding_cent, solve_funding
 from risk_engine.funding import FundingInputs
-from risk_engine.quote import quote_cash, tax_floor
+from risk_engine.quote import quote_cash
+from risk_engine.workbook_cent_requests import funding_requirements, tax_floor
 from risk_engine.tax import TaxInputs, YearTax
 from test_risk_h3_jump_inventory import variants
 from test_risk_cent_selector_sweep import constructed, dividend_only
@@ -97,8 +98,8 @@ class _Refused(types.ModuleType):
 SEARCH_FILE = select_funding_cent.__code__.co_filename
 # The engine, and the test-side copy of the stage S3 search that holds the cent search since P-5.
 ENGINE_MODULES = ('risk_engine', 'funding_s3')
-# The search module's functions the oracle may run: they price a draw and classify it against a cutoff.
-MAY_RUN = ('CashQuote.', 'FundingCutoff.is_higher', '_after_tax')
+# The search module's functions the oracle may run: they price a draw, bound its tax and classify it against a cutoff.
+MAY_RUN = ('CashQuote.', 'FundingCutoff.is_higher', '_after_tax', 'tax_floor')
 
 
 @contextmanager
@@ -150,7 +151,7 @@ def both_searches(year_tax: YearTax, income: TaxInputs, cash: FundingInputs,
     """
     search = _FundingSearch(year_tax, income, cash)
     facts = search.facts
-    requirements = year_tax.funding_requirements(income, marketplace=search.aca)
+    requirements = funding_requirements(year_tax, income, marketplace=search.aca)
     cutoffs = (*requirements, *search._credit_cutoffs())
     structural = (*search._structural_nodes(), cash.mandatory)
     moving = bool(income.investment_interest or income.qualified_dividends)
@@ -266,15 +267,15 @@ class OracleTests(TestCase):
 
         answered: Counter[str] = Counter()
         chosen = [*schedule_cases.all_years(), *variants()]
-        with patch.object(state_quote.LegacyGrid, '__init__', refuse), \
+        with patch.object(workbook_cent_requests.LegacyGrid, '__init__', refuse), \
                 patch.object(funding_s3._FundingSearch, '_legacy_selection', refuse), \
-                patch.object(YearTax, 'funding_requirements', refuse):
+                patch.object(workbook_cent_requests, 'funding_requirements', refuse):
             for year in chosen:
                 answer = inventory.oracle_answer(year.tax, year.income, year.cash, exact=year.exact,
                                                  access=inventory.year_access(year))
                 answered[f'{inventory.state_quote(year.tax)} {"funded" if answer.funded else "unfunded"}'] += 1
         self.assertEqual(sum(answered.values()), 2169 + len(variants()))
-        with self.assertRaises(AssertionError), patch.object(state_quote.LegacyGrid, '__init__', refuse):
+        with self.assertRaises(AssertionError), patch.object(workbook_cent_requests.LegacyGrid, '__init__', refuse):
             solve_funding(schedule_cases.years('tx-single')[0].tax, schedule_cases.years('tx-single')[0].income,
                           schedule_cases.years('tx-single')[0].cash)
         REPORT.append('answered without the grid search, by state quote: ' + str(dict(sorted(answered.items()))))

@@ -683,7 +683,7 @@ A failed check means a rule change was missed. All three ran on every walk in S6
 - **Step 7 as built.** Every best-failed candidate inside its piece is compared with the piece's prediction, so a rule the schedules left out reaches review in an Unfunded pass as well.
 - **The reprice threshold** is `max(1e-6, 8 units in the last place of the year's scale)`, the scale being the largest of capacity, cash income and required spending; one number for steps 4 to 7 and the on-a-cent test. It is `1e-6` in every recorded year; at the $1e12 input cap (cash needs up to about $3e13) it keeps a correct walk out of review.
 - **No staircase.** Each California exemption step is walked as its own jump (`staircase_runs` stays 0). Over every recorded year that draws or is Unfunded, California forecast years take a median of 6 quotes and at most 52 (x-ca-single-high-conv 2042), above v1.7's 51. The maxima by state are pinned in `test_risk_funding_direct.QUOTES_BY_STATE`.
-- **`LegacyGrid` and `YearTax.funding_requirements` stay in `tools/`**, unused by production (an isolation test holds that); the S3 cent search moved to `tests/funding_s3.py`.
+- **`LegacyGrid`, `funding_requirements`, `tax_floor`, the states' `search_boundaries` and the S3 cent search** live in one transitional module, `tools/risk_engine/workbook_cent_requests.py`, which only `annual.reconcile` calls (to hold the workbook, see "Held to the cent run" below) and unit K-5 deletes. No shown result comes from it (an isolation test holds that); `tests/funding_s3.py` re-exports it for the stage engines.
 - **Counters.** Each year's result carries each pass's counters, and a path adds them up (`PathResult.walk`). `test_risk_funding_direct.CounterTests` and `MarketPathTests` print them for the base plans, the 312 price paths and the 33 stress codes, and name each year paid inside the `-1e-9` allowance (one price-path year).
 
 **What the walk can detect.** A rule the schedules do not describe is seen only where it changes the margin at a point the walk reprices with the full quote: a candidate, the request below it, a listed point (an exhaustion point or an edge cent), or a best-failed candidate inside its piece. On recorded years (`test_risk_funding_direct.InjectionTests`), a step down, a step up and a kink either way before the root of a Funded year are each sent to review, and so is a step that makes a dollar of an Unfunded year pay. Not detected: a bump over a few dollars before the root, which the walk never reprices (the answer is then wrong), and a rule that starts after the last repriced point of an Unfunded pass (the verdict stays right). The midpoint probe of plan unit H3-2 is the check for these.
@@ -904,6 +904,35 @@ of the recorded households (the S1c record with the S2 movement is the S2 record
 engine with H2 undone is the S1c record) and `tests/reference`, which reprices each recorded
 year from the engine's own inputs and checks that each year opens at the last year's closing
 value, basis and carried loss. VBA parity compares VBA with Python and does not judge Python.
+
+Held to the cent run (lead ruling of 2026-12-17, transitional until unit K-5). The workbook's
+formulas choose each draw to the cent and the engine walks whole dollars of total draw, so
+the engine as it runs no longer equals the saved rows even before the first sale. Until K-5
+deletes the formula sheets, `annual.reconcile` runs the plan a second time under the
+workbook's own request rule, the cent search of stage S3 (`tools/risk_engine/workbook_cent_requests.py`,
+"the walk undone"), and holds the saved rows to that run by the first-sale rule above,
+unchanged. The run is refused exactly when the workbook disagrees with that run in the
+compared years. The results shown always come from the walk, never from that run: it is made
+on a copy of the model, `reconcile` returns counts only, and `reconcile` is its only caller
+(`test_risk_reconcile_walk_undone.OnlyCallerTests`). The receipt and the line count what the
+walk moves: the audited values of the results shown that differ from the cent run by more
+than a cent, over every year, with the years, the first year and the largest difference and
+its cell. They also name the age at which the workbook's rows and the results shown first show
+a shortfall and the years whose shortfall state differs, because not every move is a matter
+of cents: a draw the cent search funds a cent short of can be Unfunded for the walk. The run
+passed to `reconcile` must be the plan's own run of the path (it is run again and compared),
+so a run of another engine or another path is refused. When the cent rule cannot finish a
+year (the search refuses, or ends in another status), the run is refused if that year must be
+held to the workbook; if the year falls at or after the workbook's first yielding sale, the
+years before it are held and the years from it are reported as held to nothing and not
+measured. On the shipped example 335 of 5,760 values move, in 36 years from 2051, the largest
+by 1.38 at `Projection!BD44`; 551 of the 3,456 later values differ between the workbook and
+the cent run (H2) and 614 between the workbook and the results shown. Over the 52 recorded
+households 20,895 of 210,164 values move, in 44 households; 8 move nothing. The first
+shortfall age differs between workbook and results shown in 4 households, 2 of them by the
+walk (audit-edge-oregon 66 against none, audit-other-oregon 66 against 67) and 2 by H2.
+K-5 deletes the module, the second run and these counts together
+(`test_risk_reconcile_walk_undone.OnlyCallerTests` prints the list).
 
 Measured against stage S1c and printed by
 `PYTHONPATH=tools:tests python tests/precision_moves.py` from `tests/golden/precision_moves/MOVES.json`:

@@ -37,15 +37,16 @@ from unittest.mock import patch
 import brokerage_reference_check as check
 import funding_s3
 import python_baseline
-from risk_engine import funding, funding_direct
+from risk_engine import funding, funding_direct, workbook_cent_requests
 from risk_engine import ledger as fields
 from risk_engine.allocation import allocation_facts, plain_draws
 from risk_engine.funding import FundingInputs, solve_funding
 from funding_s3 import _regions
 from risk_engine.funding_domain import CashQuote, Money
 from risk_engine.quote import (QuoteFacts, _split, pooled_closing, pooled_sale, post, quote, quote_cash,
-                               quote_facts, tax_floor)
-from risk_engine.state_quote import LegacyGrid, SharedHousehold
+                               quote_facts)
+from risk_engine.state_quote import SharedHousehold
+from risk_engine.workbook_cent_requests import LegacyGrid, funding_requirements, tax_floor
 from risk_engine.tax import KansasTaxInputs, TaxInputs, TaxTables, YearTax
 from state_policy import KANSAS_CANDIDATE_POLICY, OREGON_SHARED_POLICY
 from test_risk_quote_pure import certified_cases
@@ -506,7 +507,7 @@ class CentSearchTests(TestCase):
     def test_income_that_falls_through_a_state_cutoff(self) -> None:
         """Sold at cost: income only falls with the sale and crosses a California exemption step downward."""
         year_tax, base_income, _ = certified_cases()[0]
-        cutoff = year_tax.funding_requirements(base_income, marketplace=False)[0].value
+        cutoff = funding_requirements(year_tax, base_income, marketplace=False)[0].value
         year_tax, income, cash = self.year(cutoff - 100.0, 300.0, 1.0, required_spending=cutoff)
         facts = quote_facts(year_tax, income, cash)
         before, after = quote(facts, 0.0, False), quote(facts, 2000.0, False)
@@ -540,7 +541,7 @@ class CentSearchTests(TestCase):
         of brokerage paying 4% interest and 3% dividends. Federal tax exceeds the credit at
         every draw and the credit stays positive, so Oregon's subtraction (federal tax less
         the credit, up to its cap) is live: the year's Oregon tax exceeds the same year's with
-        no credit by the credit times Oregon's 8.75% top rate. The floor (``quote.tax_floor``)
+        no credit by the credit times Oregon's 8.75% top rate. The floor (``workbook_cent_requests.tax_floor``)
         is at most the tax of every cent of each 100-cent interval inside each region the
         certified search would split the cents into (its structural draws and Marketplace
         cutoffs). The search stops within a cent below the sweep's first paying cent, with the
@@ -574,7 +575,7 @@ class CentSearchTests(TestCase):
             self.assertAlmostEqual(priced.tax.state_income_tax - unpriced.tax.state_income_tax,
                                    .0875 * priced.premium_credit, delta=.01, msg=draw)
         search = funding_s3._FundingSearch(year_tax, income, cash)
-        self.assertIsInstance(year_tax.funding_requirements(income, marketplace=search.aca), LegacyGrid)
+        self.assertIsInstance(funding_requirements(year_tax, income, marketplace=search.aca), LegacyGrid)
         cash_quotes = [quote_cash(facts, cent / 100, False) for cent in range(500001)]
         taxes = [priced.tax for priced in cash_quotes]
         regions = list(_regions(cash_quotes.__getitem__, 500000, (*search._structural_nodes(), cash.mandatory),
@@ -594,7 +595,7 @@ class CentSearchTests(TestCase):
 
         for spending in (63_000.0, 63_900.0, 64_500.0, 65_500.0, 66_500.0, 67_000.0, 68_500.0):
             asked = replace(cash, required_spending=spending)
-            with patch.object(funding_s3, 'tax_floor', counted_floor):
+            with patch.object(workbook_cent_requests, 'tax_floor', counted_floor):
                 result = funding_s3.solve_funding(year_tax, income, asked)
             draw, pays = sweep(quote_facts(year_tax, income, asked))
             self.assertEqual(result.status, 'Funded' if pays else 'Unfunded', spending)
