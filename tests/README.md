@@ -454,8 +454,9 @@ Three checks keep the engine on entered inputs and named fields.
   holds it.
 - `tests/test_risk_no_calculated_reads.py` is the guard on saved-workbook reads. Its source
   check walks every Python file under `tools` and allows a saved yearly cell to be read in
-  five functions (the loader's four and `reconcile`); five more are listed because they read
-  computed amounts by column letter. It is a lint on names and says what it cannot see. Its
+  six functions (the loader's four, `reconcile` and its comparison `held_to_workbook`); six more
+  entries are listed because they read computed amounts by column letter or the years of the
+  engine's own runs. It is a lint on names and says what it cannot see. Its
   run check is the real guard: it poisons every calculated cell of a loaded plan and
   requires the base plan of five households, one priced market path and a whole run's
   capture to be unchanged.
