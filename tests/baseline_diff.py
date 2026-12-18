@@ -18,6 +18,7 @@ from hashlib import sha256
 from operator import eq
 from pathlib import Path
 
+import ledger_fields
 import shared_state_baseline as baseline
 from native_bootstrap import planned_openings
 from risk_engine.annual import SHORTFALL
@@ -200,6 +201,21 @@ def load_expected(folder: Path = EXPECTED) -> dict[str, dict[str, object]]:
     return {path.name: json.loads(path.read_text(), object_pairs_hook=_unique) for path in sorted(folder.glob('*.json'))}
 
 
+def field_key(case: str, field: str) -> str:
+    """Return the comparison's key for a listed field: a registered ledger name becomes ``Sheet!Column``.
+
+    The baseline is v1.7.0, so a name resolves to the field's v1.7.0 column. ``Sheet!Column``
+    text, a full address outside the year rows and the Texas record's names are kept as written.
+    Raises ``ValueError`` for a name that is not a ledger field of v1.7.0.
+    """
+    if case == TEXAS or '!' in field:
+        return field
+    for registered in ledger_fields.load():
+        if registered.name == field and registered.v170_column:
+            return f'{registered.sheet}!{registered.v170_column}'
+    raise ValueError(f'{field!r} is not a ledger field of v1.7.0 (contracts/ledger_fields.json).')
+
+
 def _in_scope(case: str, texas: bool | None) -> bool:
     """Say whether a case belongs to the comparison: the Texas example only, the state cases only, or all."""
     return texas is None or (case == TEXAS) is texas
@@ -254,8 +270,13 @@ def check(found: Iterable[Move], files: Mapping[str, Mapping[str, object]], *, t
             if not len(entry.get('old', ())) == len(entry.get('new', ())) == len(years):
                 problems.append(f'{name}: {entry["field"]} needs one old and one new value for each year.')
                 continue
+            try:
+                field = field_key(entry['case'], entry['field'])
+            except ValueError as error:
+                problems.append(f'{name}: {error}')
+                continue
             for year, old, new in zip(years, entry['old'], entry['new']):
-                key = (entry['case'], entry['path'], year, entry['field'])
+                key = (entry['case'], entry['path'], year, field)
                 # The Texas record is the Python route's exact doubles: its listed values match by hex.
                 same = eq if key[0] == TEXAS else _same
                 if key in owner:
@@ -308,7 +329,7 @@ def unlisted(stored: Snapshot, fresh: Snapshot, files: Mapping[str, Mapping[str,
     """
     chosen = load_expected() if files is None else files
     # A chain of units keeps the last file's value: files are read so that each follows its earlier unit.
-    listed = {(entry['case'], entry['path'], year, entry['field']): new
+    listed = {(entry['case'], entry['path'], year, field_key(entry['case'], entry['field'])): new
               for name in _order(chosen) for entry in chosen[name].get('moves', ())
               for year, new in zip(entry['years'], entry['new'])}
     return [f'{move.key} moved ({move.old!r} -> {move.new!r}) but no file lists it with that new value.'

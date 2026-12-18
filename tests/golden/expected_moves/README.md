@@ -21,7 +21,7 @@ case moves.
   "reviewer": "who reviewed the figures",
   "reason": "why the figures move",
   "moves": [
-    {"case": "tx-single", "path": "base", "years": [2027, 2028], "field": "Projection!J",
+    {"case": "tx-single", "path": "base", "years": [2027, 2028], "field": "projection.deferrals_401k",
      "old": ["0x1.e078000000000p+14", "0x1.ec7b000000000p+14"],
      "new": ["0x1.8e70000000000p+14", "0x1.9866000000000p+14"],
      "derivation": "optional: the arithmetic behind the new values"}
@@ -37,8 +37,12 @@ case moves.
 - `years` holds calendar years, read from the row's year column, not row numbers. Write each
   year out: no ranges, no wildcards. A cell outside the year rows uses `[null]` and its full
   address as the field (`Projection!A1`).
-- `field` is `Sheet!Column`. Texas plan figures use the record's names (`real_end`,
-  `fixed_successes`, `flexible_successes`, `outcomes_sha256`, `seed`, `pairs`).
+- `field` on a year row is the field's registered name in `contracts/ledger_fields.json`
+  (`projection.deferrals_401k`); the comparison reads it at the field's v1.7.0 column, and a
+  name that is not a v1.7.0 field fails. Hand-written column letters are not used, so the
+  ledger coordinate census (`tests/test_risk_ledger_fields.py`) does not grow. Texas plan
+  figures use the record's names (`real_end`, `fixed_successes`, `flexible_successes`,
+  `outcomes_sha256`, `seed`, `pairs`).
 - `old` and `new` hold one value for each year: numbers as hex floats (`float.hex()`), text
   as text, `null` for a figure that is added or removed.
 - `counts` gives the number of listed moves for each case.
