@@ -508,7 +508,8 @@ class FactsReport:
     refusals: list[str] = field(default_factory=list)
 
     def count(self, what: str) -> int:
-        """One count over all households: ``compared``, ``differing``, ``missing``, ``extra`` or ``repeated``."""
+        """One count over all households: ``compared``, ``differing``, ``missing``, ``extra``, ``repeated`` or
+        ``subnormal``."""
         return sum(getattr(report, what) for report in self.households.values())
 
     @property
@@ -528,11 +529,15 @@ class FactsReport:
         return f'{self.refusal_cases} refusal cases, {len(self.refusals)} answered differently'
 
     def summary(self) -> str:
-        """One line with every count."""
+        """One line with every count, the subnormal values included: those allowed in the constructed edge
+        household (``SUBNORMAL_HOUSEHOLDS``) and those refused elsewhere."""
+        allowed = sum(report.subnormal for report in self.households.values() if report.subnormal_allowed)
+        subnormal = self.count('subnormal')
         return (f'{len(self.households)} households, {self.count("compared")} of {self.expected_total} values '
                 f'compared, {self.count("differing")} differing, {self.count("missing")} missing, '
                 f'{self.count("extra")} extra, {self.count("repeated")} repeated, {len(self.absent)} households '
-                f'without a file, {len(self.unlisted)} folders not listed')
+                f'without a file, {len(self.unlisted)} folders not listed, {subnormal} subnormal values '
+                f'({allowed} allowed in the constructed edge household, {subnormal - allowed} refused)')
 
     def differences(self) -> list[str]:
         """The first differences of each household, each named by household, path, year and field."""

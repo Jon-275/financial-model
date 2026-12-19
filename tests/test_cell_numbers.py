@@ -180,6 +180,8 @@ class Comparison(TestCase):
         self.assertIn('x-one: 2 subnormal values (refused): trial 0 policy 0 year 2027 Stub!a expected '
                       '0x0.0000000000001p-1022; trial 0 policy 0 year 2027 Stub!a actual 0x0.0000000000001p-1022',
                       report.lines())
+        self.assertTrue(report.summary().endswith(', 2 subnormal values (0 allowed in the constructed edge '
+                                                  'household, 2 refused)'), report.summary())
 
 
     def test_only_the_constructed_edge_household_may_hold_subnormal_facts_and_they_are_named(self) -> None:
@@ -193,6 +195,9 @@ class Comparison(TestCase):
         self.assertIn('constructed-signed-zero: 2 subnormal values (allowed, the constructed edge household): '
                       'trial 0 policy 0 year 2027 Stub!a expected 0x0.0000000000001p-1022; trial 0 policy 0 year '
                       '2027 Stub!a actual 0x0.0000000000001p-1022', report.lines())
+        # The one printed line of a passing run counts the allowed subnormal values too (verifier finding).
+        self.assertTrue(report.summary().endswith(', 2 subnormal values (2 allowed in the constructed edge '
+                                                  'household, 0 refused)'), report.summary())
 
 
 if __name__ == '__main__':

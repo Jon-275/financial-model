@@ -770,7 +770,8 @@ class Facts(TestCase):
         report = parity.compare_facts(self.stand_in(), total=self.total)
         self.assertTrue(report.passes, report.lines())
         self.assertEqual(report.summary(), f'2 households, {self.total} of {self.total} values compared, 0 differing, '
-                         '0 missing, 0 extra, 0 repeated, 0 households without a file, 0 folders not listed')
+                         '0 missing, 0 extra, 0 repeated, 0 households without a file, 0 folders not listed, '
+                         '0 subnormal values (0 allowed in the constructed edge household, 0 refused)')
         self.assertEqual((list(report.households), report.lines()[1:]), (list(self.names), []))
         # The same exact output does not pass against another pinned total: a fixture that lost values fails.
         for other in (self.total + 1, self.total - 1, 0):
