@@ -78,6 +78,9 @@ from engine_fixture import (
 )
 from parity_fields import FACT_FIELDS, STUB_FIELDS
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+from cell_numbers import is_subnormal  # noqa: E402  (tools/ is on the path from here)
+
 SOFFICE = os.environ.get('SOFFICE_BIN') or which('soffice')
 REQUIRE_CALC = 'ENGINE_PARITY_REQUIRE_CALC'
 FOLDER_VARIABLE = 'ENGINE_PARITY_DIR'
@@ -92,6 +95,16 @@ FACTS_LIMIT = 300.0
 # the design record must hold, with the field and the cause (parity rule 5).
 NOT_GATED_FIELDS: tuple[str, ...] = ()
 FIRST_DIFFERENCES = 20
+# The one household whose compared facts may hold subnormal numbers: K-3's constructed edge household, which feeds
+# the smallest double (5e-324) into the facts on purpose to prove both engines keep it (transport rule T3). Its
+# subnormal values are counted and named in every report; in any other household one fails the comparison. Lead
+# ruling of 2026-12-18 (option (a), extending the 2026-12-17 23:30 ruling that no shipped or compared value may be
+# subnormal): this household is the one named exception.
+SUBNORMAL_HOUSEHOLDS: tuple[str, ...] = ('constructed-signed-zero',)
+# Its subnormal expected facts by field, as the ruling records them: 84 of the fixture's 656,842 compared facts.
+# A test recounts them from the exported fixture (test_engine_facts_export).
+SUBNORMAL_FACTS: tuple[tuple[str, int], ...] = (
+    ('Year!exempt', 72), ('Year!cash_income', 8), ('Year!one_off', 2), ('Opening!basis', 2))
 EXIT_GRACE = 10.0     # seconds the process may take to end after its done-file
 PROFILE_LIMIT = 120.0
 RUN_LIMIT = 120.0
@@ -144,11 +157,17 @@ class ParityReport:
     repeated: int = 0
     first_missing: list[str] = field(default_factory=list)
     first_extra: list[str] = field(default_factory=list)
+    subnormal: int = 0
+    subnormal_allowed: bool = False
+    first_subnormal: list[str] = field(default_factory=list)
 
     @property
     def complete(self) -> bool:
-        """True when at least one value was compared and every expected value is present exactly once."""
-        return self.compared > 0 and not (self.missing or self.extra or self.repeated)
+        """True when at least one value was compared, every expected value is present exactly once and no value
+        is subnormal (unless ``subnormal_allowed``: the transport's stub, whose values are the format edges,
+        and the constructed edge household of ``SUBNORMAL_HOUSEHOLDS``)."""
+        return self.compared > 0 and not (self.missing or self.extra or self.repeated
+                                          or (self.subnormal and not self.subnormal_allowed))
 
     @property
     def exact(self) -> bool:
@@ -364,16 +383,27 @@ def _name(key: Key, fields: Sequence[str]) -> str:
 
 
 def compare_values(expected: Mapping[Key, float], actual: Mapping[Key, float], fields: Sequence[str], *,
-                   repeated: int = 0, not_gated: Sequence[str] = NOT_GATED_FIELDS) -> ParityReport:
+                   repeated: int = 0, not_gated: Sequence[str] = NOT_GATED_FIELDS,
+                   subnormal_allowed: bool = False) -> ParityReport:
     """Compare two ledgers bit for bit, in the order of the expected ledger.
 
     ``not_gated`` names the fields whose differences are reported and do not fail the gate.
-    A name that is not in ``fields`` is refused.
+    A name that is not in ``fields`` is refused. A subnormal value on either side is counted
+    and named, and fails the comparison: Excel holds it as 0 in a cell, so no compared value
+    may be subnormal (lead ruling of 2026-12-17 23:30). Only the transport's stub and the
+    households of ``SUBNORMAL_HOUSEHOLDS`` (lead ruling of 2026-12-18) pass ``subnormal_allowed``.
     """
     unknown = sorted(set(not_gated) - set(fields))
     if unknown:
         raise ValueError(f'{len(unknown)} not-gated fields are not in the field list: {", ".join(unknown)}.')
-    report = ParityReport(fields=tuple(fields), not_gated_fields=tuple(not_gated), repeated=repeated)
+    report = ParityReport(fields=tuple(fields), not_gated_fields=tuple(not_gated), repeated=repeated,
+                          subnormal_allowed=subnormal_allowed)
+    for side, ledger in (('expected', expected), ('actual', actual)):
+        for key, value in ledger.items():
+            if is_subnormal(value):
+                report.subnormal += 1
+                if len(report.first_subnormal) < FIRST_DIFFERENCES:
+                    report.first_subnormal.append(f'{_name(key, fields)} {side} {value.hex()}')
     for key, want in expected.items():
         name = fields[key[3] - 1]
         if key not in actual:
@@ -398,12 +428,12 @@ def compare_values(expected: Mapping[Key, float], actual: Mapping[Key, float], f
 
 
 def compare(expected: Path, actual: Path, fields: Sequence[str], *,
-            not_gated: Sequence[str] = NOT_GATED_FIELDS) -> ParityReport:
+            not_gated: Sequence[str] = NOT_GATED_FIELDS, subnormal_allowed: bool = False) -> ParityReport:
     """Compare two ledger files bit for bit. A key written twice in either file is counted."""
     want, repeated_expected = read_ledger(expected, fields)
     got, repeated_actual = read_ledger(actual, fields)
     return compare_values(want, got, fields, repeated=len(repeated_expected) + len(repeated_actual),
-                          not_gated=not_gated)
+                          not_gated=not_gated, subnormal_allowed=subnormal_allowed)
 
 
 def changed_values(sent: Sequence[float], back: Sequence[float]) -> int:
@@ -478,7 +508,8 @@ class FactsReport:
     refusals: list[str] = field(default_factory=list)
 
     def count(self, what: str) -> int:
-        """One count over all households: ``compared``, ``differing``, ``missing``, ``extra`` or ``repeated``."""
+        """One count over all households: ``compared``, ``differing``, ``missing``, ``extra``, ``repeated`` or
+        ``subnormal``."""
         return sum(getattr(report, what) for report in self.households.values())
 
     @property
@@ -498,11 +529,15 @@ class FactsReport:
         return f'{self.refusal_cases} refusal cases, {len(self.refusals)} answered differently'
 
     def summary(self) -> str:
-        """One line with every count."""
+        """One line with every count, the subnormal values included: those allowed in the constructed edge
+        household (``SUBNORMAL_HOUSEHOLDS``) and those refused elsewhere."""
+        allowed = sum(report.subnormal for report in self.households.values() if report.subnormal_allowed)
+        subnormal = self.count('subnormal')
         return (f'{len(self.households)} households, {self.count("compared")} of {self.expected_total} values '
                 f'compared, {self.count("differing")} differing, {self.count("missing")} missing, '
                 f'{self.count("extra")} extra, {self.count("repeated")} repeated, {len(self.absent)} households '
-                f'without a file, {len(self.unlisted)} folders not listed')
+                f'without a file, {len(self.unlisted)} folders not listed, {subnormal} subnormal values '
+                f'({allowed} allowed in the constructed edge household, {subnormal - allowed} refused)')
 
     def differences(self) -> list[str]:
         """The first differences of each household, each named by household, path, year and field."""
@@ -512,7 +547,11 @@ class FactsReport:
     def lines(self) -> list[str]:
         """Everything a reader needs to find a failure: the summary, then each named value."""
         refusals = [self.refusal_summary()] if self.refusal_cases or self.refusals else []
-        return [self.summary(), *self.differences(), *self.named, *refusals,
+        subnormal = [f'{name}: {report.subnormal} subnormal values '
+                     f'({"allowed, the constructed edge household" if report.subnormal_allowed else "refused"}): '
+                     f'{"; ".join(report.first_subnormal)}' for name, report in self.households.items()
+                     if report.subnormal]
+        return [self.summary(), *self.differences(), *self.named, *subnormal, *refusals,
                 *(f'refusal case: {line}' for line in self.refusals),
                 *(f'{name}: no actual_facts.txt' for name in self.absent),
                 *(f'{name}: has actual_facts.txt and is not a listed household' for name in self.unlisted)]
@@ -539,7 +578,8 @@ def compare_facts(folder: Path, *, total: int) -> FactsReport:
         else:
             actual, repeated_actual = read_ledger(actual_file, FACT_FIELDS)
         repeated = [*repeated_expected, *repeated_actual]
-        one = compare_values(expected, actual, FACT_FIELDS, repeated=len(repeated), not_gated=())
+        one = compare_values(expected, actual, FACT_FIELDS, repeated=len(repeated), not_gated=(),
+                             subnormal_allowed=name in SUBNORMAL_HOUSEHOLDS)
         report.households[name] = one
         for label, keys in (('missing', one.first_missing), ('extra', one.first_extra),
                             ('repeated', [_name(key, FACT_FIELDS) for key in repeated[:FIRST_DIFFERENCES]])):
@@ -650,7 +690,8 @@ def run_transform(profile: Path, folder: Path, values: Sequence[float], *, entry
                         started=folder / 'started.txt', start_limit=start_limit)
     if outcome.status != 'done':
         return outcome, None
-    return outcome, compare(folder / 'expected.txt', folder / 'actual.txt', STUB_FIELDS)
+    # The stub's values are the sample's format edges, subnormal numbers included: the one comparison that allows them.
+    return outcome, compare(folder / 'expected.txt', folder / 'actual.txt', STUB_FIELDS, subnormal_allowed=True)
 
 
 def main(arguments: Sequence[str] | None = None) -> int:

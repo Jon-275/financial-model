@@ -30,7 +30,10 @@ What must hold, and the test that shows it:
 10. The constructed households change only what they name, and between them the fixture
     holds negative zero, subnormal and extreme values, and every value of the text code
     tables and coverage choices (``test_the_constructed_households_change_only_what_they_name``,
-    ``test_the_fixture_holds_signed_zeros_extremes_and_every_code``).
+    ``test_the_fixture_holds_signed_zeros_extremes_and_every_code``). Only the constructed edge
+    household holds subnormal facts: 84, counted by field as the record states, and the comparison
+    allows them there alone (lead ruling of 2026-12-18;
+    ``test_only_the_constructed_edge_household_holds_subnormal_facts_and_they_are_the_recorded_ones``).
 11. The VBA facts equal Python's: every value of every household, none missing, extra or
     repeated, the pinned count compared, in under the time limit (``FactsInLibreOffice``);
     and a port that is wrong by one seeded change fails by the field it moves (``FactsVerdict``
@@ -64,7 +67,7 @@ from dataclasses import asdict, fields, replace
 from hashlib import sha256
 from io import StringIO
 from pathlib import Path
-from shutil import copyfile
+from shutil import copyfile, copytree
 from tempfile import TemporaryDirectory
 from types import CodeType, MappingProxyType, ModuleType
 from typing import Any
@@ -423,7 +426,7 @@ class Registry(TestCase):
     def test_every_test_this_module_names_exists(self) -> None:
         cited = set(re.findall(r'``(test_\w+)``', __doc__ or ''))
         held = {name for value in globals().values() if isinstance(value, type) for name in vars(value)}
-        self.assertEqual(len(cited), 11)
+        self.assertEqual(len(cited), 12)
         self.assertEqual(sorted(cited - held), [])
 
 
@@ -750,6 +753,47 @@ class Export(TestCase):
                                  'Year!filing_status': set(map(float, fact_fields.CODES['filing_status'].values()))})
         choices = {row: {inputs.values.get(row) for inputs in Fixture.households.values()} for row in (102, 103)}
         self.assertEqual(choices, {102: {0, 1, 2, 3, 4}, 103: {0, 1, 2, 3, 4}})
+
+    def test_only_the_constructed_edge_household_holds_subnormal_facts_and_they_are_the_recorded_ones(self) -> None:
+        # Lead ruling of 2026-12-18 (option (a)): a compared fact may be subnormal only in the constructed edge
+        # household, and its subnormal facts are counted and named, by field, in the record and the decision record.
+        found = {name: Counter(parity_fields.FACT_FIELDS[key[3] - 1] for key, value in rows.items()
+                               if 0 < abs(value) < sys.float_info.min)
+                 for name, rows in Fixture.rows.items()}
+        self.assertEqual({name: dict(counts) for name, counts in found.items() if counts},
+                         {fixture.SIGNED_ZERO: dict(parity.SUBNORMAL_FACTS)})
+        self.assertEqual((parity.SUBNORMAL_HOUSEHOLDS, sum(count for _, count in parity.SUBNORMAL_FACTS), VALUES),
+                         ((fixture.SIGNED_ZERO,), 84, 656_842))
+        by_field = ', '.join(f'`{name}` {count}' for name, count in parity.SUBNORMAL_FACTS)
+        for document in ('docs/development/excel-digits.md', 'docs/decisions/engine-architecture.md'):
+            text = ' '.join((ROOT / document).read_text(encoding='utf-8').split())
+            self.assertIn(f'84 of the 656,842 compared facts ({by_field})', text, document)
+            self.assertIn('lead ruling of 2026-12-18', text, document)
+            self.assertNotIn('for the lead to rule on', text, document)
+        # The comparison: every household compared with itself passes, the edge household's subnormal facts counted
+        # on both sides and named; a subnormal fact in any other household fails it by name.
+        with TemporaryDirectory(prefix='engine-facts-subnormal-') as scratch:
+            folder = Path(scratch) / 'fixture'
+            copytree(Fixture.folder, folder)
+            for name in Fixture.households:
+                copyfile(folder / name / 'expected_facts.txt', folder / name / 'actual_facts.txt')
+            report = parity.compare_facts(folder, total=VALUES)
+            self.assertTrue(report.values_pass)
+            self.assertEqual({name: one.subnormal for name, one in report.households.items() if one.subnormal},
+                             {fixture.SIGNED_ZERO: 2 * 84})
+            self.assertTrue(any(line.startswith(f'{fixture.SIGNED_ZERO}: 168 subnormal values (allowed, the '
+                                                'constructed edge household): ') for line in report.lines()))
+            with patch.object(parity, 'SUBNORMAL_HOUSEHOLDS', ()):
+                self.assertFalse(parity.compare_facts(folder, total=VALUES).values_pass)
+            other = next(name for name in Fixture.households if name != fixture.SIGNED_ZERO)
+            rows = dict(Fixture.rows[other])
+            rows[next(iter(rows))] = fixture.SMALLEST
+            for file in ('expected_facts.txt', 'actual_facts.txt'):
+                fixture.write_ledger(folder / other / file, rows)
+            planted = parity.compare_facts(folder, total=VALUES)
+            self.assertEqual((planted.values_pass, planted.households[other].differing, planted.households[other].subnormal),
+                             (False, 0, 2))
+            self.assertTrue(any(line.startswith(f'{other}: 2 subnormal values (refused): ') for line in planted.lines()))
 
     def test_no_fact_of_the_extreme_household_can_overflow(self) -> None:
         """Excel's VBA stops with error 6 where a Double overflows; Python and LibreOffice give infinity.

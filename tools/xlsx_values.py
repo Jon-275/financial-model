@@ -1,5 +1,15 @@
-"""Write selected literals without resaving workbook objects."""
+"""Write selected literals without resaving workbook objects.
+
+Every number goes through ``cell_numbers.CellNumbers``: -0 is written as 0 (counted and
+named) and a subnormal value is refused, naming the cell, before any file is written.
+"""
+from __future__ import annotations
+
+from collections.abc import Collection, Mapping
+from typing import Any
+
 import input_order
+from cell_numbers import CellNumbers
 
 from math import isfinite
 from pathlib import Path
@@ -38,7 +48,13 @@ def _write_text(parent, value):
     text.text = value
 
 
-def update_sheet(root,values,*,shared_text=None):
+def update_sheet(root: Any, values: Mapping[str, Any], *, shared_text: Mapping[str, int] | None = None,
+                 numbers: CellNumbers | None = None, sheet: str = 'Sheet') -> int:
+    """Write the values into the sheet's XML and return the change in shared-string references.
+
+    ``numbers`` (a ``CellNumbers``) applies the cell rules and names cells as ``sheet!A1``.
+    """
+    numbers=CellNumbers() if numbers is None else numbers
     reference_delta=0
     data=root.find(X+'sheetData')
     rows={int(r.get('r')):r for r in data}
@@ -67,7 +83,7 @@ def update_sheet(root,values,*,shared_text=None):
         cell.attrib.pop('t',None)
         if value is None:continue
         if type(value) in (int,float) and isfinite(value):
-            E.SubElement(cell,X+'v').text=repr(value)
+            E.SubElement(cell,X+'v').text=numbers.text(f'{sheet}!{address}',value)
         elif isinstance(value,str) and shared_text and value in shared_text:
             cell.set('t','s')
             E.SubElement(cell,X+'v').text=str(shared_text[value])
@@ -87,7 +103,13 @@ def update_sheet(root,values,*,shared_text=None):
     return reference_delta
 
 
-def write_values(source,destination,values,*,shared_strings=()):
+def write_values(source: str | Path, destination: str | Path, values: Mapping[str, Any], *,
+                 shared_strings: Collection[str] = (), numbers: CellNumbers | None = None) -> CellNumbers:
+    """Write the values into a new copy of the workbook.
+
+    Returns the ``CellNumbers`` that names every cell where -0 was written as 0.
+    """
+    numbers=CellNumbers() if numbers is None else numbers
     source,destination=Path(source),Path(destination)
     if source.resolve()==destination.resolve() or destination.exists():
         raise ValueError('Use a new destination for the workbook copy.')
@@ -115,7 +137,7 @@ def write_values(source,destination,values,*,shared_strings=()):
                 insert_at+=1
         for sheet,items in values.items():
             root=_read_xml_part(original, parts[sheet], worksheet=True)
-            delta+=update_sheet(root,items,shared_text=indexes)
+            delta+=update_sheet(root,items,shared_text=indexes,numbers=numbers,sheet=sheet)
             updates[parts[sheet]]=E.tostring(root,encoding='UTF-8',xml_declaration=True,standalone=True)
         if shared is None and delta and shared_part in original.namelist():
             shared = _read_xml_part(original, shared_part)
@@ -128,3 +150,4 @@ def write_values(source,destination,values,*,shared_strings=()):
         destination.parent.mkdir(parents=True,exist_ok=True)
         with ZipFile(destination,'x',ZIP_DEFLATED,compresslevel=5) as output:
             for part in original.namelist():output.writestr(part,updates.get(part,original.read(part)))
+    return numbers

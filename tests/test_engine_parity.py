@@ -159,9 +159,9 @@ LINE_CASES: dict[str, tuple[bytes, list[str]]] = {
     'single': (b'\n', ['']),
     'empty': (b'', []),
 }
-# Excel's Line Input stops only at CR, so for an LF file it returns pieces that hold LFs; each
-# piece here is one such return, with the lines the reader must make of it. LibreOffice never
-# returns such a piece, so these are given to ParityCodec_PieceLines directly.
+# In Excel for Mac 16.118 Line Input ends a piece at LF and keeps a CR before it, and a CR alone
+# ends no piece (docs/development/excel-digits.md). Each piece here is a return the reader may get,
+# with the lines it must make of it; the cases are given to ParityCodec_PieceLines directly.
 PIECE_CASES: tuple[tuple[str, list[str]], ...] = (
     ('mode codec\nfields_digest ab\n', ['mode codec', 'fields_digest ab']),
     ('a\n\nb', ['a', '', 'b']),
@@ -494,8 +494,8 @@ class Profile(TestCase):
             self.assertRegex(sources['ParityHarness'], rf'(?m)^Public Sub {entry}\(')
 
     def test_no_harness_module_reads_a_file_by_line_input(self) -> None:
-        # Excel's Line Input stops only at CR, and the fixture files end their lines with LF:
-        # every file is read by ParityCodec_ReadLines, which splits each piece again at LF (ParityCodec_PieceLines).
+        # In Excel for Mac 16.118 Line Input ends a piece at LF and keeps a CR before it, so every file is read
+        # by ParityCodec_ReadLines, which splits each piece again at LF and drops that CR (ParityCodec_PieceLines).
         from vba_modules import HARNESS, sources
 
         for name, source in sources(HARNESS).items():
@@ -575,7 +575,9 @@ class Report(TestCase):
     FIELDS = ('Stub!a', 'Stub!b', 'Stub!c')
 
     def test_equal_ledgers_are_exact(self) -> None:
-        rows: dict[Key, float] = {(0, 0, 2027, 1): 0.1, (0, 0, 2027, 2): -0.0, (1, 1, 2030, 3): 5e-324}
+        # The smallest normal double: a subnormal value fails a comparison (test_cell_numbers).
+        rows: dict[Key, float] = {(0, 0, 2027, 1): 0.1, (0, 0, 2027, 2): -0.0,
+                                  (1, 1, 2030, 3): 2.2250738585072014e-308}
         report = parity.compare_values(rows, dict(rows), self.FIELDS)
         self.assertTrue(report.exact)
         self.assertTrue(report.passes)
@@ -704,7 +706,8 @@ class Report(TestCase):
         self.assertEqual(set(saved), {'exact', 'passes', 'fields', 'gated_fields', 'gated_compared', 'gated_differing',
                                       'not_gated_fields', 'not_gated_compared', 'not_gated_differing', 'compared',
                                       'differing', 'by_field', 'compared_by_field', 'first', 'missing', 'extra',
-                                      'repeated', 'first_missing', 'first_extra'})
+                                      'repeated', 'first_missing', 'first_extra', 'subnormal', 'subnormal_allowed',
+                                      'first_subnormal'})
         self.assertEqual(saved['fields'], list(self.FIELDS))
 
     def test_a_saved_difference_names_trial_policy_year_field_and_both_values(self) -> None:
@@ -767,7 +770,8 @@ class Facts(TestCase):
         report = parity.compare_facts(self.stand_in(), total=self.total)
         self.assertTrue(report.passes, report.lines())
         self.assertEqual(report.summary(), f'2 households, {self.total} of {self.total} values compared, 0 differing, '
-                         '0 missing, 0 extra, 0 repeated, 0 households without a file, 0 folders not listed')
+                         '0 missing, 0 extra, 0 repeated, 0 households without a file, 0 folders not listed, '
+                         '0 subnormal values (0 allowed in the constructed edge household, 0 refused)')
         self.assertEqual((list(report.households), report.lines()[1:]), (list(self.names), []))
         # The same exact output does not pass against another pinned total: a fixture that lost values fails.
         for other in (self.total + 1, self.total - 1, 0):
