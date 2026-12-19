@@ -430,6 +430,22 @@ class WorkbookCiMigrationTests(TestCase):
         self.assertIn('      - *download_fresh_workbooks\n      - *use_fresh_workbooks\n', job)
         self.assertIn('    name: Market risk tests\n', job)
 
+    def test_the_market_risk_tests_have_time_for_every_precision_stage(self) -> None:
+        """Release qualification's all-stages risk run fits its limit with margin; pull requests keep 90."""
+        workflow = (ROOT / WORKFLOW).read_text(encoding='utf-8')
+        all_stages = "RISK_ALL_STAGES: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}\n"
+        self.assertIn(all_stages, workflow)
+        job = workflow.partition('\n  risk_tests:\n')[2].partition('\n\n  ')[0]
+        limit = re.search(r"\n    timeout-minutes: \$\{\{ github\.event_name == 'workflow_dispatch' "
+                          r"&& (\d+) \|\| (\d+) \}\}\n", job)
+        self.assertIsNotNone(limit, job)
+        assert limit is not None
+        dispatch, pull_request = int(limit[1]), int(limit[2])
+        self.assertEqual(pull_request, 90)
+        # Measured: 48.2 Mac minutes with RISK_ALL_STAGES=1; hosted PR mode ran 1.68x the Mac's 24.2.
+        hosted_estimate = 48.2 * 1.68
+        self.assertGreaterEqual(dispatch - hosted_estimate, 30, (dispatch, hosted_estimate))
+
     def test_integration_route_is_selected_by_the_base_branch(self) -> None:
         """Integration PRs take their own route and check name, so a retargeted PR never passes main."""
         workflow = (ROOT / WORKFLOW).read_text(encoding='utf-8')

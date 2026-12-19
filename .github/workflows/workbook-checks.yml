@@ -216,7 +216,9 @@ jobs:
     if: ${{ contains(fromJSON('["full", "integration"]'), needs.scope.outputs.route) }}
     name: Market risk tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    # Release qualification sweeps every precision stage (RISK_ALL_STAGES): 48.2 Mac minutes, about
+    # 81 hosted minutes at the 1.68x measured on PR 476, so it gets 150; a pull request keeps 90.
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 150 || 90 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -230,8 +232,8 @@ jobs:
       - *download_fresh_workbooks
       - *use_fresh_workbooks
       - name: Run the market risk tests
-        # Its own job since PR 476: these tests take about 42 hosted minutes, and beside the rest of
-        # structure_and_reports they ran the job past its 90-minute limit.
+        # Its own job since PR 476: on a pull request these tests took 40m41s hosted (24.2 Mac minutes),
+        # and beside the rest of structure_and_reports they ran the job past its 90-minute limit.
         run: python -m unittest discover -s tests -p 'test_risk_*.py'
 
   fresh_workbooks:
