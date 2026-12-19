@@ -39,10 +39,12 @@ import json
 import os
 import time
 from collections import Counter, defaultdict
+from contextlib import nullcontext
 from pathlib import Path
 from unittest import TestCase, mock
 
 import jump_inventory
+import or1_undone
 import seeded_cases as seeded
 from risk_engine import funding_direct
 
@@ -135,11 +137,17 @@ class KeptSeedTests(TestCase):
     """The kept failing seeds run first; each shows no problem outside its named class."""
 
     def test_the_kept_seeds_first(self) -> None:
-        """Each kept seed rebuilds from its recipe and has no unnamed problem; its class is printed."""
+        """Each kept seed rebuilds from its recipe and has no unnamed problem; its class is printed.
+
+        A seed built on an Oregon household (v2-54) rebuilds on the Oregon amounts it was found on, v1.7.0's
+        (``or1_undone``): on the Department of Revenue basis of unit OR-1 its declared jump moved and the
+        seed no longer reaches the cap tier that showed W2 (now fixed), so it is held where it was found.
+        """
         entries = kept()
         self.assertGreaterEqual(len(entries), 3)
         for entry in entries:
-            with self.subTest(seed=entry['name']):
+            oregon = 'or-' in str(entry['recipe']['base'])
+            with self.subTest(seed=entry['name']), (or1_undone.undone() if oregon else nullcontext()):
                 checked = seeded.check(seeded.build(seeded.Recipe.from_json(entry['recipe'])), probe=True)
                 self.assertEqual(checked.problems, [])
                 kind = str(entry['class']).split(' ')[0].rstrip(':')
@@ -183,8 +191,13 @@ class KnownClassTests(TestCase):
                                  (set(), [], 'funded', funded))
 
     def test_w2_no_edge_cent_where_the_margin_does_not_jump(self) -> None:
-        """W2: the walk posted $77,624.83 at an Oregon cap tier the margin does not take; now $77,625 (I11)."""
-        checked = seeded.check(kept_case('v2-54'))
+        """W2: the walk posted $77,624.83 at an Oregon cap tier the margin does not take; now $77,625 (I11).
+
+        On v1.7.0's Oregon amounts, where the seed was found: OR-1 moved the cap tier, so on the engine's own
+        amounts the seed no longer reaches the tier the fix is held at.
+        """
+        with or1_undone.undone():
+            checked = seeded.check(kept_case('v2-54'))
         self.assertEqual((classes(checked), checked.problems, checked.draw), (set(), [], 77_625.0))
 
     def test_w3_the_edge_cents_of_a_jump_on_a_whole_cent(self) -> None:

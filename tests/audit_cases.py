@@ -78,7 +78,8 @@ import re
 import sys
 from argparse import ArgumentParser
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import date
@@ -471,17 +472,45 @@ def read_cells(file: Path, cells: Iterable[str]) -> dict[str, Value]:
         return {cell: book[cell.split('!')[0]][cell.split('!')[1]].value for cell in cells}
 
 
+def priced_before_or1(file: Path) -> bool:
+    """Say whether a workbook prices Oregon as v1.7.0 did: its tax table has no indexing guard row.
+
+    Unit OR-1 moved Oregon to the Department of Revenue's 2026 figures and added the guard row
+    to the tax table. The tracked v1.7.0 workbook is rebuilt only at release, so until then it
+    holds the Legislative Revenue Office amounts, and the engine that replays it must too.
+    """
+    import state_tax_table  # here, not at the top: it is a tools module only the engine legs need
+
+    row = state_tax_table.row_numbers()[state_tax_table.GUARD]
+    with Workbook(file) as book:
+        return book[state_tax_table.SHEET][f'A{row}'].value != state_tax_table.GUARD
+
+
+@contextmanager
+def workbook_oregon_amounts(file: Path) -> Iterator[None]:
+    """Run the engine on the Oregon amounts the workbook holds: v1.7.0's (``or1_undone``) when it predates OR-1."""
+    if not priced_before_or1(file):
+        yield
+        return
+    import or1_undone  # here, not at the top, like h2_undone below
+
+    with or1_undone.undone():
+        yield
+
+
 def engine_receipt(file: Path, cells: Iterable[str] = ()) -> dict[str, Any]:
     """Run the Python annual model on a calculated workbook, reconcile it with the sheets and read the named engine cells.
 
     Each named cell (``Sheet!ColumnRow``) is the engine's audited amount of the plan year saved
     in that row, from the run shown (the whole-dollar walk). ``first_failure_age`` is the age
     under the workbook's own cent requests, which the workbook's Summary is held to;
-    ``walk_first_failure_age`` is the shown run's. All runs hold ``ENGINE_LOCK``: the
+    ``walk_first_failure_age`` is the shown run's. A workbook that predates unit OR-1 (the
+    tracked v1.7.0 workbook, until the release rebuild) is replayed on its own Oregon amounts
+    (``workbook_oregon_amounts``). All runs hold ``ENGINE_LOCK``: the
     H2-undone and cent runs patch shared engine functions, so no other case may run the engine
     while they do.
     """
-    with ENGINE_LOCK:
+    with ENGINE_LOCK, workbook_oregon_amounts(file):
         return _engine_receipt(file, cells)
 
 

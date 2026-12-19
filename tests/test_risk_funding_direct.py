@@ -1044,7 +1044,10 @@ def moved(before: dict[str, int], move: dict[str, int]) -> dict[str, int]:
 
 
 BASE_COUNTERS = moved(BASE_BEFORE, BASE_MOVE)
-PATH_COUNTERS = moved(PATH_BEFORE, PATH_MOVE)
+# OR-1 (the Oregon Department of Revenue basis) moved the Oregon price paths' requests, a counted move on top:
+# one local quote, one piece and two plain quotes more; no edge, jump or allowance count moves.
+PATH_OR1_MOVE = {'local_quotes': 1, 'plain_quotes': 2, 'pieces': 1}
+PATH_COUNTERS = moved(moved(PATH_BEFORE, PATH_MOVE), PATH_OR1_MOVE)
 STRESS_COUNTERS = moved(STRESS_BEFORE, STRESS_MOVE)
 
 
@@ -1159,10 +1162,10 @@ class GateControlTests(TestCase):
     """
 
     def test_the_oregon_760_and_750_controls(self) -> None:
-        """Both audit cases, at $760 and $750 of capacity: $722 funds (+$0.485), $721 fails; $750 pays and $751 does not.
+        """Both audit cases, at $760 and $750 of capacity: $733 funds (+$0.3525), $732 fails; $750 pays and $751 does not.
 
-        Owner decision 2 of 2026-12-17 moves $722 to $733 with the Oregon indexing unit; this
-        control holds the frozen policy until then.
+        Owner decision 2 of 2026-12-17 moved $722 (+$0.485; $721 at -$0.2075) to $733 with the Oregon
+        indexing unit OR-1: the Department of Revenue basis (``tests/reference/cash.py`` basis 'dor').
         """
         for name in ('audit-other-oregon', 'audit-control-smaller'):
             for capacity in (760.0, 750.0):
@@ -1170,10 +1173,10 @@ class GateControlTests(TestCase):
                     year = oregon_year(name, capacity)
                     result = year.result
                     self.assertEqual((float(result.requested_draw), float(result.lower_draw), result.status),
-                                     (722.0, 721.0, 'Funded'))
-                    self.assertAlmostEqual(float(result.margin), 0.485, places=9)
+                                     (733.0, 732.0, 'Funded'))
+                    self.assertAlmostEqual(float(result.margin), 0.3525, places=9)
                     facts = year.facts
-                    self.assertAlmostEqual(float(funding.quote_cash(facts, 721.0, facts.conversion).margin), -0.2075,
+                    self.assertAlmostEqual(float(funding.quote_cash(facts, 732.0, facts.conversion).margin), -0.34,
                                            places=9)
                     self.assertTrue(pays(funding.quote_cash(facts, 750.0, facts.conversion).margin))
                     if capacity > 750:

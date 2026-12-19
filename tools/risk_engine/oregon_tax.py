@@ -7,8 +7,8 @@ exemption eligibility. Standard deductions apply to Single and Joint returns
 for taxpayers who cannot be claimed as dependents. This quote excludes itemized
 deductions, local taxes, special rate schedules, nonresident tax and other
 credits. The quote uses the chosen chart's base amounts and retains cents.
-New 2027 forecasts use the Legislative Revenue Office 2026 basis and carry its
-amounts forward in nominal dollars pending publication of the 2027 schedule.
+The planner prices the OR-ESTIMATE 2026 basis, indexed in oregon_shared_quote;
+LEGISLATIVE_REVENUE_2026 only reproduces v1.7.0, and no pricer reads it.
 
 Income sources:
 https://www.oregon.gov/dor/forms/FormsPubs/publication-or-estimate_101-026_2026.pdf
@@ -268,10 +268,10 @@ def estimate_oregon_income_tax(
 ) -> OregonIncomeTaxQuote:
     """Price state income tax on an identified liability schedule.
 
-    A 2026 quote defaults to OR-ESTIMATE. Choose LEGISLATIVE_REVENUE_2026 for
-    a new 2027 nominal forecast. The explicit OR_ESTIMATE_2026 basis can also
-    reproduce a forecast from the original estimate. For a CPI-indexed quote,
-    supply an explicit forecast for the tax year.
+    A 2026 quote defaults to OR-ESTIMATE, the basis the planner prices. A later
+    year needs an explicit basis: OR_ESTIMATE_2026 carries the estimate forward in
+    nominal dollars; LEGISLATIVE_REVENUE_2026 reproduces v1.7.0. For a CPI-indexed
+    quote, supply an explicit forecast for the tax year.
     """
     if forecast is None:
         _check_year(year)

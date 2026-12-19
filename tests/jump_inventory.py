@@ -162,9 +162,9 @@ def _california(state: CaliforniaQuote) -> list[InventoryJump]:
 
 def _oregon(state: SharedStateQuote) -> list[InventoryJump]:
     """Return the federal tax subtraction cap tiers and the exemption credit cutoff on federal AGI."""
-    filers = 2 if state.joint else 1
-    caps = tuple(float(oregon._floor(step * oregon.CAP_FACTOR * state.tax_index, 50)) for step in oregon.CAP_STEPS)
-    credit = float(int(oregon.EXEMPTION_CREDIT * state.tax_index + 0.5) * filers)
+    filers, year = 2 if state.joint else 1, oregon.amounts(state.tax_index)
+    caps = tuple(float(cap) for cap in year.caps)
+    credit = float(year.exemption_credit * filers)
     return [*_jumps('OregonCapTier', 'federal_agi', tuple(float(limit * filers) for limit in oregon.CAP_TIERS), 'right',
                     caps),
             *_jumps('OregonExemptionCutoff', 'federal_agi', (float(oregon.EXEMPTION_LIMIT * filers),), 'left',

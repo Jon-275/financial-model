@@ -34,6 +34,7 @@ from contextlib import contextmanager
 from typing import Any
 from unittest import mock
 
+import or1_undone
 import python_baseline
 import state_plain
 from risk_engine import annual, quote
@@ -76,11 +77,12 @@ def undone() -> Iterator[None]:
     """Run the engine of stage S1c for the length of the block.
 
     The brokerage income rule before H2 is put back, and so is the plain state arithmetic
-    of the stages before S3 (``state_plain.undone``), so the block is stage S1c whole.
+    of the stages before S3 (``state_plain.undone``) and the v1.7.0 Oregon amounts of the
+    stages before OR1 (``or1_undone.undone``), so the block is stage S1c whole.
     """
     with mock.patch.object(quote, 'pooled_sale', whole_income_sale), \
             mock.patch.object(annual, 'pooled_closing', share_closing), \
-            mock.patch.object(python_baseline, 'funding', stored_funding), state_plain.undone():
+            mock.patch.object(python_baseline, 'funding', stored_funding), state_plain.undone(), or1_undone.undone():
         yield
 
 

@@ -153,10 +153,13 @@ def _rounded(amount: str, col: Column, group: str) -> str:
 
     One ROUNDDOWN covers the three modes, so the amount appears once even inside SUMPRODUCT:
     a half multiple is added first to round to the nearest, and mode 0 keeps a hundred digits.
+    The state's indexing guard is added to the amount first, in the order the Python quote
+    rounds (``oregon_shared_quote._floor``): ``m*ROUNDDOWN((amount+g)/m+(mode=1)/2, digits)``.
+    A guard of 0 leaves the amount bit for bit as it was.
     """
     mode = _setting(col, group, 'mode')
     multiple = f'MAX(1,{_setting(col, group, "multiple")})'
-    return f'{multiple}*ROUNDDOWN({amount}/{multiple}+({mode}=1)/2,({mode}=0)*100)'
+    return f'{multiple}*ROUNDDOWN(({amount}+{col(table.GUARD)})/{multiple}+({mode}=1)/2,({mode}=0)*100)'
 
 
 def indexed(p: Resolve, col: Column, group: str, published: str, baseline: str = '0') -> str:

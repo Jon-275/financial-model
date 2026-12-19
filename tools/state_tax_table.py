@@ -22,6 +22,8 @@ Shapes that differ between states share rows:
   tax, where Social Security is subtracted, and whether published amounts are in use.
 - Report text, added after the switches: the state's name and the words the report uses
   for its tax scope and tables, so report formulas look the state up instead of naming it.
+- The indexing guard, added last: an amount added before every indexed amount is rounded
+  (one billionth of a dollar for Oregon, 0 elsewhere).
 
 Florida and Texas owe no income tax: their income rows are zero, with unused floors.
 """
@@ -42,7 +44,7 @@ from risk_engine.missouri_tax import (
     _FEDERAL_DEDUCTION_BOUNDS, _FEDERAL_DEDUCTION_RATES, _PRIVATE_PENSION_CAP, _PRIVATE_PENSION_COMBINED_LIMIT,
     _PRIVATE_PENSION_SINGLE_LIMIT,
 )
-from risk_engine.oregon_indexed_forecast import _RATES as OREGON_RATES, _SINGLE_LOWER, _SINGLE_MIDDLE, _SINGLE_TOP
+from risk_engine.oregon_indexed_forecast import _RATES as OREGON_RATES, _SINGLE_TOP
 from risk_engine.state_payroll import OREGON as OREGON_PAYROLL
 from state_policy import (
     CALIFORNIA_POLICY, MISSOURI_POLICY, STATE_TABLE_COLUMNS, STATE_TABLE_HEADER_ROW,
@@ -72,6 +74,7 @@ FIRST_PRICED_YEAR = 'First priced year (0 = every year)'
 SDI_2026, SDI_2027 = 'Disability insurance employee rate, 2026', 'Disability insurance employee rate, 2027 on'
 TRANSIT, PAID_LEAVE = 'Statewide transit tax rate', 'Paid leave employee rate'
 PAID_LEAVE_CAPPED = 'Paid leave wages capped at the Social Security wage base'
+GUARD = 'Indexing guard before rounding (dollars)'
 CAPTION = 'Reference values for federal and state calculations. Source years and links appear below each table.'
 
 Value = int | float | str
@@ -80,19 +83,21 @@ _MULTIPLIER, _TEXT, _AGE = 'Multiplier', 'Text', 'Age'
 _ROUND_MODE = '0 = none, 1 = nearest, 2 = down'
 _STYLES = {_DOLLARS: 'money', _RATE: 'published_percent', _YEAR: 'whole', _SWITCH: 'whole',
            _MULTIPLIER: 'decimal', _TEXT: 'note', _AGE: 'whole', _ROUND_MODE: 'whole'}
+_OREGON_DOR = 'DoR estimated 2026 figure (OR-ESTIMATE 2026)'
 _SOURCES = {
     'policy': 'tools/state_policy.py',
-    'brackets': 'CA: Tax_Tables E160:E168 and B160:B168. KS: kansas_tax. OR: oregon_indexed_forecast. '
+    'brackets': f'CA: Tax_Tables E160:E168 and B160:B168. KS: kansas_tax. OR: {_OREGON_DOR}. '
                 'MO: missouri_editable_tax 2027 chart',
-    'deductions': 'CA: Tax_Tables B241:B244. KS: kansas_tax. OR: oregon_shared_quote. MO: federal deduction',
-    'credit': 'CA: Tax_Tables B192:B195 and B244 (Form 540). OR: oregon_shared_quote',
+    'deductions': f'CA: Tax_Tables B241:B244. KS: kansas_tax. OR: {_OREGON_DOR}. MO: federal deduction',
+    'credit': f'CA: Tax_Tables B192:B195 and B244 (Form 540). OR: {_OREGON_DOR}',
     'surtax': 'CA: Tax_Tables B44:B45 (Mental Health Services Tax)',
     'social': 'kansas_state_quote, oregon_shared_quote, missouri_state_quote; CA AGI leaves it out',
-    'federal': 'OR: oregon_shared_quote (ORS 316.695). MO: missouri_tax (RSMo 143.171)',
+    'federal': f'OR: {_OREGON_DOR} (ORS 316.695). MO: missouri_tax (RSMo 143.171)',
     'pension': 'missouri_tax (Missouri pension exemption)',
     'payroll': 'CA: Tax_Tables B46 and B251. OR: oregon_tax via risk_engine.state_payroll; the cap is the Social '
                'Security wage base (Tax_Tables B51, B240), as for Paid Leave Oregon (ORS 657B.150)',
-    'indexing': 'published_tax.indexed, oregon_shared_quote, missouri_state_quote',
+    'indexing': 'published_tax.indexed, oregon_shared_quote, missouri_state_quote. OR: the guard before rounding is '
+                'one billionth of a dollar (oregon_shared_quote.INDEX_GUARD)',
     'baseline': 'CA 2025 values used when Tax_Tables B219 is 0',
     'report': 'tools/state_tax_table.py; the report shows Baseline tax tables when published amounts are off',
 }
@@ -150,7 +155,7 @@ def _bracket_rows() -> list[TableRow]:
         'CA': _floors(tuple(_ca(f'E{row}') for row in ca_rows), BRACKETS),
         'FL': no_tax, 'TX': no_tax,
         'KS': _floors((0, KANSAS_SINGLE_AMOUNTS.lower_band_limit), BRACKETS),
-        'OR': _floors((0, _SINGLE_LOWER, _SINGLE_MIDDLE, _SINGLE_TOP), BRACKETS),
+        'OR': _floors((0, *oregon.SINGLE_FLOORS, _SINGLE_TOP), BRACKETS),
         'MO': _floors((0, *MISSOURI_PLAN_CHART.upper_bounds), BRACKETS),
     }
     rates = {
@@ -255,12 +260,12 @@ def _indexing_rows() -> list[TableRow]:
     first = MISSOURI_PLAN_CHART.year
     published = CALIFORNIA_POLICY.published_income_year
     groups: tuple[tuple[str, Mapping[str, tuple[Value, ...]]], ...] = (
-        ('brackets', {'CA': (published, 1, 0, 0, 0), 'OR': (oregon.FIRST_YEAR, oregon.BRACKET_FACTOR, 2, 50, 1),
+        ('brackets', {'CA': (published, 1, 0, 0, 0), 'OR': (oregon.FIRST_YEAR, 1, 2, 50, 1),
                       'MO': (first, 1, 0, 0, 0)}),
         ('standard deduction', {'CA': (published, 1, 0, 0, 0), 'OR': (oregon.FIRST_YEAR, 1, 2, 5, 0)}),
         ('exemption credit', {'CA': (published, 1, 1, 1, 0), 'OR': (oregon.FIRST_YEAR, 1, 1, 1, 0)}),
         ('credit phase-out', {'CA': (published, 1, 1, 1, 0)}),
-        ('federal tax subtraction caps', {'OR': (oregon.FIRST_YEAR, oregon.CAP_FACTOR, 2, 50, 0)}),
+        ('federal tax subtraction caps', {'OR': (oregon.FIRST_YEAR, 1, 2, 50, 0)}),
     )
     rows = []
     for group, by_state in groups:
@@ -321,6 +326,16 @@ def _report_rows() -> list[TableRow]:
     ]
 
 
+def _guard_rows() -> list[TableRow]:
+    """The amount added before an indexed amount is rounded, appended last so no row moves.
+
+    Oregon's is one billionth of a dollar: an amount the typed inflation rate means to land
+    on a multiple (5,800 x 1.025 = 5,945) is then not rounded down by float noise. Every
+    other state's is 0, which leaves its rounded amounts bit for bit as they were.
+    """
+    return [TableRow(GUARD, {'OR': oregon.INDEX_GUARD}, _DOLLARS, 'indexing')]
+
+
 def selected(name: str) -> str:
     """Return the absolute Tax_Tables reference to the selected state's value of one row."""
     return f'{SHEET}!${SELECTED}${row_numbers()[name]}'
@@ -335,7 +350,7 @@ def rows() -> tuple[TableRow, ...]:
                  _YEAR, 'policy'),
     ]
     return (*head, *_bracket_rows(), *_deduction_rows(), *_credit_rows(), *_federal_tax_rows(),
-            *_payroll_rows(), *_indexing_rows(), *_baseline_rows(), *_rule_rows(), *_report_rows())
+            *_payroll_rows(), *_indexing_rows(), *_baseline_rows(), *_rule_rows(), *_report_rows(), *_guard_rows())
 
 
 def row_numbers() -> dict[str, int]:

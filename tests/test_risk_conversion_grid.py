@@ -790,10 +790,13 @@ MOVED = {
     # that moves one of these updates the pin and names the cause in its pull request. Council round 7:
     # rounding on 15 significant digits (as Calc does) moved the displayed cent flips from 12,500 to
     # 12,496 (the counter's own rounding; no grid value moved count) and changed 25 grid requests of
-    # x-ks-joint-survivor-health (KS_MOVED); no other count moved.
-    'rows': 2502, 'statuses': 34, 'values': 50040, 'values shown in one rule only': 134,
-    'values moved': 17204, 'displayed cent flips': 12496, 'displayed dollar flips': 3216,
-    'largest move in cents': 74340,
+    # x-ks-joint-survivor-health (KS_MOVED); no other count moved. OR-1 (the Oregon Department of Revenue
+    # basis) changed both rules' Oregon rows alike, and the walk's difference from the cent rule there: statuses
+    # 34 -> 33, values shown in one rule only 134 -> 130, values moved 17,204 -> 17,178, displayed cent flips
+    # 12,496 -> 12,460, dollar flips 3,216 -> 2,967, largest move 74,340 -> 73,402 cents.
+    'rows': 2502, 'statuses': 33, 'values': 50040, 'values shown in one rule only': 130,
+    'values moved': 17178, 'displayed cent flips': 12460, 'displayed dollar flips': 2967,
+    'largest move in cents': 73402,
 }
 SKIPPED = frozenset(('requested', 'status', 'opening_digest', 'passes', 'review'))
 Pair = tuple[str, int, tuple[Row, ...], tuple[Row, ...]]

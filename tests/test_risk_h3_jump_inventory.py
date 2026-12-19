@@ -78,9 +78,11 @@ NO_STEP_BY_HOUSEHOLD = {
     'OregonExemptionCutoff': {'audit-control-smaller': 1},
 }
 # Counted move: the list adds one line, 'audit-control-smaller 2027 convert=False OregonExemptionCutoff
-# 0x1.7700000000000p+9'; without it the list hashes to the old digest 443220bbc861... by test.
-NO_STEP_DIGEST = 'f5ab1da191265c5aeadb1962c407447c388ee887f82d13ad1f550dd9d15a9415'
-NO_STEP_DIGEST_BEFORE = '443220bbc8613e2a68b21c8a620308b84be174151b7559a19cd897309c72a2ee'
+# 0x1.7700000000000p+9'; without it the list hashes to the old digest by test. OR-1 (the Oregon Department of
+# Revenue basis) moved the OregonCapTier piece ends (the indexed caps) of the 14 Oregon lines and no count, so that
+# old digest is d49a7776d71b... on OR-1's Oregon amounts (443220bbc861... on stage S4's).
+NO_STEP_DIGEST = '7e89e0b822289b0019031bedf90082ab173c0c9d65cf60867099a4698a93b1f3'
+NO_STEP_DIGEST_BEFORE = 'd49a7776d71b7c3533a112c4d5121510bd52f6ab445ee20fece296c4b528d79c'
 NO_STEP_ADDED = (('audit-control-smaller 2027 convert=False', 'OregonExemptionCutoff', '0x1.7700000000000p+9'),)
 # Pinned: owner-share jumps declared where the return's AGI is within a dollar of zero, so the share is undefined.
 # Counted moves: 8 on the H3-1 branch's opening states, 7 on stage S3's, 9 on stage S4's (mo-joint ends).

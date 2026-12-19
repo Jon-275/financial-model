@@ -40,7 +40,7 @@ from .missouri_tax import (
     _FEDERAL_DEDUCTION_BOUNDS, _FEDERAL_DEDUCTION_RATES, _PRIVATE_PENSION_CAP, _PRIVATE_PENSION_COMBINED_LIMIT,
     _PRIVATE_PENSION_SINGLE_LIMIT, _federal_deduction_parameters, _primary_income_percent,
 )
-from .oregon_indexed_forecast import _SINGLE_LOWER, _SINGLE_MIDDLE, _SINGLE_TOP
+from .oregon_indexed_forecast import _SINGLE_TOP
 from .schedule import Local, NeedsReview, Rule, Schedule, Trace
 from .shared_state_quote import SharedStateQuote
 from .state_quote import CaliforniaQuote, KansasQuote, NoStateIncomeTax, StateQuoteRequest, StateQuoteResult
@@ -70,13 +70,13 @@ _TABLE: tuple[tuple[str, str, str, str, str, str], ...] = (
     ('CaliforniaPhaseOutStart', 'California', 'federal_agi', 'K', '', 'state_plain.py:56'),
     ('CaliforniaPhaseOutEnd', 'California', 'federal_agi', 'K', '', 'state_plain.py:57'),
     ('KansasChart', 'Kansas', 'state_agi', 'K', '', 'kansas_tax.py:158-171'),
-    ('OregonCapTier', 'Oregon', 'federal_agi', 'J', 'right', 'oregon_shared_quote.py:89'),
-    ('OregonEligibleTaxFloor', 'Oregon', 'eligible_federal_tax', 'K', '', 'oregon_shared_quote.py:91'),
-    ('OregonSubtractionCap', 'Oregon', 'eligible_federal_tax', 'K', '', 'oregon_shared_quote.py:91'),
-    ('OregonTaxableFloor', 'Oregon', 'state_agi', 'K', '', 'oregon_shared_quote.py:93'),
-    ('OregonChart', 'Oregon', 'state_taxable', 'K', '', 'oregon_shared_quote.py:94'),
-    ('OregonExemptionCutoff', 'Oregon', 'federal_agi', 'J', 'left', 'oregon_shared_quote.py:96'),
-    ('OregonCreditFloor', 'Oregon', 'state_taxable', 'K', '', 'oregon_shared_quote.py:97'),
+    ('OregonCapTier', 'Oregon', 'federal_agi', 'J', 'right', 'oregon_shared_quote.py:125'),
+    ('OregonEligibleTaxFloor', 'Oregon', 'eligible_federal_tax', 'K', '', 'oregon_shared_quote.py:126'),
+    ('OregonSubtractionCap', 'Oregon', 'eligible_federal_tax', 'K', '', 'oregon_shared_quote.py:126'),
+    ('OregonTaxableFloor', 'Oregon', 'state_agi', 'K', '', 'oregon_shared_quote.py:128'),
+    ('OregonChart', 'Oregon', 'state_taxable', 'K', '', 'oregon_shared_quote.py:129'),
+    ('OregonExemptionCutoff', 'Oregon', 'federal_agi', 'J', 'left', 'oregon_shared_quote.py:131'),
+    ('OregonCreditFloor', 'Oregon', 'state_taxable', 'K', '', 'oregon_shared_quote.py:132'),
     ('MissouriOwnerAgiFloor', 'Missouri', 'federal_agi', 'K', '', 'missouri_tax.py:88-93'),
     ('MissouriOwnerAgiCap', 'Missouri', 'federal_agi', 'K', '', 'missouri_tax.py:88-93'),
     ('MissouriGainSubtraction', 'Missouri', 'federal_capital', 'K', '', 'missouri_tax.py:204-209'),
@@ -315,9 +315,10 @@ def kansas_schedules(joint: bool, primary_age: int, spouse_age: int | None) -> t
 def _oregon_deduction(state: SharedStateQuote) -> float:
     """Return Oregon's standard deduction for the year, with the age additions (lines 86-88)."""
     aged = int(state.primary_age >= oregon.AGE) + int(state.joint and state.spouse_age >= oregon.AGE)
+    year = oregon.amounts(state.tax_index)
     if state.joint:
-        return oregon._floor(oregon.JOINT_DEDUCTION * state.tax_index, 5) + oregon.JOINT_AGE_ADDITION * aged
-    return oregon._floor(oregon.SINGLE_DEDUCTION * state.tax_index, 5) + oregon.SINGLE_AGE_ADDITION * aged
+        return year.joint_deduction + oregon.JOINT_AGE_ADDITION * aged
+    return year.single_deduction + oregon.SINGLE_AGE_ADDITION * aged
 
 
 @lru_cache(maxsize=_KEPT)
@@ -325,18 +326,17 @@ def oregon_schedules(state: SharedStateQuote) -> tuple[Schedule, Schedule, Sched
     """Return Oregon's subtraction cap by AGI tier, its chart, and its exemption credit by AGI.
 
     A tier starts at its whole-dollar limit, which the higher tier owns. The credit ends
-    above its limit, which the lower side owns. Limits double on a joint return.
+    above its limit, which the lower side owns. Limits double on a joint return. Every
+    indexed amount is the quote's own (``oregon_shared_quote.amounts``).
     """
-    index, filers = state.tax_index, 2 if state.joint else 1
-    breaks_scale = max(1.0, index * oregon.BRACKET_FACTOR)
-    lower = min(oregon._floor(_SINGLE_LOWER * breaks_scale, 50), _SINGLE_TOP) * filers
-    middle = min(oregon._floor(_SINGLE_MIDDLE * breaks_scale, 50), _SINGLE_TOP) * filers
+    year, filers = oregon.amounts(state.tax_index), 2 if state.joint else 1
+    lower, middle = (floor_ * filers for floor_ in year.single_floors)
     chart = _chart('OregonChart', 'state_taxable', _Brackets.from_slopes(
         (0.0, float(lower), float(middle), float(_SINGLE_TOP * filers)), (oregon.LOWER_RATE, *oregon.STEPS)))
-    caps = tuple((float(oregon._floor(step * oregon.CAP_FACTOR * index, 50)), 0.0) for step in oregon.CAP_STEPS)
+    caps = tuple((float(cap), 0.0) for cap in year.caps)
     tiers = Schedule('OregonCapTier', 'federal_agi', tuple(float(limit * filers) for limit in oregon.CAP_TIERS),
                      caps, ('right',) * len(oregon.CAP_TIERS))
-    credit = float(floor(oregon.EXEMPTION_CREDIT * index + .5) * filers)
+    credit = float(year.exemption_credit * filers)
     cutoff = Schedule('OregonExemptionCutoff', 'federal_agi', (float(oregon.EXEMPTION_LIMIT * filers),),
                       ((credit, 0.0), (0.0, 0.0)), ('left',))
     return tiers, chart, cutoff
@@ -439,7 +439,7 @@ def _kansas(ops: _Ops, chart: Schedule, income: TaxInputs, measures: Mapping[str
 
 
 def _oregon(ops: _Ops, state: SharedStateQuote, measures: Mapping[str, Local]) -> Local:
-    """Price Oregon (oregon_shared_quote.py:89-97): capped federal-tax subtraction, chart, credit."""
+    """Price Oregon (oregon_shared_quote.py:125-132): capped federal-tax subtraction, chart, credit."""
     zero, (tiers, chart, cutoff) = _const(0.0), oregon_schedules(state)
     federal_agi = _need(measures, 'federal_agi')
     eligible = ops.max2('OregonEligibleTaxFloor', zero, _need(measures, 'eligible_federal_tax'))

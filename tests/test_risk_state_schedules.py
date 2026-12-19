@@ -82,7 +82,7 @@ CITED = {('state_plain.py', 59): 'floor(request.federal_agi + 0.5)', ('state_pla
          ('california_exemption.py', 70): 'def credit', ('california_exemption.py', 90): '.50',
          ('missouri_shared_quote.py', 70): 'bisect_left(_BOUNDS', ('missouri_tax.py', 123): '_primary_income_percent(agi)',
          ('missouri_tax.py', 147): 'bisect_left(_FEDERAL_DEDUCTION_BOUNDS',
-         ('oregon_shared_quote.py', 89): 'CAP_TIERS', ('oregon_shared_quote.py', 96): 'EXEMPTION_LIMIT'}
+         ('oregon_shared_quote.py', 125): 'CAP_TIERS', ('oregon_shared_quote.py', 131): 'EXEMPTION_LIMIT'}
 
 
 def cited_file(name: str) -> Path:
@@ -332,7 +332,8 @@ class ConstructedOracleTests(TestCase):
                 else:
                     self.assertEqual(found.hex(), expected.hex())
         self.assertEqual(len(cases), 27)
-        self.assertEqual(gaps, ['or-single credit above federal tax: 3529.7500000000005 against 3529.75'])
+        # On the v1.7.0 Oregon amounts (before OR-1) the one gap was 3529.7500000000005 against 3529.75.
+        self.assertEqual(gaps, ['or-single credit above federal tax: 3535.0625000000005 against 3535.0625'])
 
     def test_the_schedules_refuse_what_the_state_classes_refuse(self) -> None:
         """Non-finite measures, negative distributions, misplaced Kansas facts and years before a schedule starts.
@@ -643,9 +644,11 @@ class ReturnArithmeticTests(TestCase):
     def test_a_chart_band_is_read_from_its_floor(self) -> None:
         """California's chart is the return's chart by hex; Oregon's 2027 joint tie stays the exact half cent.
 
-        Or-joint's 2027 return has 25,430 of taxable income: 437 + 931.50 + 212.625, so 1,581.125
-        before its 532 credit. An intercept-plus-slope reading gave 1,581.1249999999998, which
-        shows 1,049.12 after the credit where the return and the workbook show 1,049.13.
+        At 25,430 of taxable income (or-joint's 2027 return on the v1.7.0 basis) the joint chart
+        at a tax index of 1.01 is 432.25 + 938.25 + 212.625, so 1,583.125 before its 526 credit,
+        1,057.125 after: still an exact half cent. On the v1.7.0 basis (floors 9,200 and 23,000,
+        credit 532) it was 1,581.125 and 1,049.125, where an intercept-plus-slope reading gave
+        1,581.1249999999998, which shows 1,049.12 where the return and the workbook show 1,049.13.
         """
         compared = 0
         for name, tax, _, _ in years():
@@ -659,8 +662,8 @@ class ReturnArithmeticTests(TestCase):
         name, tax, _, _ = first_year('or-joint')
         self.assertEqual((name, tax.tax_year), ('or-joint', 2027))
         chart = year_schedules(tax)[1]
-        self.assertEqual(chart.value_at(25_430.0), 1_581.125)
-        self.assertEqual(chart.value_at(25_430.0) - 532, 1_049.125)
+        self.assertEqual(chart.value_at(25_430.0), 1_583.125)
+        self.assertEqual(chart.value_at(25_430.0) - 526, 1_057.125)
 
     def test_a_forecast_table_off_whole_dollars_still_prices(self) -> None:
         """A step of 2,500.50, a threshold of 267,297.40 and a reduction of -1: priced as the state class prices them.

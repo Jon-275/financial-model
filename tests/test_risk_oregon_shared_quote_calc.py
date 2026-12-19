@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase, skipUnless
@@ -12,9 +11,10 @@ from openpyxl.utils import get_column_letter
 
 from author_model import author
 import oregon_shared_quote
-from risk_engine.oregon_indexed_forecast import OregonIndexedIncomeForecast
-from risk_engine.oregon_shared_quote import CPI_2026, EXEMPTION_CREDIT, OregonYearFacts, price
-from risk_engine.oregon_tax import OregonFederalTaxInputs, OregonIncomeInputs, estimate_oregon_income_tax
+from risk_engine.oregon_shared_quote import EXEMPTION_CREDIT, OregonYearFacts, amounts, price
+from risk_engine.oregon_tax import (
+    OregonFederalTaxInputs, OregonIncomeBasis, OregonIncomeInputs, estimate_oregon_income_tax,
+)
 from shared_state_baseline import SOFFICE
 from workbook_recalc import recalculate
 from xlsx_read import Workbook
@@ -51,14 +51,20 @@ CASES = (
     case(2060, True, (95, 93), 660_000, 80_000, 150_000),         # large retiree household, top rate
     case(2033, False, (70, 0), -3_000),                           # capital loss year: zero tax
     case(2028, True, (65, 65), 80_000, 20_000, 3_000),            # both filers turn 65: two age additions
-    case(2027, False, (66, 0), 60_000, 10_000),                   # credit rounding boundary: index set below
+    case(2027, False, (66, 0), 60_000, 10_000),                   # 2.5%: the credit tie 266.5 and the deduction 2,970
+    case(2027, True, (60, 60), 60_000, 10_000),                   # 2.5%: the Joint deduction knife edge 5,945
+    case(2027, False, (66, 0), 60_000, 10_000),                   # credit just above 267.50: index set below
+    case(2027, False, (66, 0), 60_000, 10_000),                   # credit just below 266.50: index set below
     case(2105, True, (95, 95), 2_000_000, 60_000, 500_000, 0, .05),  # high inflation: both lower breaks reach the top
 )
 HIGH_INFLATION_ROW = len(CASES) + 1
-# Put the 2027 credit just above $270.50 so it rounds to $271: four-decimal factors would give $270.
-BOUNDARY = replace(CASES[-2], tax_index=270.50001 / EXEMPTION_CREDIT)
-CASES = (*CASES[:-2], BOUNDARY, CASES[-1])
-BOUNDARY_ROW = len(CASES)
+# The credit rounds a half up, after the guard: 266.5 -> 267, 267.50001 -> 268 and 266.49999 -> 266.
+TIE_ROW, KNIFE_ROW = len(CASES) - 3, len(CASES) - 2
+ABOVE = replace(CASES[-3], tax_index=267.50001 / EXEMPTION_CREDIT)
+BELOW = replace(CASES[-2], tax_index=266.49999 / EXEMPTION_CREDIT)
+CASES = (*CASES[:-3], ABOVE, BELOW, CASES[-1])
+BOUNDARY_ROW = len(CASES) - 1
+CREDITS = {TIE_ROW: 267, BOUNDARY_ROW: 268, BOUNDARY_ROW + 1: 266}
 
 
 def quote_cells(rows: tuple[tuple[int, OregonYearFacts], ...]) -> dict[str, object]:
@@ -81,16 +87,14 @@ def quote_cells(rows: tuple[tuple[int, OregonYearFacts], ...]) -> dict[str, obje
 
 
 def engine_tax(facts: OregonYearFacts) -> float:
-    """Price the year with the reference Oregon engine at the CPI the tax index implies."""
-    forecast = OregonIndexedIncomeForecast(year=facts.year, observed_through_year=facts.year - 1,
-                                           cpi_u_average=Decimal(CPI_2026.numerator) / Decimal(CPI_2026.denominator) * Decimal(repr(facts.tax_index)))
+    """Price a 2026 year with the reference Oregon engine on the Department of Revenue basis (OR-ESTIMATE 2026)."""
     inputs = OregonIncomeInputs(
         federal_agi=facts.federal_agi, federally_taxable_social_security=facts.taxable_social_security,
         federal_tax=OregonFederalTaxInputs(federal_form_1040_line_22=facts.federal_tax,
                                            allowable_aca_premium_credit=facts.premium_credit),
         primary_age=facts.primary_age, spouse_age=facts.spouse_age if facts.joint else None)
     return estimate_oregon_income_tax(facts.year, 'MFJ' if facts.joint else 'Single', inputs,
-                                      forecast=forecast).income_tax
+                                      basis=OregonIncomeBasis.OR_ESTIMATE_2026).income_tax
 
 
 class OregonSharedQuoteCalcTests(TestCase):
@@ -109,6 +113,14 @@ class OregonSharedQuoteCalcTests(TestCase):
                                                     f'({COLUMNS["F"]}{early})="Single"')
         for key in OUTPUTS:
             cells[f'{COLUMNS[key]}{early}'] = '=' + formulas[key]
+        # The host check: the Joint deduction at 2.5% in 2027 with no guard and with it, from a typed index, in
+        # the twin's FLOOR form and in the form the workbook ships (state_rules._rounded, mode 2 = down).
+        host = early + 1
+        cells[f'A{host}'], cells[f'B{host}'] = 1.025, 0.000000001
+        cells[f'C{host}'] = f'=FLOOR(5800*A{host},5)'
+        cells[f'D{host}'] = f'=FLOOR(5800*A{host}+B{host},5)'
+        cells[f'E{host}'] = f'=MAX(1,5)*ROUNDDOWN((5800*A{host}+0)/MAX(1,5)+(2=1)/2,(2=0)*100)'
+        cells[f'F{host}'] = f'=MAX(1,5)*ROUNDDOWN((5800*A{host}+B{host})/MAX(1,5)+(2=1)/2,(2=0)*100)'
         plan = {'order': [SHEET], 'cells': {SHEET: cells}}
         with TemporaryDirectory(prefix='oregon-shared-quote-') as folder:
             directory = Path(folder)
@@ -120,6 +132,7 @@ class OregonSharedQuoteCalcTests(TestCase):
                 sheet = book[SHEET]
                 cls.values = {(row, key): sheet[f'{COLUMNS[key]}{row}'].value
                               for row in range(2, early + 1) for key in OUTPUTS}
+                cls.host = tuple(sheet[f'{column}{host}'].value for column in 'CDEF')
         cls.early = early
 
     def test_workbook_matches_the_python_rules(self) -> None:
@@ -132,16 +145,25 @@ class OregonSharedQuoteCalcTests(TestCase):
                     self.assertAlmostEqual(self.values[row, key], expected[key], delta=1e-6)
 
     def test_workbook_matches_the_oregon_engine(self) -> None:
-        """Within the chart's rounding, the workbook equals the full Oregon engine at the implied CPI."""
-        for row, facts in enumerate(CASES[:-1], 2):  # the engine refuses breaks past the top threshold
+        """Within the chart's rounding, the 2026 rows equal the full Oregon engine on the Department of Revenue basis.
+
+        Since OR-1 the planner indexes from the Department of Revenue's 2026 figures, not from a CPI, so the
+        engine's CPI forecast (statutory base amounts at an assumed CPI) is no longer the planner's oracle after
+        2026: the comparison of the later rows with it was retired, and those rows are held by the Python quote.
+        """
+        rows = [(row, facts) for row, facts in enumerate(CASES, 2) if facts.year == 2026]
+        self.assertEqual(len(rows), 3)
+        for row, facts in rows:
             with self.subTest(row=row):
                 self.assertAlmostEqual(self.values[row, 'AT'], engine_tax(facts), delta=0.5)
 
     def test_published_2026_figures(self) -> None:
-        """2026: $47,490 taxable and $3,573.375 tax from the published deduction, chart and credit."""
-        # 72,500 - 18,000 Social Security - 2,910 deduction - 4,100 federal tax = 47,490.
-        self.assertAlmostEqual(self.values[2, 'AS'], 47_490, delta=1e-6)
-        self.assertAlmostEqual(self.values[2, 'AT'], 3_573.375, delta=1e-6)
+        """2026: $47,500 taxable and $3,577.25 tax from the Department of Revenue deduction, chart and credit."""
+        # 72,500 - 18,000 Social Security - 2,900 deduction - 4,100 federal tax = 47,500.
+        # 216.125 + 462.375 + 8.75% x (47,500 - 11,400) = 3,837.25, less the 260 credit = 3,577.25.
+        # On the v1.7.0 basis (deduction 2,910) these were 47,490 and 3,573.375.
+        self.assertAlmostEqual(self.values[2, 'AS'], 47_500, delta=1e-6)
+        self.assertAlmostEqual(self.values[2, 'AT'], 3_577.25, delta=1e-6)
 
     def test_retirees_with_income_owe_oregon_tax(self) -> None:
         """An Oregon plan never prices zero by omission: the large retiree case owes tax."""
@@ -161,10 +183,35 @@ class OregonSharedQuoteCalcTests(TestCase):
         self.assertAlmostEqual(quote.income_tax, .0475 * 250_000 + .099 * (taxable - 250_000), delta=1e-6)
 
     def test_the_credit_rounds_where_the_python_rules_do(self) -> None:
-        """At a credit of $270.50001 the workbook and the Python quote both round to $271."""
-        quote = price(BOUNDARY)
-        self.assertEqual(quote.exemption_credit, 271)
-        self.assertAlmostEqual(self.values[BOUNDARY_ROW, 'AT'], quote.income_tax, delta=1e-6)
+        """The tie 266.5 rounds up to 267; 267.50001 to 268 and 266.49999 to 266, in the workbook and in Python."""
+        for row, credit in CREDITS.items():
+            with self.subTest(row=row):
+                quote = price(CASES[row - 2])
+                self.assertEqual(quote.exemption_credit, credit)
+                self.assertAlmostEqual(self.values[row, 'AT'], quote.income_tax, delta=1e-6)
+
+    def test_the_knife_edges_are_the_decimal_amounts(self) -> None:
+        """At 2.5% in 2027 the Joint deduction is 5,945 and the Single 2,970 (5,940 and 2,965 with no guard)."""
+        self.assertEqual(CASES[KNIFE_ROW - 2].tax_index, 1.025)
+        year = amounts(1.025)
+        self.assertEqual((year.joint_deduction, year.single_deduction), (5_945, 2_970))
+        for row in (TIE_ROW, KNIFE_ROW):
+            quote = price(CASES[row - 2])
+            with self.subTest(row=row):
+                self.assertAlmostEqual(self.values[row, 'AS'], quote.taxable_income, delta=1e-6)
+
+    def test_the_guard_gives_the_decimal_deduction_on_this_host(self) -> None:
+        """5,800 x 1.025 is 5,945 in decimals; with the guard Calc gives 5,945 in both forms; the run records each without.
+
+        The forms are the twin's ``FLOOR(x+g,5)`` and the shipped ``m*ROUNDDOWN((x+g)/m+(mode=1)/2,digits)``.
+        """
+        floor_bare, floor_guarded, shipped_bare, shipped_guarded = self.host
+        print(f'\nOregon guard host check (LibreOffice Calc): FLOOR(5800*1.025,5) = {floor_bare}, with the 1e-9 guard '
+              f'{floor_guarded}; shipped 5*ROUNDDOWN((5800*1.025+g)/5,0) = {shipped_bare} with g = 0, '
+              f'{shipped_guarded} with g = 1e-9')
+        self.assertEqual((floor_guarded, shipped_guarded), (5_945, 5_945))
+        self.assertIn(floor_bare, (5_940, 5_945))
+        self.assertIn(shipped_bare, (5_940, 5_945))
 
     def test_a_year_before_the_published_schedule_is_not_priced(self) -> None:
         """2025 is #N/A in every Oregon figure of the workbook and refused by the Python quote."""

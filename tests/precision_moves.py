@@ -17,9 +17,12 @@ Stages of the engine's arithmetic, each measured against the one before:
   test-side oracle ``state_plain``. See "Stage S3" below.
 - S4a, S4b, S4c: the funding switch (P-5 and A8), one movement in three sections, each
   measured against the one before so that they add up to S4 against S3. See "Stage S4" below.
+- OR1: the Oregon basis (unit OR-1). Every indexed Oregon amount starts from the Department
+  of Revenue's estimated 2026 figure. See "Stage OR1" below.
 
 ``golden/precision_moves/`` holds one file a stage (``S1a.json.gz``, ``S1b.json.gz``,
-``S1c.json.gz``, ``S2.json.gz``, ``S3.json.gz``, ``S4a.json.gz``, ``S4b.json.gz``, ``S4c.json.gz``), a market file for each stage before ``FILED_FROM`` (``S1a.market.json.gz``,
+``S1c.json.gz``, ``S2.json.gz``, ``S3.json.gz``, ``S4a.json.gz``, ``S4b.json.gz``, ``S4c.json.gz``,
+``OR1.json.gz``), a market file for each stage before ``FILED_FROM`` (``S1a.market.json.gz``,
 ``S1b.market.json.gz``) and the summary ``MOVES.json``. A stage file names every moved number of every base plan: for each
 household of ``python_baseline`` and each plan of ``older_layout_baseline``, the place of
 the number in the plan's ledger or funding results and how far it moved, as a whole count of
@@ -131,6 +134,18 @@ a market population's figures hold no margin, so its section says ``not_measured
 The sections are written in order from one process (``--write S4a``, then ``S4b``, then ``S4c``):
 an earlier section's file must exist, and its engine runs again for the market.
 
+Stage OR1. The Oregon pricers read every indexed amount (both standard deductions, the
+exemption credit, the two indexed bracket floors and the six federal tax subtraction caps)
+from ``oregon_shared_quote.amounts``: the Department of Revenue's estimated 2026 figure
+times the year's tax index, rounded as the statute rounds after a guard of one billionth of
+a dollar. Before it (``or1_undone``), the CPI-319.2 constants of v1.7.0 with no guard. A rule
+change, so outcomes may move and no move is held to a bound; each section counts and names
+what a funding section names (every flip, crossing, status, age, failing trial, digest,
+moved request, funded year inside the allowance and dropped conversion). What refuses the
+stage (``OregonCounts.defects``): any move at all in a plan or path whose state is not
+Oregon, named in ``moved_outside_oregon``. The Example plan (Texas) holds the 2,000 endings
+and the 33 stress codes, so neither may move.
+
 Write a stage once, from the engine in this checkout, with no LibreOffice:
 
     PYTHONPATH=tools:tests python tests/precision_moves.py --write S3
@@ -163,6 +178,7 @@ import brokerage_movement
 import funding_s3
 import funding_stages
 import h2_undone
+import or1_undone
 import older_layout_baseline as older
 import python_baseline as baseline
 import python_baseline_model
@@ -181,15 +197,17 @@ from risk_engine.native_annual import NativeAnnualModel
 FOLDER = Path(__file__).resolve().parent / 'golden' / 'precision_moves'
 SUMMARY = FOLDER / 'MOVES.json'
 SCHEMA = 1
-STAGES = ('S1a', 'S1b', 'S1c', 'S2', 'S3', 'S4a', 'S4b', 'S4c')
+STAGES = ('S1a', 'S1b', 'S1c', 'S2', 'S3', 'S4a', 'S4b', 'S4c', 'OR1')
 # Stages that change a rule rather than the precision of a number: they may move outcomes, each one named.
 RULE_STAGES = ('S2',)
 # Stages that change which arithmetic prices state tax: they may move outcomes, each one named.
 STATE_STAGES = ('S3',)
 # The three sections of the funding switch, stage S4: the cent oracle, whole dollars, the walk.
 FUNDING_STAGES = ('S4a', 'S4b', 'S4c')
+# Stages that change the Oregon amounts alone: they may move outcomes, each one named, in Oregon plans only.
+OREGON_STAGES = ('OR1',)
 # Stages whose file sets values that are not moved numbers (statuses, ages, added places).
-VALUE_STAGES = RULE_STAGES + STATE_STAGES + FUNDING_STAGES
+VALUE_STAGES = RULE_STAGES + STATE_STAGES + FUNDING_STAGES + OREGON_STAGES
 # The jurisdictions with no state income tax: no plan of theirs may move at stage S3.
 UNTAXED = ('FL', 'TX')
 # The selection a price path's year makes: its taxable, traditional and Roth withdrawals.
@@ -221,6 +239,9 @@ STATE_NAMED = ('selection_flips', 'requests_moved', 'moved_without_state_tax')
 # year inside the -1e-9 allowance, each conversion dropped to zero, and each move at S4c (a defect).
 FUNDING_NAMED = ('selection_flips', 'requests_moved', 'first_moves_outside_a_dollar', 'inside_the_allowance',
                  'conversions_dropped', 'moved_in_the_walk')
+# What an Oregon stage names beside a funding stage's lists: each move of a plan whose state is not Oregon (a defect).
+OREGON_NAMED = ('moved_outside_oregon',)
+OREGON = 'OR'
 # The cause of each first move outside a dollar at S4b, by plan and place; a move with no cause here is a defect.
 FIRST_MOVE_CAUSES = {
     'x-or-single-loss-late-open 5%.2033 draws': (
@@ -231,6 +252,8 @@ FIRST_MOVE_CAUSES = {
 # What a market section says of the allowance: its figures hold no posted margin.
 ALLOWANCE_NOT_MEASURED = ('not measured: a market figure holds no posted margin; test_risk_funding_direct.'
                           'MarketPathTests counts the allowance on the engine')
+# What an Oregon section says of the bound: a rule change, no move is held to the precision bound.
+BOUND_NOT_APPLIED = 'not applied: a rule change; O6 holds the base plans in test_oregon_move_bound'
 # A funding request that moves by this much or more is a selection flip; a smaller move is float dust, held to U3.
 SELECTION_FLIP = 0.005
 # The U3 bound, in units in the last place of the largest amount to date, a year since the first move.
@@ -250,6 +273,8 @@ WHAT = {
     'S4b': ('Whole dollars: the whole-dollar enumerator of the round-3 legal set chooses each draw, paying at -1e-9, '
             'and an Unfunded year short by under a cent sets the shortfall age.'),
     'S4c': 'The walk: funding_direct.walk chooses each draw in place of the enumerator; nothing may move.',
+    'OR1': ('The Oregon basis (OR-1): every indexed Oregon amount is the Department of Revenue estimated 2026 figure '
+            'times the tax index, rounded after a guard of one billionth of a dollar; only Oregon plans may move.'),
 }
 # Each household whose plan tax rose at stage S2, and why, read from its years (``brokerage_movement``).
 CAUSES = {
@@ -280,14 +305,28 @@ def _before_h2(stage: Stage) -> Stage:
     return run
 
 
+def _before_or1(stage: Stage) -> Stage:
+    """Return a stage's engine with the Oregon amounts before OR1 (``or1_undone``) put back as well."""
+    @contextmanager
+    def run() -> Iterator[None]:
+        """Run the engine with both changes put back, for the length of the block."""
+        with stage(), or1_undone.undone():
+            yield
+    return run
+
+
 # h2_undone.undone is the whole engine of stage S1c: it puts back the plain state arithmetic too,
 # and state_plain.undone (stage S2) the stage S3 funding search and shortfall age (funding_s3.undone).
-ENGINE: dict[str, Stage] = {'S0': v170_precision.reapplied,
+# Every stage before OR1 also puts back the stage S4 Oregon amounts (``_before_or1``); the
+# contexts themselves leave them alone, since tests use them as oracles of one change each.
+# UNDONE holds each earlier stage's own context; ENGINE is the engine of each stage.
+UNDONE: dict[str, Stage] = {'S0': v170_precision.reapplied,
                             'S1a': _before_h2(v170_precision.one_rule_undone),
                             'S1b': _before_h2(v170_precision.old_route),
                             'S1c': h2_undone.undone, 'S2': state_plain.undone,
                             'S3': funding_s3.undone, 'S4a': funding_stages.cent_oracle_engine,
                             'S4b': funding_stages.legal_engine, 'S4c': nullcontext}
+ENGINE: dict[str, Stage] = {**{name: _before_or1(stage) for name, stage in UNDONE.items()}, 'OR1': nullcontext}
 
 
 def ordinal(value: float) -> int:
@@ -392,7 +431,7 @@ class Counts:
             found[name] = repr(value) if isinstance(value, float) else value
         for name in NAMED:
             found[name] = {'count': len(getattr(self, name)), 'each': getattr(self, name)}
-        for name in RULE_NAMED + STATE_NAMED + FUNDING_NAMED:
+        for name in RULE_NAMED + STATE_NAMED + FUNDING_NAMED + OREGON_NAMED:
             if hasattr(self, name):
                 found[name] = {'count': len(getattr(self, name)), 'each': getattr(self, name)}
         return found
@@ -600,6 +639,38 @@ class FundingCounts(Counts):
                 self.first_move(name, f'{label}.{moved[0]} draws', *years[moved[0]])
 
 
+@dataclass
+class OregonCounts(FundingCounts):
+    """What one population moved in an Oregon stage: everything a funding section names, and moves outside Oregon.
+
+    ``moved_outside_oregon`` names each moved place of a plan or path whose state is not
+    Oregon (the Example plan, which holds the endings and the stress codes, is Texas): each
+    refuses the stage. No move is held to a bound here, so the section says so (``BOUND_NOT_APPLIED``)
+    in place of a share of a bound; O6 holds the base plans' moved years in ``test_oregon_move_bound``.
+    """
+
+    oregon: tuple[str, ...] = ()
+    moved_outside_oregon: list[str] = field(default_factory=list)
+
+    def stored(self) -> dict[str, Any]:
+        """Return the counts as ``FundingCounts`` stores them, without the plans that frame them or a bound's share."""
+        found = super().stored()
+        del found['oregon']
+        for name in ('worst_share_of_the_bound', 'worst_share_of_the_bound_at', 'moves_outside_the_bound'):
+            found[name] = BOUND_NOT_APPLIED
+        return found
+
+    def defects(self) -> int:
+        """Count what an Oregon stage may not move: anything in a plan or path whose state is not Oregon."""
+        return super().defects() + len(self.moved_outside_oregon)
+
+    def seen(self, name: str, place: str, was: Any, now: Any, selection: bool) -> None:
+        """Name a moved place as a funding section does, and as a defect when its plan's state is not Oregon."""
+        super().seen(name, place, was, now, selection)
+        if name not in self.oregon:
+            self.moved_outside_oregon.append(f'{name} {place}: {was!r} -> {now!r}')
+
+
 def flipped(was: Any, now: Any) -> bool:
     """Say whether a moved funding request is a selection flip: it moved by half a cent or more, or is not a number."""
     if not (baseline.is_hex(was) and baseline.is_hex(now)):
@@ -625,6 +696,20 @@ def u3_path(largest: Sequence[float], moved: Sequence[tuple[int, bool]]) -> U3Pa
     """Frame a path from its largest amounts to date and each moved place's year and whether it is a selection flip."""
     return U3Path(largest, min((position for position, _ in moved), default=0),
                   min((position for position, selection in moved if selection), default=inf))
+
+
+def jurisdiction(population: str, name: str) -> str:
+    """Return the state of one recorded plan, read from its entered inputs."""
+    if population == 'households':
+        return saved_ledger.plan_inputs(baseline.read(name)).state_policy.jurisdiction
+    return saved_ledger.scenario(baseline.read(name, older.GOLDEN)).state_policy.jurisdiction
+
+
+@cache
+def oregon_plans() -> tuple[str, ...]:
+    """Name every base plan whose state is Oregon, read from its entered inputs."""
+    return tuple(sorted(name for population in RECORDED for name in names(population)
+                        if jurisdiction(population, name) == OREGON))
 
 
 @cache
@@ -793,7 +878,7 @@ def strip_named(sections: Mapping[str, Any]) -> dict[str, Any]:
             kept[population] = counts
             continue
         kept[population] = dict(counts)
-        for name in NAMED + tuple(name for name in STATE_NAMED + FUNDING_NAMED if name in counts):
+        for name in NAMED + tuple(name for name in STATE_NAMED + FUNDING_NAMED + OREGON_NAMED if name in counts):
             if isinstance(counts[name]['count'], int) and counts[name]['count'] > LISTED:
                 kept[population][name] = {'count': counts[name]['count'], 'each_by': 'precision_moves.py --name'}
     return kept
@@ -870,6 +955,8 @@ def counts_for(stage: str) -> Counts:
         return StateCounts(untaxed=untaxed_plans())
     if stage in FUNDING_STAGES:
         return FundingCounts(stage=stage)
+    if stage in OREGON_STAGES:
+        return OregonCounts(stage=stage, oregon=oregon_plans())
     return RuleCounts() if stage in RULE_STAGES else Counts()
 
 
@@ -983,8 +1070,9 @@ def endings_counted(old: Sequence[Ending], new: Sequence[Ending], rule: bool = F
     bound, and any move at all is a defect when the Example's state has no income tax.
     """
     state = stage in STATE_STAGES
-    switch = stage in FUNDING_STAGES
+    switch = stage in FUNDING_STAGES + OREGON_STAGES
     counts: Counts = (StateCounts(plans=1, untaxed=untaxed_plans()) if state
+                      else OregonCounts(plans=1, stage=stage or '', oregon=oregon_plans()) if stage in OREGON_STAGES
                       else FundingCounts(plans=1, stage=stage or '') if switch
                       else RuleCounts(plans=1) if rule else Counts(plans=1))
     failing = 0
@@ -1455,6 +1543,8 @@ def market_defects(counts: Mapping[str, Any]) -> list[str]:
     A rule stage's section (one with ``moved_before_first_sale``) may move outcomes: only a move
     before a path's first sale with a yield and an earlier first shortfall are defects.
     """
+    if 'moved_outside_oregon' in counts:
+        return counts['moved_outside_oregon'].get('each', [f'{counts["moved_outside_oregon"]["count"]} moves'])[:3]
     if 'moved_before_first_sale' in counts:
         prefix = counts.get('sale_prefix', {}).get('moved_before_first_sale', {'each': []})['each']
         return [*counts['moved_before_first_sale']['each'][:3], *prefix[:3], *counts['earlier_shortfalls']['each'][:3]]
@@ -1501,7 +1591,8 @@ def write(stage: str) -> None:
                                  f'{getattr(counts, "moved_before_first_sale", [])[:3]} '
                                  f'{getattr(counts, "earlier_shortfalls", [])[:3]} '
                                  f'{getattr(counts, "moved_without_state_tax", [])[:3]} '
-                                 f'{getattr(counts, "moved_in_the_walk", [])[:3]}')
+                                 f'{getattr(counts, "moved_in_the_walk", [])[:3]} '
+                                 f'{getattr(counts, "moved_outside_oregon", [])[:3]}')
             if shifts:
                 moves[population][name] = shifts
             if values:
@@ -1603,8 +1694,11 @@ def main() -> None:
                 print(rule_line(stage, population, counts))
             if stage in STATE_STAGES:
                 print(state_line(stage, population, counts))
-            if stage in FUNDING_STAGES:
+            if stage in FUNDING_STAGES + OREGON_STAGES:
                 print(funding_line(stage, population, counts))
+            if stage in OREGON_STAGES:
+                print(f'{stage} {population}: moves in a plan whose state is not Oregon '
+                      f'{counts["moved_outside_oregon"]["count"]}')
 
 
 def named(stage: str) -> dict[str, Any]:
