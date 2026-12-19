@@ -16,6 +16,11 @@ exact transport keeps -0; and no shipped or compared value may be subnormal
 4. The engine comparison (``engine_parity.compare_values``, and so ``compare_facts`` and the
    kernel ledgers) counts and names a subnormal value on either side and fails the gate;
    only the transport's stub, whose values are the format edges themselves, allows them.
+5. The authoring writers (``workbook_plan.write_plan`` for ``model_plan.py``'s constants,
+   ``author_model.author`` and ``package_model.py``) write +0 for -0, print the named count,
+   and refuse a subnormal value, naming its cell, before their file is written.
+6. ``annual.reconcile`` (``held_to_workbook``) refuses a subnormal value on any of its three
+   compared sides, naming the side and the cell. It writes no cell, so the -0 rule does not apply.
 """
 
 from __future__ import annotations
@@ -25,6 +30,7 @@ import re
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest import TestCase, main
 from zipfile import ZipFile
 
@@ -35,8 +41,12 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 
 import engine_parity as parity
+import package_model
 import risk_workbook
+from author_model import author
 from cell_numbers import SMALLEST_NORMAL, CellNumbers, SubnormalValue, is_negative_zero, is_subnormal
+from risk_engine import annual
+from workbook_plan import read_plan, write_plan
 from xlsx_values import X, sheet_parts, write_values
 
 TINY = math.ldexp(1.0, -1074)
@@ -198,6 +208,89 @@ class Comparison(TestCase):
         # The one printed line of a passing run counts the allowed subnormal values too (verifier finding).
         self.assertTrue(report.summary().endswith(', 2 subnormal values (2 allowed in the constructed edge '
                                                   'household, 0 refused)'), report.summary())
+
+
+class Authoring(TestCase):
+    """5. The authoring writers: the plan's constants, the authored package and the packaged draft."""
+
+    def test_the_plan_writes_negative_zero_as_zero_and_names_it(self) -> None:
+        with TemporaryDirectory() as scratch:
+            path = Path(scratch) / 'plan.json'
+            numbers = write_plan(path, self.plan({'B4': -0.0, 'B5': 1.5, 'B6': 'text', 'B7': 3, 'B8': True}), '0' * 64)
+            self.assertEqual(read_plan(path).values['cells']['Inputs'],
+                             {'B4': 0.0, 'B5': 1.5, 'B6': 'text', 'B7': 3, 'B8': True})
+            self.assertEqual(bits(read_plan(path).values['cells']['Inputs']['B4']), bits(0.0))
+            self.assertEqual(numbers.report(), '1 negative zero written as 0: Inputs!B4.')
+
+    def test_the_plan_refuses_a_subnormal_constant_before_writing(self) -> None:
+        with TemporaryDirectory() as scratch:
+            path = Path(scratch) / 'plan.json'
+            with self.assertRaisesRegex(SubnormalValue, r'^Inputs!B7 holds the subnormal number 5e-324\.'):
+                write_plan(path, self.plan({'B6': 1.0, 'B7': TINY}), '0' * 64)
+            self.assertFalse(path.exists())
+
+    def test_the_author_writes_negative_zero_as_zero_and_refuses_a_subnormal(self) -> None:
+        with TemporaryDirectory() as scratch:
+            numbers = author(self.plan({'B4': -0.0, 'B5': 2.5, 'B6': 7}), Path(scratch) / 'authored.xlsx')
+            self.assertEqual(saved_values(Path(scratch) / 'authored.xlsx', 'Inputs'),
+                             {'B4': '0.0', 'B5': '2.5', 'B6': '7'})
+            self.assertEqual(numbers.negative_zeros, ['Inputs!B4'])
+            with self.assertRaisesRegex(SubnormalValue, r'^Inputs!B5 holds the subnormal number -5e-324\.'):
+                author(self.plan({'B4': 1.0, 'B5': -TINY}), Path(scratch) / 'refused.xlsx')
+            self.assertFalse((Path(scratch) / 'refused.xlsx').exists())
+        source = (ROOT / 'tools' / 'author_model.py').read_text(encoding='utf-8')
+        self.assertIn('print(numbers.report()', source)
+
+    def test_the_package_writes_negative_zero_as_zero_and_keeps_every_other_text(self) -> None:
+        numbers = CellNumbers()
+        self.assertEqual([package_model.numeric_text(numbers, f'Inputs!A{row}', text)
+                          for row, text in enumerate(('5', '1.5', '0.1', '-0', '-0.0', '0', '1E-3', '2.5e+20'), 1)],
+                         ['5', '1.5', '0.1', '0.0', '0.0', '0', '1E-3', '2.5e+20'])
+        self.assertEqual(numbers.negative_zeros, ['Inputs!A4', 'Inputs!A5'])
+        for text in ('5e-324', '-2.2250738585072009e-308'):
+            with self.assertRaisesRegex(SubnormalValue, r'^Tax_Tables!C9 holds the subnormal number '):
+                package_model.numeric_text(CellNumbers(), 'Tax_Tables!C9', text)
+        source = (ROOT / 'tools' / 'package_model.py').read_text(encoding='utf-8')
+        # The one numeric <v> the packager copies goes through numeric_text, and its count is printed.
+        self.assertEqual(re.findall(r"E\.SubElement\(dst,x\('v'\)\)\.text=(\w+)", source), ['written'])
+        self.assertIn('written=numeric_text(numbers,f', source)
+        self.assertIn('print(numbers.report()', source)
+
+    def test_the_plan_compiler_prints_the_count(self) -> None:
+        source = (ROOT / 'tools' / 'model_plan.py').read_text(encoding='utf-8')
+        self.assertIn('numbers = write_plan(', source)
+        self.assertIn('print(numbers.report()', source)
+
+    @staticmethod
+    def plan(inputs: dict[str, object]) -> dict[str, object]:
+        """A one-sheet plan holding ``inputs`` on ``Inputs``."""
+        return {'order': ['Inputs'], 'cells': {'Inputs': inputs}, 'styles': {}, 'shared': {}}
+
+
+class Reconcile(TestCase):
+    """6. ``annual.reconcile`` compares no subnormal value: the workbook's rows, the held run, the results shown."""
+
+    @staticmethod
+    def rows(value: float) -> dict[str, dict[str, float]]:
+        """One year's audited rows, every value 0 but ``Healthcare!T``."""
+        return {'Projection': {'V': 0.0, 'AC': 0.0, 'AF': 0.0}, 'Cash_Flow': {'V': 0.0},
+                'Healthcare': {'T': value}, 'Roth_Access': {}}
+
+    def receipt(self, saved: float, held: float, shown: float) -> dict[str, object]:
+        """``held_to_workbook`` on one year whose ``Healthcare!T`` is each side's value."""
+        workbook = self.rows(saved)
+        source = SimpleNamespace(year=2027, row=6, projection=workbook['Projection'], cash=workbook['Cash_Flow'],
+                                 health=workbook['Healthcare'], roth=workbook['Roth_Access'])
+        return annual.held_to_workbook([source], [SimpleNamespace(audit=self.rows(held))],
+                                       [SimpleNamespace(audit=self.rows(shown), short=False, age=60)])
+
+    def test_a_subnormal_compared_value_is_refused_by_side_and_cell(self) -> None:
+        self.assertEqual(self.receipt(1.0, 1.0, 1.0)['values_compared'], 5)
+        for values, side in (((TINY, 1.0, 1.0), "The workbook's saved"),
+                             ((1.0, -TINY, 1.0), "The run under the workbook's own requests"),
+                             ((1.0, 1.0, LARGEST_SUBNORMAL), 'The results shown')):
+            with self.assertRaisesRegex(SubnormalValue, rf'^{side} Healthcare!T6 holds the subnormal number '):
+                self.receipt(*values)
 
 
 if __name__ == '__main__':
