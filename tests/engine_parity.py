@@ -97,9 +97,14 @@ NOT_GATED_FIELDS: tuple[str, ...] = ()
 FIRST_DIFFERENCES = 20
 # The one household whose compared facts may hold subnormal numbers: K-3's constructed edge household, which feeds
 # the smallest double (5e-324) into the facts on purpose to prove both engines keep it (transport rule T3). Its
-# subnormal values are counted and named in every report; in any other household one fails the comparison. Named
-# for the lead: the 2026-12-17 23:30 ruling says no compared value may be subnormal.
+# subnormal values are counted and named in every report; in any other household one fails the comparison. Lead
+# ruling of 2026-12-18 (option (a), extending the 2026-12-17 23:30 ruling that no shipped or compared value may be
+# subnormal): this household is the one named exception.
 SUBNORMAL_HOUSEHOLDS: tuple[str, ...] = ('constructed-signed-zero',)
+# Its subnormal expected facts by field, as the ruling records them: 84 of the fixture's 656,842 compared facts.
+# A test recounts them from the exported fixture (test_engine_facts_export).
+SUBNORMAL_FACTS: tuple[tuple[str, int], ...] = (
+    ('Year!exempt', 72), ('Year!cash_income', 8), ('Year!one_off', 2), ('Opening!basis', 2))
 EXIT_GRACE = 10.0     # seconds the process may take to end after its done-file
 PROFILE_LIMIT = 120.0
 RUN_LIMIT = 120.0
@@ -159,7 +164,8 @@ class ParityReport:
     @property
     def complete(self) -> bool:
         """True when at least one value was compared, every expected value is present exactly once and no value
-        is subnormal (unless ``subnormal_allowed``: the transport's stub, whose values are the format edges)."""
+        is subnormal (unless ``subnormal_allowed``: the transport's stub, whose values are the format edges,
+        and the constructed edge household of ``SUBNORMAL_HOUSEHOLDS``)."""
         return self.compared > 0 and not (self.missing or self.extra or self.repeated
                                           or (self.subnormal and not self.subnormal_allowed))
 
@@ -384,8 +390,8 @@ def compare_values(expected: Mapping[Key, float], actual: Mapping[Key, float], f
     ``not_gated`` names the fields whose differences are reported and do not fail the gate.
     A name that is not in ``fields`` is refused. A subnormal value on either side is counted
     and named, and fails the comparison: Excel holds it as 0 in a cell, so no compared value
-    may be subnormal (lead ruling of 2026-12-17 23:30). Only the transport's stub passes
-    ``subnormal_allowed``.
+    may be subnormal (lead ruling of 2026-12-17 23:30). Only the transport's stub and the
+    households of ``SUBNORMAL_HOUSEHOLDS`` (lead ruling of 2026-12-18) pass ``subnormal_allowed``.
     """
     unknown = sorted(set(not_gated) - set(fields))
     if unknown:
