@@ -190,8 +190,8 @@ Two named approximations of the return remain:
   differs from the table by at most half a band times the rate plus half a dollar, 50 x 8.75% + 0.50 = 4.875
   dollars.
 - Form OR-40 restarts the 8.75% band at 50,000 with a whole-dollar tax there (4,073 Single in 2024). The planner
-  reads the band from its floor, so above 50,000 its tax differs by that one rounding, at most 0.50 (2024: 0.375
-  Single, 0.25 Joint; 2025: 0.25 and 0.50).
+  reads the band from its floor, so above 50,000 its tax differs by that one rounding, at most 0.50 (the printed tax
+  less the planner's: 2024 -0.375 Single and +0.25 Joint, 2025 +0.25 and +0.50; `tests/test_oregon_dor_chart.py`).
 
 ## What changes for users
 

@@ -144,6 +144,18 @@ class V0Tests(TestCase):
         print(f'Oregon V0: cumulative rounding misses {counts} of 26')
         self.assertEqual(counts, {'up': 18, 'down': 15, 'even': 16})
 
+    def test_the_return_restarts_the_8_75_band_within_half_a_dollar(self) -> None:
+        """Form OR-40 prints a whole-dollar tax at 50,000; the rule's chart is there within 0.50 (named approximation)."""
+        gaps = {}
+        for source, chart, floors, filers, kind, printed in PRINTED:
+            if kind == 'return':
+                bases = oregon.chart_bases(year_amounts(floors), filers)
+                exact = bases[1] + RATES[2] * (50_000 - floors[1] * filers)
+                gaps[f'{source} {chart}'] = float(printed[0] - exact)
+        print(f'\nOregon OR-40 tax at 50,000, printed less the rule\'s chart: {gaps}')
+        self.assertEqual(gaps, {'OR-40 instructions 2024 S': -0.375, 'OR-40 instructions 2024 J': 0.25,
+                                'OR-40 instructions 2025 S': 0.25, 'OR-40 instructions 2025 J': 0.5})
+
     def test_a_half_even_band_rounding_is_refused(self) -> None:
         """A half-even mutant prints 408, not 409, for the 2024 Joint lower base (8,600 x 4.75% = 408.50)."""
         def half_even(value: float) -> int:
