@@ -1,4 +1,11 @@
-"""Derive Oregon planning schedules from an explicit annual CPI-U average.
+"""Derive Oregon planning schedules: from an explicit annual CPI-U average, or from the DoR 2026 figures.
+
+``OregonDorIndexedForecast`` is the planner's basis restated in exact arithmetic: each
+Department of Revenue estimated 2026 figure (OR-ESTIMATE 2026 p.3) times an exact tax
+index, rounded as the statute rounds, and a chart whose bases are whole dollars, each
+band's tax rounded to the nearest dollar with ties up, as the Department prints its charts
+(unit OR-2, step V0). It is the reference for indexed years; nothing prices from it.
+The rest of this module is the CPI forecast:
 
 Use the unadjusted U.S. city average CPI-U for all items. For tax year y the
 statutory numerator is the mean from September y-2 through August y-1. Supply
@@ -96,3 +103,58 @@ class OregonIndexedIncomeForecast:
         ))
         object.__setattr__(self, 'single_chart', _chart(lower, middle, _SINGLE_TOP))
         object.__setattr__(self, 'joint_chart', _chart(2 * lower, 2 * middle, 2 * _SINGLE_TOP))
+
+
+# The Department of Revenue's estimated 2026 figures (OR-ESTIMATE 2026 p.3), restated here so the
+# reference does not read the planner's constants.
+_DOR_SINGLE_DEDUCTION, _DOR_JOINT_DEDUCTION, _DOR_CREDIT = 2_900, 5_800, 260
+_DOR_SINGLE_FLOORS = (4_550, 11_400)
+_DOR_CAPS = (8_750, 7_000, 5_250, 3_500, 1_750, 0)
+
+
+def _dor_chart(lower: int, middle: int, top: int) -> _Chart:
+    """Build bracket bases as the Department prints them: each band's tax rounded to the dollar, then summed."""
+    rows = []
+    base = 0
+    for lo, hi, rate in zip((0, lower, middle, top), (lower, middle, top, inf), _RATES, strict=True):
+        rows.append((hi, base, lo, float(rate)))
+        if isinstance(hi, int):
+            base += _nearest_dollar(rate * (hi - lo))
+    return tuple(rows)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class OregonDorIndexedForecast:
+    """One tax year's schedule on the planner's basis: the DoR 2026 figures times an exact tax index.
+
+    ``tax_index`` is the workbook's index for the year as an exact fraction (1 in 2026).
+    ``observed_through_year`` is the anchor year, 2026, so a quote names its assumption year.
+    """
+
+    year: int
+    tax_index: Fraction
+    observed_through_year: int = field(default=2026, init=False)
+    formula_version: str = field(default='oregon-dor-anchored-v1', init=False)
+    single_deduction: int = field(init=False)
+    joint_deduction: int = field(init=False)
+    exemption_credit: int = field(init=False)
+    federal_subtraction_caps: tuple[int, ...] = field(init=False)
+    single_chart: _Chart = field(init=False)
+    joint_chart: _Chart = field(init=False)
+
+    def __post_init__(self) -> None:
+        """Derive each indexed amount once, in exact arithmetic."""
+        if type(self.year) is not int or self.year < 2026:
+            raise ValueError('Oregon DoR forecasts require tax year 2026 or later.')
+        if not isinstance(self.tax_index, Fraction) or self.tax_index <= 0:
+            raise ValueError('An Oregon DoR forecast needs a positive exact tax index.')
+        index = self.tax_index
+        scale = max(Fraction(1), index)
+        lower, middle = (min(_floor_multiple(amount * scale, 50), _SINGLE_TOP) for amount in _DOR_SINGLE_FLOORS)
+        object.__setattr__(self, 'single_deduction', _floor_multiple(_DOR_SINGLE_DEDUCTION * index, 5))
+        object.__setattr__(self, 'joint_deduction', _floor_multiple(_DOR_JOINT_DEDUCTION * index, 5))
+        object.__setattr__(self, 'exemption_credit', _nearest_dollar(_DOR_CREDIT * index))
+        object.__setattr__(self, 'federal_subtraction_caps',
+                           tuple(_floor_multiple(amount * index, 50) for amount in _DOR_CAPS))
+        object.__setattr__(self, 'single_chart', _dor_chart(lower, middle, _SINGLE_TOP))
+        object.__setattr__(self, 'joint_chart', _dor_chart(2 * lower, 2 * middle, 2 * _SINGLE_TOP))

@@ -332,6 +332,17 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   rounding order, the credit's half-up tie, the guard against the exact decimal amount for
   every typed rate from 0.00% to 10.00% and year to 2105, and the Department of Revenue
   reference at index 1.
+  Stage `OR2` (unit OR-2) prints the Oregon chart's bases as whole dollars, each band's tax
+  on the year's floors rounded to the dollar (`oregon_shared_quote.chart_bases`, table row
+  407); `tests/or2_undone.py` puts OR-1's exact bases back, and stage `OR1`'s engine is the
+  current one with it applied. `tests/test_oregon_dor_chart.py` holds the chart without
+  LibreOffice: the rule against every chart the Department printed for 2024 to 2026 (20 of 26
+  figures; the 2025 estimate's six, printed to tens, are the named misfit), the exact DoR
+  reference (`OregonDorIndexedForecast`) for every typed rate and year to 2105, the formulas
+  as text, and the steps at the floors pinned per year. `tests/oregon_chart_v0.py` reruns step
+  V0 on the saved documents, read as text.
+  `tests/golden/python_or2/` is the record after it (`tests/or2_record.py --write`);
+  `tests/test_risk_or2_record.py` requires the `OR1` record with `OR2` applied to equal it.
   Reconcile-to-first-sale (owner ruling of 2026-12-16): the workbook's formulas still tax
   brokerage income on the whole opening value, so `annual.reconcile` proves the engine equals
   the saved rows in every year before the first brokerage sale with a yield, read from the
@@ -503,8 +514,9 @@ cent-level comparison still runs.
   saved workbook: its table still prices the Legislative Revenue Office's deduction and
   exemption credit, and the owner chose the Department of Revenue's, which the table the
   source writes holds since unit OR-1 (`tests/test_oregon_dor_basis.py` compares it with the
-  fixtures). The third is the Oregon joint chart's base tax: the planner
-  prices 432.25 where the chart prints 432, and its fix is not yet modelled.
+  fixtures). The third is the Oregon joint chart's base tax: the saved workbook
+  prices 432.25 where the chart prints 432; since unit OR-2 the source table prices 432
+  (row 407, modelled by the comparison), and the entry also closes with the rebuild.
 
 The public example PDF is unchanged since v1.7.0: `docs/examples/retirement-plan-example.pdf`
 has the SHA-256 it had at the v1.7.0 tag

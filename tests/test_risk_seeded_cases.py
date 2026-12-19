@@ -54,6 +54,8 @@ COUNT = int(os.environ.get('RISK_SEEDED_CASES', '1000'))
 FIRST = int(os.environ.get('RISK_SEEDED_FIRST', '0'))
 MINIMUM = 25 if COUNT >= 10_000 else 2
 PLANT_SEEDS = 250
+# Seeds past PLANT_SEEDS that the planted-defect test runs as well (see test_each_plant_is_caught).
+PLANT_EXTRA = (320,)
 REPORT: list[str] = []
 # The seeds of each named class in the first 10,000 seeds of generator v4. A class may only shrink: a
 # seed outside its set (or past 10,000) is red, so a walk regression cannot hide in a named class.
@@ -346,13 +348,16 @@ class PlantedSeedTests(TestCase):
         shown clean unplanted: since W2 no seeded case in these seeds posts a cent beside a real jump,
         and v1-821 ($356,331.59), v4-8425 ($234.62) and v4-6916 ($27,441.99, since W3 was fixed) do,
         so a dropped jump is seen on them: 2 of the cases, both kept seeds.
+        'A flat jump given cents' met one seed of these on OR-1's Oregon chart (64, an Oregon year) and none
+        after unit OR-2, whose chart floors move the Oregon base years the generator draws from; so
+        ``PLANT_EXTRA`` adds seed 320 (mo-joint 2061), which it turns red on both, and no Oregon rule moves.
         """
         from test_risk_funding_direct import planted
         plants = ('no -1e-9 rule', 'an exhaustion point rounded to the dollar', 'one dollar late',
                   'a dropped jump in the engine', 'a flat jump given cents', 'one quadratic root',
                   'no Roth layers in the engine')
-        cases = [(seed, case) for seed, case in ((seed, seeded.generate(seed)) for seed in range(PLANT_SEEDS))
-                 if case is not None]
+        seeds = (*range(PLANT_SEEDS), *PLANT_EXTRA)
+        cases = [(seed, case) for seed, case in ((seed, seeded.generate(seed)) for seed in seeds) if case is not None]
         fixed = [(-1, kept_case(str(entry['name']))) for entry in kept()
                  if str(entry['class']).split(' ')[0].rstrip(':') in FIXED]
         self.assertEqual([red(-1, seeded.check(case)) for _, case in fixed], [[]] * len(fixed))

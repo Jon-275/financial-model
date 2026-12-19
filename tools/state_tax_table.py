@@ -75,6 +75,7 @@ SDI_2026, SDI_2027 = 'Disability insurance employee rate, 2026', 'Disability ins
 TRANSIT, PAID_LEAVE = 'Statewide transit tax rate', 'Paid leave employee rate'
 PAID_LEAVE_CAPPED = 'Paid leave wages capped at the Social Security wage base'
 GUARD = 'Indexing guard before rounding (dollars)'
+CHART_ROUNDED = 'Chart band taxes rounded to the dollar on the indexed floors'
 CAPTION = 'Reference values for federal and state calculations. Source years and links appear below each table.'
 
 Value = int | float | str
@@ -98,6 +99,8 @@ _SOURCES = {
                'Security wage base (Tax_Tables B51, B240), as for Paid Leave Oregon (ORS 657B.150)',
     'indexing': 'published_tax.indexed, oregon_shared_quote, missouri_state_quote. OR: the guard before rounding is '
                 'one billionth of a dollar (oregon_shared_quote.INDEX_GUARD)',
+    'chart': 'OR: the bases of the DoR rate charts (OR-ESTIMATE p.3, OR-40 instructions): each band\'s tax rounded '
+             'to the dollar, a half up (oregon_shared_quote.chart_bases)',
     'baseline': 'CA 2025 values used when Tax_Tables B219 is 0',
     'report': 'tools/state_tax_table.py; the report shows Baseline tax tables when published amounts are off',
 }
@@ -336,6 +339,18 @@ def _guard_rows() -> list[TableRow]:
     return [TableRow(GUARD, {'OR': oregon.INDEX_GUARD}, _DOLLARS, 'indexing')]
 
 
+def _chart_rows() -> list[TableRow]:
+    """The switch for whole-dollar chart bases on the indexed floors, appended last so no row moves.
+
+    Oregon's chart bases are whole dollars: each band's tax on the year's floors is rounded
+    to the dollar, a half up, and the bases are their running sums (unit OR-2). Every other
+    state's switch is 0, which leaves its tax bit for bit as it was. Missouri's own chart
+    rounding (``Chart base tax rounded to the nearest dollar``) reads its stored floors and
+    is unchanged.
+    """
+    return [TableRow(CHART_ROUNDED, {'OR': int(oregon.CHART_ROUNDED)}, _SWITCH, 'chart')]
+
+
 def selected(name: str) -> str:
     """Return the absolute Tax_Tables reference to the selected state's value of one row."""
     return f'{SHEET}!${SELECTED}${row_numbers()[name]}'
@@ -350,7 +365,8 @@ def rows() -> tuple[TableRow, ...]:
                  _YEAR, 'policy'),
     ]
     return (*head, *_bracket_rows(), *_deduction_rows(), *_credit_rows(), *_federal_tax_rows(),
-            *_payroll_rows(), *_indexing_rows(), *_baseline_rows(), *_rule_rows(), *_report_rows(), *_guard_rows())
+            *_payroll_rows(), *_indexing_rows(), *_baseline_rows(), *_rule_rows(), *_report_rows(), *_guard_rows(),
+            *_chart_rows())
 
 
 def row_numbers() -> dict[str, int]:

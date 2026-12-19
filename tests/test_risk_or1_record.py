@@ -111,7 +111,7 @@ class RecordTests(TestCase):
             self.assertEqual(precision_record.digest(record.GOLDEN / name), digest, name)
         self.assertEqual(found['counts']['market'], market_record.counts(record.read_market()))
         self.assertEqual(found['counts']['households']['plans'] + found['counts']['older_plans']['plans'], 55)
-        self.assertEqual(record.SECTIONS, moves.STAGES[-1:])
+        self.assertEqual(record.SECTIONS, moves.STAGES[-2:-1])  # OR2 follows it (unit OR-2)
 
     def test_the_s4_base_plans_with_the_or1_movement_are_the_record(self) -> None:
         """All 55 base plans, every number and every value, by hex; only Oregon plans differ from the S4 record."""

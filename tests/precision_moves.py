@@ -19,10 +19,12 @@ Stages of the engine's arithmetic, each measured against the one before:
   measured against the one before so that they add up to S4 against S3. See "Stage S4" below.
 - OR1: the Oregon basis (unit OR-1). Every indexed Oregon amount starts from the Department
   of Revenue's estimated 2026 figure. See "Stage OR1" below.
+- OR2: the Oregon chart (unit OR-2). The chart's bases are whole dollars, each band's tax
+  rounded to the dollar, as the Department prints them. See "Stage OR2" below.
 
 ``golden/precision_moves/`` holds one file a stage (``S1a.json.gz``, ``S1b.json.gz``,
 ``S1c.json.gz``, ``S2.json.gz``, ``S3.json.gz``, ``S4a.json.gz``, ``S4b.json.gz``, ``S4c.json.gz``,
-``OR1.json.gz``), a market file for each stage before ``FILED_FROM`` (``S1a.market.json.gz``,
+``OR1.json.gz``, ``OR2.json.gz``), a market file for each stage before ``FILED_FROM`` (``S1a.market.json.gz``,
 ``S1b.market.json.gz``) and the summary ``MOVES.json``. A stage file names every moved number of every base plan: for each
 household of ``python_baseline`` and each plan of ``older_layout_baseline``, the place of
 the number in the plan's ledger or funding results and how far it moved, as a whole count of
@@ -146,6 +148,11 @@ stage (``OregonCounts.defects``): any move at all in a plan or path whose state 
 Oregon, named in ``moved_outside_oregon``. The Example plan (Texas) holds the 2,000 endings
 and the 33 stress codes, so neither may move.
 
+Stage OR2. The Oregon chart's bases are whole dollars (``oregon_shared_quote.chart_bases``):
+each band's tax on the year's floors rounded to the nearest dollar, a half up, so the tax
+steps at a floor by that band's rounding (at most half a dollar a band). Before it
+(``or2_undone``), the exact cumulative bases of stage OR1. Counted and refused as OR1 is.
+
 Write a stage once, from the engine in this checkout, with no LibreOffice:
 
     PYTHONPATH=tools:tests python tests/precision_moves.py --write S3
@@ -179,6 +186,7 @@ import funding_s3
 import funding_stages
 import h2_undone
 import or1_undone
+import or2_undone
 import older_layout_baseline as older
 import python_baseline as baseline
 import python_baseline_model
@@ -197,7 +205,7 @@ from risk_engine.native_annual import NativeAnnualModel
 FOLDER = Path(__file__).resolve().parent / 'golden' / 'precision_moves'
 SUMMARY = FOLDER / 'MOVES.json'
 SCHEMA = 1
-STAGES = ('S1a', 'S1b', 'S1c', 'S2', 'S3', 'S4a', 'S4b', 'S4c', 'OR1')
+STAGES = ('S1a', 'S1b', 'S1c', 'S2', 'S3', 'S4a', 'S4b', 'S4c', 'OR1', 'OR2')
 # Stages that change a rule rather than the precision of a number: they may move outcomes, each one named.
 RULE_STAGES = ('S2',)
 # Stages that change which arithmetic prices state tax: they may move outcomes, each one named.
@@ -205,7 +213,7 @@ STATE_STAGES = ('S3',)
 # The three sections of the funding switch, stage S4: the cent oracle, whole dollars, the walk.
 FUNDING_STAGES = ('S4a', 'S4b', 'S4c')
 # Stages that change the Oregon amounts alone: they may move outcomes, each one named, in Oregon plans only.
-OREGON_STAGES = ('OR1',)
+OREGON_STAGES = ('OR1', 'OR2')
 # Stages whose file sets values that are not moved numbers (statuses, ages, added places).
 VALUE_STAGES = RULE_STAGES + STATE_STAGES + FUNDING_STAGES + OREGON_STAGES
 # The jurisdictions with no state income tax: no plan of theirs may move at stage S3.
@@ -275,6 +283,8 @@ WHAT = {
     'S4c': 'The walk: funding_direct.walk chooses each draw in place of the enumerator; nothing may move.',
     'OR1': ('The Oregon basis (OR-1): every indexed Oregon amount is the Department of Revenue estimated 2026 figure '
             'times the tax index, rounded after a guard of one billionth of a dollar; only Oregon plans may move.'),
+    'OR2': ('The Oregon chart (OR-2): the chart bases are whole dollars, each band\'s tax on the year\'s floors rounded '
+            'to the dollar, a half up, as the Department of Revenue prints them; only Oregon plans may move.'),
 }
 # Each household whose plan tax rose at stage S2, and why, read from its years (``brokerage_movement``).
 CAUSES = {
@@ -317,8 +327,9 @@ def _before_or1(stage: Stage) -> Stage:
 
 # h2_undone.undone is the whole engine of stage S1c: it puts back the plain state arithmetic too,
 # and state_plain.undone (stage S2) the stage S3 funding search and shortfall age (funding_s3.undone).
-# Every stage before OR1 also puts back the stage S4 Oregon amounts (``_before_or1``); the
-# contexts themselves leave them alone, since tests use them as oracles of one change each.
+# Every stage before OR1 also puts back the stage S4 Oregon amounts and chart (``_before_or1``,
+# which puts back OR2 too); the contexts themselves leave them alone, since tests use them as
+# oracles of one change each. Stage OR1 is the engine with the OR2 chart put back (``or2_undone``).
 # UNDONE holds each earlier stage's own context; ENGINE is the engine of each stage.
 UNDONE: dict[str, Stage] = {'S0': v170_precision.reapplied,
                             'S1a': _before_h2(v170_precision.one_rule_undone),
@@ -326,7 +337,8 @@ UNDONE: dict[str, Stage] = {'S0': v170_precision.reapplied,
                             'S1c': h2_undone.undone, 'S2': state_plain.undone,
                             'S3': funding_s3.undone, 'S4a': funding_stages.cent_oracle_engine,
                             'S4b': funding_stages.legal_engine, 'S4c': nullcontext}
-ENGINE: dict[str, Stage] = {**{name: _before_or1(stage) for name, stage in UNDONE.items()}, 'OR1': nullcontext}
+ENGINE: dict[str, Stage] = {**{name: _before_or1(stage) for name, stage in UNDONE.items()}, 'OR1': or2_undone.undone,
+                            'OR2': nullcontext}
 
 
 def ordinal(value: float) -> int:

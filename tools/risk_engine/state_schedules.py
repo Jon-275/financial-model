@@ -21,7 +21,7 @@ the engine paid with before stage S3 survive only as a test-side oracle
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from typing import TYPE_CHECKING
 from decimal import Decimal
@@ -70,13 +70,13 @@ _TABLE: tuple[tuple[str, str, str, str, str, str], ...] = (
     ('CaliforniaPhaseOutStart', 'California', 'federal_agi', 'K', '', 'state_plain.py:56'),
     ('CaliforniaPhaseOutEnd', 'California', 'federal_agi', 'K', '', 'state_plain.py:57'),
     ('KansasChart', 'Kansas', 'state_agi', 'K', '', 'kansas_tax.py:158-171'),
-    ('OregonCapTier', 'Oregon', 'federal_agi', 'J', 'right', 'oregon_shared_quote.py:125'),
-    ('OregonEligibleTaxFloor', 'Oregon', 'eligible_federal_tax', 'K', '', 'oregon_shared_quote.py:126'),
-    ('OregonSubtractionCap', 'Oregon', 'eligible_federal_tax', 'K', '', 'oregon_shared_quote.py:126'),
-    ('OregonTaxableFloor', 'Oregon', 'state_agi', 'K', '', 'oregon_shared_quote.py:128'),
-    ('OregonChart', 'Oregon', 'state_taxable', 'K', '', 'oregon_shared_quote.py:129'),
-    ('OregonExemptionCutoff', 'Oregon', 'federal_agi', 'J', 'left', 'oregon_shared_quote.py:131'),
-    ('OregonCreditFloor', 'Oregon', 'state_taxable', 'K', '', 'oregon_shared_quote.py:132'),
+    ('OregonCapTier', 'Oregon', 'federal_agi', 'J', 'right', 'oregon_shared_quote.py:137'),
+    ('OregonEligibleTaxFloor', 'Oregon', 'eligible_federal_tax', 'K', '', 'oregon_shared_quote.py:138'),
+    ('OregonSubtractionCap', 'Oregon', 'eligible_federal_tax', 'K', '', 'oregon_shared_quote.py:138'),
+    ('OregonTaxableFloor', 'Oregon', 'state_agi', 'K', '', 'oregon_shared_quote.py:140'),
+    ('OregonChart', 'Oregon', 'state_taxable', 'J', 'left', 'oregon_shared_quote.py:141-143'),
+    ('OregonExemptionCutoff', 'Oregon', 'federal_agi', 'J', 'left', 'oregon_shared_quote.py:144'),
+    ('OregonCreditFloor', 'Oregon', 'state_taxable', 'K', '', 'oregon_shared_quote.py:145'),
     ('MissouriOwnerAgiFloor', 'Missouri', 'federal_agi', 'K', '', 'missouri_tax.py:88-93'),
     ('MissouriOwnerAgiCap', 'Missouri', 'federal_agi', 'K', '', 'missouri_tax.py:88-93'),
     ('MissouriGainSubtraction', 'Missouri', 'federal_capital', 'K', '', 'missouri_tax.py:204-209'),
@@ -242,14 +242,14 @@ def _need(measures: Mapping[str, Local], name: str) -> Local:
     return measures[name]
 
 
-def _chart(rule: str, measure: str, brackets: _Brackets) -> Schedule:
-    """Return a cumulative bracket chart as a schedule; the band above a floor owns the floor.
+def _chart(rule: str, measure: str, brackets: _Brackets, owner: str = 'right') -> Schedule:
+    """Return a cumulative bracket chart as a schedule; the band above a floor owns the floor unless ``owner`` says.
 
     Each band is read from its floor, ``base + rate * (amount - floor)``, as the return and
     ``_Brackets.tax`` price it, never as an intercept plus a slope.
     """
     return Schedule(rule, measure, brackets.floors[1:], tuple(zip(brackets.bases, brackets.rates, strict=True)),
-                    ('right',) * (len(brackets.floors) - 1), anchors=brackets.floors)
+                    (owner,) * (len(brackets.floors) - 1), anchors=brackets.floors)
 
 
 @lru_cache(maxsize=_KEPT)
@@ -327,12 +327,18 @@ def oregon_schedules(state: SharedStateQuote) -> tuple[Schedule, Schedule, Sched
 
     A tier starts at its whole-dollar limit, which the higher tier owns. The credit ends
     above its limit, which the lower side owns. Limits double on a joint return. Every
-    indexed amount is the quote's own (``oregon_shared_quote.amounts``).
+    indexed amount is the quote's own (``oregon_shared_quote.amounts``). The chart's bases
+    are the whole dollars the return prints (``oregon_shared_quote.chart_bases``), so the tax
+    may jump at a floor, which the band below owns ("not over"). With ``CHART_ROUNDED`` off
+    the bases are the exact cumulative tax and the band above owns the floor, as before OR-2.
     """
     year, filers = oregon.amounts(state.tax_index), 2 if state.joint else 1
     lower, middle = (floor_ * filers for floor_ in year.single_floors)
-    chart = _chart('OregonChart', 'state_taxable', _Brackets.from_slopes(
-        (0.0, float(lower), float(middle), float(_SINGLE_TOP * filers)), (oregon.LOWER_RATE, *oregon.STEPS)))
+    brackets = _Brackets.from_slopes(
+        (0.0, float(lower), float(middle), float(_SINGLE_TOP * filers)), (oregon.LOWER_RATE, *oregon.STEPS))
+    if oregon.CHART_ROUNDED:
+        brackets = replace(brackets, bases=(0.0, *(float(base) for base in oregon.chart_bases(year, filers))))
+    chart = _chart('OregonChart', 'state_taxable', brackets, 'left' if oregon.CHART_ROUNDED else 'right')
     caps = tuple((float(cap), 0.0) for cap in year.caps)
     tiers = Schedule('OregonCapTier', 'federal_agi', tuple(float(limit * filers) for limit in oregon.CAP_TIERS),
                      caps, ('right',) * len(oregon.CAP_TIERS))
@@ -439,7 +445,7 @@ def _kansas(ops: _Ops, chart: Schedule, income: TaxInputs, measures: Mapping[str
 
 
 def _oregon(ops: _Ops, state: SharedStateQuote, measures: Mapping[str, Local]) -> Local:
-    """Price Oregon (oregon_shared_quote.py:125-132): capped federal-tax subtraction, chart, credit."""
+    """Price Oregon (oregon_shared_quote.py:137-145): capped federal-tax subtraction, chart, credit."""
     zero, (tiers, chart, cutoff) = _const(0.0), oregon_schedules(state)
     federal_agi = _need(measures, 'federal_agi')
     eligible = ops.max2('OregonEligibleTaxFloor', zero, _need(measures, 'eligible_federal_tax'))

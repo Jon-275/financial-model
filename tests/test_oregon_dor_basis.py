@@ -14,7 +14,9 @@ Invariants (design ``design-oregon.md`` section 3):
 - O3 Decimal intent. For typed inflation 0.00% to 10.00% in 0.01% steps and years 2027 to
   2105, every indexed amount equals the exact decimal oracle: 0 mismatches with the guard.
 - O4 DoR reference identity. At tax index 1 the shared quote and ``oregon_tax`` on the
-  OR-ESTIMATE 2026 basis agree within 0.50, the rounding of the chart bases (OR-2 closes it).
+  OR-ESTIMATE 2026 basis agreed within 0.50 after OR-1, the rounding of the chart bases; since
+  OR-2 prints whole-dollar bases they agree within 1e-9 (``test_oregon_dor_chart`` holds the
+  chart itself).
 - O9 No LRO or CPI on the pricing path, by name, with the named exclusions counted.
 - The hand-priced H3 and E8 requests (A8 superseded by the owner on 2026-12-17): 733 and 64.
 """
@@ -25,7 +27,7 @@ import ast
 import importlib.util
 import sys
 import time
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from fractions import Fraction
 from math import floor
 from pathlib import Path
@@ -243,6 +245,8 @@ class GuardFormulaTests(TestCase):
             guard = col(table.GUARD)
             for name, formula in written.items():
                 with self.subTest(column=col.letter if col.index is None else col.index, amount=name):
+                    if name.startswith(state_rules.BAND_ROUNDING):
+                        continue  # OR-2's band roundings read the guard too: test_oregon_dor_chart.FormulaTests
                     if name not in ROUNDED:
                         self.assertNotIn(guard, formula)
                         continue
@@ -254,7 +258,11 @@ class GuardFormulaTests(TestCase):
                     self.assertIn(f'+{guard})/{multiple}+({mode}=1)/2,({mode}=0)*100)', formula)
 
     def test_the_legacy_twin_adds_the_guard_before_each_rounding(self) -> None:
-        """The twin's deductions, cap, floors and credit each add 1E-09 before FLOOR or ROUNDDOWN rounds."""
+        """The twin's deductions, cap, floors and credit each add 1E-09 before FLOOR or ROUNDDOWN rounds.
+
+        Since OR-2 the chart's band roundings repeat the floors (10 more FLOORs) and round each band
+        after the guard (3 more ROUNDDOWNs): 15 FLOORs and 4 ROUNDDOWNs in all.
+        """
         guard = f'{oregon.INDEX_GUARD!r}'.upper()
         self.assertEqual(guard, '1E-09')
         text = ' '.join(oregon_twin.quote_fields(resolve, '(P!F9)="Single"').values())
@@ -267,7 +275,7 @@ class GuardFormulaTests(TestCase):
                 self.assertIn(rounding, text)
         self.assertEqual(text.count('FLOOR('), text.count('+1E-09,'))
         self.assertEqual(text.count('ROUNDDOWN('), text.count('+1E-09+1/2,0)'))
-        self.assertEqual((text.count('FLOOR('), text.count('ROUNDDOWN(')), (5, 1))
+        self.assertEqual((text.count('FLOOR('), text.count('ROUNDDOWN(')), (15, 4))
 
 
 class DecimalIntentTests(TestCase):
@@ -289,12 +297,13 @@ class DecimalIntentTests(TestCase):
 
 
 class ReferenceTests(TestCase):
-    """O4 at tax index 1: the shared quote and the OR-ESTIMATE 2026 reference within the chart bases' 0.50.
+    """O4 at tax index 1: the shared quote and the OR-ESTIMATE 2026 reference within float rounding.
 
-    The bound carries 1e-9 for float order: at a Single taxable income past 11,400 the gap is 0.500000000001819.
+    After OR-1 the gap was the chart bases' rounding, 0.500000000001819 at a Single taxable income past
+    11,400; OR-2 prints the bases as whole dollars, so only float order is left (bound 1e-9).
     """
 
-    def test_the_quote_is_the_reference_within_the_chart_bases(self) -> None:
+    def test_the_quote_is_the_reference_within_float_rounding(self) -> None:
         """Every chart floor and a cent each side, every band's midpoint, the cap tiers and the credit cutoff."""
         worst, compared = 0.0, 0
         for joint in (False, True):
@@ -309,10 +318,9 @@ class ReferenceTests(TestCase):
             for year in points:
                 with self.subTest(joint=joint, agi=year.federal_agi, federal_tax=year.federal_tax):
                     gap = abs(price(year).income_tax - reference_tax(year))
-                    self.assertLessEqual(gap, 0.5 + 1e-9)
+                    self.assertLessEqual(gap, 1e-9)
                     worst, compared = max(worst, gap), compared + 1
         print(f'\nOregon O4: {compared} points at index 1, largest gap to the OR-ESTIMATE 2026 reference {worst!r}')
-        self.assertAlmostEqual(worst, 0.5, delta=1e-9)
 
 
 def load_law() -> object:
@@ -331,11 +339,12 @@ class SourceTableTests(TestCase):
     ``test_reference_tables`` compares the fixtures with the tracked release workbook, which this unit does not
     rebuild; its three open Oregon differences close when the release rebuilds it. This compares the same fixtures
     with the rows ``state_tax_table`` writes: the deduction, the credit and the cap equal the fixtures, the joint
-    bounds are the Single floors doubled, and of the joint chart bases only 432 differs (432.25, closed by OR-2).
+    bounds are the Single floors doubled, and the joint chart bases equal the fixture once each band's tax is
+    rounded to the dollar, as row 407 says (unit OR-2; 432.25 before it).
     """
 
     def test_the_source_rows_are_the_fixtures(self) -> None:
-        """5,800, 260, 8,750, bounds 9,100 / 22,800 / 250,000 and the four rates; chart bases 0, 432.25, 1,357, 21,237."""
+        """5,800, 260, 8,750, bounds 9,100 / 22,800 / 250,000, the four rates and chart bases 0, 432, 1,357, 21,237."""
         law = load_law()
         rows = {row.name: row.value('OR') for row in table.rows()}
         joint = rows['Joint bracket multiplier']
@@ -347,14 +356,15 @@ class SourceTableTests(TestCase):
         self.assertEqual(bounds, law.values('or.chart.upper_bounds.mfj'))
         rates = tuple(Decimal(repr(rows[f'Bracket rate {n}'])) for n in (1, 2, 3, 4))
         self.assertEqual(rates, law.values('or.chart.rates'))
+        self.assertEqual(rows[table.CHART_ROUNDED], 1)
         bases, total = [Decimal(0)], Decimal(0)
         for lower, upper, rate in zip((Decimal(0), *bounds), bounds, rates):
-            total += (upper - lower) * rate
+            total += ((upper - lower) * rate).quantize(Decimal(1), ROUND_HALF_UP)
             bases.append(total)
         printed = law.values('or.chart.base_tax.mfj')
         differing = [(str(found.normalize()), str(chart)) for found, chart in zip(bases, printed) if found != chart]
         print(f'\nOregon source table against the fixtures: 6 compared, chart bases differing {differing}')
-        self.assertEqual(differing, [('432.25', '432')])
+        self.assertEqual(differing, [])
 
 
 LRO_SOURCE = 'https://www.oregonlegislature.gov/lro/Documents/Basic%20Facts%202026.pdf'

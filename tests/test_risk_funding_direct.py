@@ -1031,8 +1031,9 @@ STRESS_BEFORE = {'local_quotes': 995, 'plain_quotes': 3_121, 'pieces': 995, 'nea
 BASE_MOVE = {'plain_quotes': -12, 'edges': -276, 'edges_on_a_cent': -3, 'declared_jumps': 898, 'flat_jumps': 219}
 PATH_MOVE = {'plain_quotes': -58, 'edges': -1_859, 'edges_on_a_cent': -7, 'declared_jumps': 5_790, 'flat_jumps': 1_541}
 STRESS_MOVE = {'declared_jumps': 0, 'flat_jumps': 0}
-# Declared jumps never judged (declared_jumps - edges - flat_jumps): 57 in the base plans, 318 over the price paths.
-NEVER_JUDGED = {'base': 57, 'paths': 318, 'stress': 0}
+# Declared jumps never judged (declared_jumps - edges - flat_jumps): 57 in the base plans, 318 over the price paths
+# before OR-2; 58 and 331 after it (its counted move below).
+NEVER_JUDGED = {'base': 58, 'paths': 331, 'stress': 0}
 
 
 def moved(before: dict[str, int], move: dict[str, int]) -> dict[str, int]:
@@ -1043,11 +1044,16 @@ def moved(before: dict[str, int], move: dict[str, int]) -> dict[str, int]:
     return {name: before.get(name, 0) + move.get(name, 0) for name in names}
 
 
-BASE_COUNTERS = moved(BASE_BEFORE, BASE_MOVE)
+# OR-2 (whole-dollar Oregon chart bases) makes the chart's floors jumps, a counted move on top: the Oregon years
+# meet 28 more declared jumps in the base plans (12 edges, 15 flat, 1 never judged) and 208 over the price paths
+# (101 edges, 94 flat, 13 never judged, one plain quote fewer). No local quote, piece, status or allowance moves.
+BASE_OR2_MOVE = {'declared_jumps': 28, 'edges': 12, 'flat_jumps': 15}
+BASE_COUNTERS = moved(moved(BASE_BEFORE, BASE_MOVE), BASE_OR2_MOVE)
 # OR-1 (the Oregon Department of Revenue basis) moved the Oregon price paths' requests, a counted move on top:
 # one local quote, one piece and two plain quotes more; no edge, jump or allowance count moves.
 PATH_OR1_MOVE = {'local_quotes': 1, 'plain_quotes': 2, 'pieces': 1}
-PATH_COUNTERS = moved(moved(PATH_BEFORE, PATH_MOVE), PATH_OR1_MOVE)
+PATH_OR2_MOVE = {'declared_jumps': 208, 'edges': 101, 'flat_jumps': 94, 'plain_quotes': -1}
+PATH_COUNTERS = moved(moved(moved(PATH_BEFORE, PATH_MOVE), PATH_OR1_MOVE), PATH_OR2_MOVE)
 STRESS_COUNTERS = moved(STRESS_BEFORE, STRESS_MOVE)
 
 
@@ -1088,7 +1094,9 @@ class CounterTests(TestCase):
             in sorted(found.items())))
         print(f'declared jumps never judged over every recorded year: {never_judged(vars(total))}')
         self.assertEqual(vars(total), BASE_COUNTERS)
-        self.assertEqual((total.declared_jumps, never_judged(vars(total))), (BASE_BEFORE['edges'], NEVER_JUDGED['base']))
+        # The walk declares every jump it met before as an edge (I11), and the OR-2 chart floors on top.
+        self.assertEqual((total.declared_jumps, never_judged(vars(total))),
+                         (BASE_BEFORE['edges'] + BASE_OR2_MOVE['declared_jumps'], NEVER_JUDGED['base']))
         self.assertEqual(set(found), set(QUOTES_BY_STATE))
         for state, (years, median, largest) in found.items():
             pinned = QUOTES_BY_STATE[state]
@@ -1134,7 +1142,8 @@ class MarketPathTests(TestCase):
         print(f'\nwalk counters over the 312 price paths: {vars(total)}; inside the allowance: {inside}')
         print(f'declared jumps never judged over the 312 price paths: {never_judged(vars(total))}')
         self.assertEqual(vars(total), PATH_COUNTERS)
-        self.assertEqual((total.declared_jumps, never_judged(vars(total))), (PATH_BEFORE['edges'], NEVER_JUDGED['paths']))
+        self.assertEqual((total.declared_jumps, never_judged(vars(total))),
+                         (PATH_BEFORE['edges'] + PATH_OR2_MOVE['declared_jumps'], NEVER_JUDGED['paths']))
         self.assertEqual(tuple(inside), PATHS_INSIDE_THE_ALLOWANCE)
         self.assertEqual(tuple(precision_moves.FIRST_MOVE_CAUSES), ('x-or-single-loss-late-open 5%.2033 draws',))
         stress = funding_direct.Counters()

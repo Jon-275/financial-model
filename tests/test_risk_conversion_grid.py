@@ -793,9 +793,10 @@ MOVED = {
     # x-ks-joint-survivor-health (KS_MOVED); no other count moved. OR-1 (the Oregon Department of Revenue
     # basis) changed both rules' Oregon rows alike, and the walk's difference from the cent rule there: statuses
     # 34 -> 33, values shown in one rule only 134 -> 130, values moved 17,204 -> 17,178, displayed cent flips
-    # 12,496 -> 12,460, dollar flips 3,216 -> 2,967, largest move 74,340 -> 73,402 cents.
+    # 12,496 -> 12,460, dollar flips 3,216 -> 2,967, largest move 74,340 -> 73,402 cents. OR-2 (whole-dollar
+    # chart bases) moved only the displayed flips: cent flips 12,460 -> 12,447, dollar flips 2,967 -> 3,151.
     'rows': 2502, 'statuses': 33, 'values': 50040, 'values shown in one rule only': 130,
-    'values moved': 17178, 'displayed cent flips': 12460, 'displayed dollar flips': 2967,
+    'values moved': 17178, 'displayed cent flips': 12447, 'displayed dollar flips': 3151,
     'largest move in cents': 73402,
 }
 SKIPPED = frozenset(('requested', 'status', 'opening_digest', 'passes', 'review'))

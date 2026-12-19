@@ -57,10 +57,13 @@ from test_python_baseline import differences
 # OR-1 added the OR1 stage; before it the summary was 74b479ae1afa9109cb7ae7cdf49c655087dffd24ab32f3b917e59a2221b3b738.
 # The OR1 sections then said 'not applied' of the bound in place of a share of 0.0; before that the summary was
 # bf924821398674f877f9457c9c6a474901c0b717651b93c5a7f344ec891578de.
-SUMMARY_SHA256 = 'e69d3cbcfbd48d7376fffc0bed0a78d39d211a2c3ea70d4c88e173d0be9f76b8'
+# OR-2 added the OR2 stage; before it the summary was e69d3cbcfbd48d7376fffc0bed0a78d39d211a2c3ea70d4c88e173d0be9f76b8.
+SUMMARY_SHA256 = '27a0adbf69d28a1c383f37c415bea6343c7755994d1b0daf1edbd7bd26f55f95'
 TOOLS = Path(__file__).resolve().parents[1] / 'tools'
 # The scans of tools/ below must read at least this many files: there are 44 risk engine modules alone.
 SCANNED_AT_LEAST = 44
+# Price-path endings at the cent that OR-2 moves, named by test_the_oregon_price_path_outcomes_that_moved_are_named.
+OR2_ENDINGS_MOVED = 5
 SEEN: Counter[str] = Counter()
 # What this run left to the all-stages run, by name.
 LEFT: set[str] = set()
@@ -642,16 +645,26 @@ class EngineTests(TestCase):
 
 
     def test_the_oregon_price_path_outcomes_that_moved_are_named(self) -> None:
-        """OR1 moves the price-path outcome digest: 8 of 312 endings at the cent, no first shortfall age, no cut year."""
+        """OR1 and OR2 each move the price-path outcome digest: endings at the cent, no first shortfall age, no cut year.
+
+        OR1 moves 8 of 312 endings at the cent, OR2 (whole-dollar chart bases) 5: or-single (both), or-joint (entered)
+        and x-or-single-loss-late-open (both), each by under 5 dollars.
+        """
         recorded_on = baseline.read(baseline.EXAMPLE)['market']['machine']
         if baseline.machine() != recorded_on:
-            self.skipTest(f'the OR1 price paths were recorded on {recorded_on}, not measured on {baseline.machine()}')
-        section = moves.summary()['stages']['OR1']['price_paths']
+            self.skipTest(f'the Oregon price paths were recorded on {recorded_on}, not measured on {baseline.machine()}')
+        for stage, endings in (('OR1', 8), ('OR2', OR2_ENDINGS_MOVED)):
+            with self.subTest(stage=stage):
+                self.oregon_outcomes(stage, endings)
+
+    def oregon_outcomes(self, stage: str, endings: int) -> None:
+        """Hold one Oregon stage's price-path outcomes against the stage before it."""
+        section = moves.summary()['stages'][stage]['price_paths']
         moved: Counter[str] = Counter()
         endings_moved = []
         for name in moves.market_names('price_paths'):
-            old = moves.outcomes_of(moves.market_at('S4c', 'price_paths', name)[0])
-            new = moves.outcomes_of(moves.market_at('OR1', 'price_paths', name)[0])
+            old = moves.outcomes_of(moves.market_at(moves.previous(stage), 'price_paths', name)[0])
+            new = moves.outcomes_of(moves.market_at(stage, 'price_paths', name)[0])
             for place, was in old.items():
                 kind = place.rsplit('.', 1)[1]
                 moved[f'{kind} compared'] += 1
@@ -660,13 +673,13 @@ class EngineTests(TestCase):
                     endings_moved.append(f'{name} {place}: {float.fromhex(was):.2f} -> {float.fromhex(now):.2f}')
                 elif kind != 'end' and was != now:
                     moved[kind] += 1
-        print(f'\nOR1 price paths: outcome digest {section["outcomes_before_sha256"][:8]} -> '
+        print(f'\n{stage} price paths: outcome digest {section["outcomes_before_sha256"][:8]} -> '
               f'{section["outcomes_after_sha256"][:8]}; {len(endings_moved)} of {moved["end compared"]} endings moved '
               f'at the cent; first shortfall ages moved {moved["first_shortfall_age"]}; cut years moved '
               f'{moved["cut_years"]}\n' + '\n'.join(f'  {entry}' for entry in endings_moved))
         self.assertTrue(section['outcome_digest_moved'])
         self.assertEqual((len(endings_moved), moved['end compared'], moved['first_shortfall_age'], moved['cut_years']),
-                         (8, 312, 0, 0))
+                         (endings, 312, 0, 0))
         self.assertEqual((section['statuses_moved'], section['first_shortfall_ages_moved']), (0, 0))
 
 

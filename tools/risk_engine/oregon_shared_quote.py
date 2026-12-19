@@ -15,8 +15,18 @@ tie rule). The statute indexes the unrounded base amount instead; indexing the p
 
 Rounding adds ``INDEX_GUARD`` (one billionth of a dollar) before it rounds, so an amount the
 typed inflation rate means to land on a multiple is not rounded down by float noise
-(5,800 x 1.025 is 5,944.999999999999 as a double). ``risk_engine.oregon_tax`` is the
-reference; the two agree within $0.50, the rounding of that engine's chart bases.
+(5,800 x 1.025 is 5,944.999999999999 as a double).
+
+The chart prints whole-dollar bases, as the Department of Revenue prints them (unit OR-2):
+the base at a floor is the sum of each lower band's tax rounded to the nearest dollar, a
+half up, so the base at each floor is the base below plus that band's rounded tax. Read
+from the year's indexed floors, this reproduces every whole-dollar chart the Department
+printed for 2024 to 2026 (OR-ESTIMATE p.3 and the OR-40 rate charts); the 2025 estimate,
+which prints bases to the nearest ten dollars, is the named misfit
+(docs/decisions/engine-architecture.md, "Oregon chart bases"). ``CHART_ROUNDED`` is the
+Python twin of the table switch "Chart band taxes rounded to the dollar on the indexed
+floors". ``risk_engine.oregon_tax`` is the reference; at a tax index of 1 the two agree
+within float rounding.
 """
 
 from __future__ import annotations
@@ -24,7 +34,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from math import floor, isfinite
 
-from .oregon_indexed_forecast import _SINGLE_TOP
+from .oregon_indexed_forecast import _RATES, _SINGLE_TOP
 
 
 FIRST_YEAR = 2026
@@ -40,6 +50,8 @@ SINGLE_AGE_ADDITION, JOINT_AGE_ADDITION = 1_200, 1_000
 EXEMPTION_LIMIT = 100_000
 LOWER_RATE = .0475
 STEPS = (.02, .02, .0115)  # rate increases at the lower, middle and top breaks
+CHART_RATES = tuple(float(rate) for rate in _RATES)  # the chart's four rates, as the table stores them
+CHART_ROUNDED = True  # each band's tax is rounded to the dollar to make the chart's bases (DoR)
 AGE = 65
 
 
@@ -126,7 +138,54 @@ def price(facts: OregonYearFacts) -> OregonSharedQuote:
     subtraction = min(max(0.0, facts.federal_tax - facts.premium_credit), year.caps[tier])
     agi = facts.federal_agi - facts.taxable_social_security
     taxable = max(0.0, agi - deduction - subtraction)
-    gross = LOWER_RATE * taxable + sum(step * max(0.0, taxable - edge)
-                                       for step, edge in zip(STEPS, (lower, middle, top), strict=True))
+    gross = (LOWER_RATE * taxable + sum(step * max(0.0, taxable - edge)
+                                        for step, edge in zip(STEPS, (lower, middle, top), strict=True))
+             + chart_rounding(taxable, year, filers))
     credit = year.exemption_credit * filers if facts.federal_agi <= EXEMPTION_LIMIT * filers else 0
     return OregonSharedQuote(agi, deduction, subtraction, taxable, credit, max(0.0, gross - credit))
+
+
+def band_roundings(year: OregonAmounts, filers: int) -> tuple[float, float, float]:
+    """Return how far each band's whole-dollar tax lies from its exact tax, for the bands below the three floors.
+
+    Band ``k`` runs from Single floor ``k - 1`` to Single floor ``k`` (0, the lower and middle
+    floors, the top floor) and its tax is ``w = filers * rate * width``, the order the
+    workbook writes it. Its rounding is ``nearest(w) - w`` (a half up, after the guard), the
+    step the chart takes at the floor above the band. All zero when ``CHART_ROUNDED`` is off.
+    """
+    single = (0, *year.single_floors, _SINGLE_TOP)
+    found = []
+    for rate, low, high in zip(CHART_RATES, single, single[1:]):
+        tax = filers * rate * (high - low)
+        found.append(_nearest(tax) - tax if CHART_ROUNDED else 0.0)
+    return found[0], found[1], found[2]
+
+
+def chart_bases(year: OregonAmounts, filers: int) -> tuple[int, int, int]:
+    """Return the chart's whole-dollar bases at the lower, middle and top floors of the return.
+
+    Each is the base below plus the rounded tax of the band between them: the bases the
+    Department of Revenue prints (216 / 678 / 10,618 Single and 432 / 1,357 / 21,237 Joint in 2026).
+    """
+    single = (0, *year.single_floors, _SINGLE_TOP)
+    bases, base = [], 0
+    for rate, low, high in zip(CHART_RATES, single, single[1:]):
+        base += _nearest(filers * rate * (high - low))
+        bases.append(base)
+    return bases[0], bases[1], bases[2]
+
+
+def chart_rounding(taxable: float, year: OregonAmounts, filers: int) -> float:
+    """Return the chart's rounding at ``taxable``: the steps of every floor below it.
+
+    A floor belongs to the band below it (the chart's "not over"), so a step counts only
+    once taxable income is above the floor. 0.0 when ``CHART_ROUNDED`` is off.
+    """
+    if not CHART_ROUNDED:
+        return 0.0
+    edges = (*(floor_ * filers for floor_ in year.single_floors), _SINGLE_TOP * filers)
+    total = 0.0
+    for step, edge in zip(band_roundings(year, filers), edges, strict=True):
+        if taxable > edge:
+            total += step
+    return total
