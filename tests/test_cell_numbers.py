@@ -21,6 +21,9 @@ exact transport keeps -0; and no shipped or compared value may be subnormal
    and refuse a subnormal value, naming its cell, before their file is written.
 6. ``annual.reconcile`` (``held_to_workbook``) refuses a subnormal value on any of its three
    compared sides, naming the side and the cell. It writes no cell, so the -0 rule does not apply.
+7. ``mfs_workbook.py`` (the separate-returns diagnostic) writes its ``Decimal`` amounts through
+   ``CellNumbers``: -0 becomes 0, counted, named and printed; a subnormal amount is refused, naming
+   its cell, before the workbook is saved.
 """
 
 from __future__ import annotations
@@ -28,6 +31,7 @@ from __future__ import annotations
 import math
 import re
 import sys
+from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -41,6 +45,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 
 import engine_parity as parity
+import mfs_workbook
 import package_model
 import risk_workbook
 from author_model import author
@@ -291,6 +296,47 @@ class Reconcile(TestCase):
                              ((1.0, 1.0, LARGEST_SUBNORMAL), 'The results shown')):
             with self.assertRaisesRegex(SubnormalValue, rf'^{side} Healthcare!T6 holds the subnormal number '):
                 self.receipt(*values)
+
+
+class SeparateReturns(TestCase):
+    """7. The separate-returns diagnostic writes ``Decimal`` amounts under both rules."""
+
+    def test_the_rules_hold_for_decimal_amounts(self) -> None:
+        numbers = CellNumbers()
+        written = numbers.cell('MFS Audit!C4', Decimal('-0'))
+        self.assertEqual((written, written.is_signed(), type(written)), (Decimal(0), False, Decimal))
+        for value in (Decimal('0'), Decimal('0.01'), Decimal('-1.5'), Decimal(SMALLEST_NORMAL), Decimal('1E+400')):
+            self.assertEqual(repr(numbers.cell('MFS Audit!C5', value)), repr(value))
+        self.assertEqual(numbers.negative_zeros, ['MFS Audit!C4'])
+        for value in (Decimal('1E-400'), Decimal('-1E-308'), Decimal(LARGEST_SUBNORMAL)):
+            with self.assertRaisesRegex(SubnormalValue, r'^MFS Audit!C6 holds the subnormal number '):
+                numbers.cell('MFS Audit!C6', value)
+        self.assertEqual(numbers.negative_zeros, ['MFS Audit!C4'])
+
+    def test_the_rows_write_negative_zero_as_zero_and_refuse_a_subnormal_amount(self) -> None:
+        book = Workbook()
+        sheet = book.active
+        sheet.title = 'MFS Audit'
+        numbers = CellNumbers()
+        mfs_workbook._rows(sheet, [('Check', Decimal('-0'), Decimal('1.25'), 3, '=B1')], numbers)
+        with TemporaryDirectory() as scratch:
+            path = Path(scratch) / 'rows.xlsx'
+            book.save(path)
+            self.assertEqual(saved_values(path, 'MFS Audit'), {'A1': None, 'B1': '0', 'C1': '1.25', 'D1': '3',
+                                                               'E1': ''})
+        self.assertEqual(numbers.report(), '1 negative zero written as 0: MFS Audit!B1.')
+        with self.assertRaisesRegex(SubnormalValue, r'^MFS Audit!C2 holds the subnormal number '):
+            mfs_workbook._rows(sheet, [('Check', Decimal(1), Decimal('-1E-320'))], numbers)
+
+    def test_the_diagnostic_returns_and_prints_its_count(self) -> None:
+        fixture = ROOT / 'tests' / 'fixtures' / 'mfs_funding_2026.json'
+        with TemporaryDirectory() as scratch:
+            numbers = mfs_workbook.write_mfs_workbook(fixture.read_bytes(), Path(scratch) / 'separate-returns.xlsx')
+        self.assertEqual(numbers.report(), '0 negative zeros written as 0.')
+        source = (ROOT / 'tools' / 'mfs_workbook.py').read_text(encoding='utf-8')
+        self.assertIn('print(numbers.report()', source)
+        for record in ('docs/development/excel-digits.md', 'docs/decisions/engine-architecture.md'):
+            self.assertIn('`mfs_workbook.py`', (ROOT / record).read_text(encoding='utf-8'), record)
 
 
 if __name__ == '__main__':
