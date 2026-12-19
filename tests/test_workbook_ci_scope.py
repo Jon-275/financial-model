@@ -442,7 +442,7 @@ class WorkbookCiMigrationTests(TestCase):
         assert limit is not None
         dispatch, pull_request = int(limit[1]), int(limit[2])
         self.assertEqual(pull_request, 90)
-        # Measured: 48.2 Mac minutes with RISK_ALL_STAGES=1; hosted PR mode ran 1.68x the Mac's 24.2.
+        # Measured: 48.2 Mac minutes with RISK_ALL_STAGES=1; hosted PR mode ran 1.68x the Mac's estimated 24.2.
         hosted_estimate = 48.2 * 1.68
         self.assertGreaterEqual(dispatch - hosted_estimate, 30, (dispatch, hosted_estimate))
 
