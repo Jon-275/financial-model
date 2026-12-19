@@ -54,6 +54,12 @@ builds (`risk_tests`), the published workbook calculations
 no passing `Workbook checks` until a new run. The pull request that
 merges the integration branch into `main` runs all 8: the six core jobs,
 `input_validation` and `inputs_and_healthcare`.
+On a pull request `risk_tests` takes an estimated 24.2 minutes on a Mac
+(the all-stages run less the stage-flag modules) and took 40m41s on
+the hosted runner (run 50440617524), about 1.68 times as long. Release
+qualification (`workflow_dispatch`) sets `RISK_ALL_STAGES=1`, which took
+48.2 minutes on the same Mac, about 81 hosted minutes, so the job's limit
+is 150 minutes then and 90 minutes on a pull request.
 A checkout that fails to match the GitHub event fails the required
 result before any of the full workbook jobs start.
 
