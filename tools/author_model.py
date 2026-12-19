@@ -7,6 +7,7 @@ import sys
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from lxml import etree as E
+from cell_numbers import CellNumbers
 from openpyxl.utils.cell import coordinate_from_string, column_index_from_string
 from workbook_plan import read_plan
 
@@ -23,8 +24,13 @@ def pack(root):
     return E.tostring(root, encoding='UTF-8', xml_declaration=True, standalone=True)
 
 
-def author(plan: dict, destination: Path, *, receipt: bytes | None = None) -> None:
-    """Write the authored OOXML parts and optional inter-stage plan receipt."""
+def author(plan: dict, destination: Path, *, receipt: bytes | None = None) -> CellNumbers:
+    """Write the authored OOXML parts and optional inter-stage plan receipt.
+
+    Every number follows the cell rules (``cell_numbers``): -0 is written as 0 and named in the
+    returned ``CellNumbers``; a subnormal value is refused, naming its cell, before anything is written.
+    """
+    numbers = CellNumbers()
     workbook = E.Element(f'{{{X}}}workbook', nsmap={None: X, 'r': R})
     sheets = E.SubElement(workbook, f'{{{X}}}sheets')
     relationships = E.Element(f'{{{P}}}Relationships', nsmap={None: P})
@@ -68,7 +74,7 @@ def author(plan: dict, destination: Path, *, receipt: bytes | None = None) -> No
                     cell.set('t', 'b')
                     E.SubElement(cell, f'{{{X}}}v').text = str(int(value))
                 elif value is not None:
-                    E.SubElement(cell, f'{{{X}}}v').text = str(value)
+                    E.SubElement(cell, f'{{{X}}}v').text = str(numbers.cell(f'{name}!{address}', value))
         choices = plan.get('list_validations', {}).get(name, ())
         if choices:
             validations = E.SubElement(root, f'{{{X}}}dataValidations', count=str(len(choices)))
@@ -121,9 +127,11 @@ def author(plan: dict, destination: Path, *, receipt: bytes | None = None) -> No
             output.comment = receipt
         for name, data in payloads.items():
             output.writestr(name, data)
+    return numbers
 
 
 if __name__ == '__main__':
     plan_path, destination = map(Path, sys.argv[1:])
     plan = read_plan(plan_path)
-    author(plan.values, destination, receipt=plan.author_receipt)
+    numbers = author(plan.values, destination, receipt=plan.author_receipt)
+    print(numbers.report(), flush=True)

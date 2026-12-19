@@ -11,6 +11,7 @@ from math import floor, isfinite
 from types import MappingProxyType
 from typing import Any
 
+from cell_numbers import refuse_subnormal
 from filing_profile import PROFILE_ROW
 from payroll_policy import PayrollReturnQuote
 from state_policy import FLORIDA_POLICY
@@ -891,6 +892,9 @@ def held_to_workbook(saved_years: Sequence[Any], held: Sequence[Any], shown: Seq
         ):
             for column, calculated in result.audit[sheet].items():
                 saved = expected[column]
+                cell = f'{sheet}!{column}{source.row}'
+                refuse_subnormal(f"The workbook's saved {cell}", saved)
+                refuse_subnormal(f'The results shown {cell}', calculated)
                 gap = abs(calculated - saved)
                 apart += gap > tolerance
                 apart_delta = max(apart_delta, gap)
@@ -898,13 +902,14 @@ def held_to_workbook(saved_years: Sequence[Any], held: Sequence[Any], shown: Seq
                     unmeasured += 1
                     continue
                 value = cents[sheet][column]
+                refuse_subnormal(f"The run under the workbook's own requests {cell}", value)
                 walk_values += 1
                 step = abs(calculated - value)
                 if step > tolerance:
                     walk_differing += 1
                     moved = True
                 if step > walk_delta:
-                    walk_delta, walk_cell = step, f'{sheet}!{column}{source.row}'
+                    walk_delta, walk_cell = step, cell
                 delta = abs(value - saved)
                 if position >= prefix:
                     later += 1
@@ -914,7 +919,7 @@ def held_to_workbook(saved_years: Sequence[Any], held: Sequence[Any], shown: Seq
                 comparisons += 1
                 max_delta = max(max_delta, delta)
                 if delta > tolerance:
-                    discrepancies.append(f'{sheet}!{column}{source.row}')
+                    discrepancies.append(cell)
         walk_years += moved
         if moved and walk_first is None:
             walk_first = source.year

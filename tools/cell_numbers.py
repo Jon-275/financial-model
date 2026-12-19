@@ -21,26 +21,36 @@ from __future__ import annotations
 
 import sys
 from dataclasses import dataclass, field
+from decimal import Decimal
 from math import copysign, isfinite
+from typing import TypeVar
 
 SMALLEST_NORMAL = sys.float_info.min
+Number = TypeVar('Number', float, Decimal)
 
 
 class SubnormalValue(ValueError):
     """A shipped or compared value is a subnormal number, which a cell holds as 0."""
 
 
-def is_subnormal(value: float) -> bool:
-    """True for a finite value other than zero whose magnitude is below the smallest normal double."""
+def is_subnormal(value: float | Decimal) -> bool:
+    """True for a finite value other than zero whose magnitude is below the smallest normal double.
+
+    A ``Decimal`` is compared exactly, so one a cell would hold as 0 (``Decimal('1E-400')``) is caught too.
+    """
+    if isinstance(value, Decimal):
+        return value.is_finite() and not value.is_zero() and value.copy_abs() < SMALLEST_NORMAL
     return isinstance(value, float) and isfinite(value) and value != 0 and abs(value) < SMALLEST_NORMAL
 
 
-def is_negative_zero(value: float) -> bool:
-    """True for -0.0 only."""
+def is_negative_zero(value: float | Decimal) -> bool:
+    """True for -0.0 and ``Decimal('-0')`` only."""
+    if isinstance(value, Decimal):
+        return value.is_zero() and value.is_signed()
     return isinstance(value, float) and value == 0 and copysign(1.0, value) < 0
 
 
-def refuse_subnormal(where: str, value: float) -> None:
+def refuse_subnormal(where: str, value: float | Decimal) -> None:
     """Raise ``SubnormalValue`` naming ``where`` when ``value`` is subnormal."""
     if is_subnormal(value):
         raise SubnormalValue(f'{where} holds the subnormal number {value!r}. Excel holds it as 0 in a cell, so no '
@@ -53,12 +63,12 @@ class CellNumbers:
 
     negative_zeros: list[str] = field(default_factory=list)
 
-    def cell(self, where: str, value: float) -> float:
+    def cell(self, where: str, value: Number) -> Number:
         """The value to write in the cell ``where``: -0 becomes 0 (counted and named); a subnormal is refused."""
         refuse_subnormal(where, value)
         if is_negative_zero(value):
             self.negative_zeros.append(where)
-            return 0.0
+            return abs(value)
         return value
 
     def text(self, where: str, value: float) -> str:
