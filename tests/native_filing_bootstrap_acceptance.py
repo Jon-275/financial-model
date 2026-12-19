@@ -18,6 +18,8 @@ from irmaa_return_history_acceptance import COMMON, build
 from native_bootstrap import MarketTapeReceipt, _read_plan, compare_filing_candidate, read_filing_candidate
 from native_capture import CAPACITY, FIRST, LAST, SHEET, SIGNATURE
 from native_funding_paths import DATA_SHEET, FIRST_ROW, LAST_ROW
+from risk_engine.annual import reconcile
+from risk_engine.native_annual import NativeAnnualModel
 from risk_engine.paths import ReturnPath
 from workbook_recalc import recalculate
 from xlsx_acceptance import prepare_xlsx
@@ -70,6 +72,13 @@ def verify_report(source: Path, output: Path, original_digest: str, *, pairs: in
     # The years from the first brokerage sale with a yield are counted as known H2 differences, not compared.
     assert result['base_values_compared'] + result['base_known_h2_values'] == 96 * (end_age - 62)
     assert result['base_known_h2_years'] * 96 == result['base_known_h2_values']
+    # Until unit K-5 the base years are held to the engine under the workbook's own cent requests, and what
+    # the whole-dollar walk moves is counted over every audited value of every base year.
+    assert result['base_held_to'] == 'cent requests'
+    assert result['base_known_walk_values'] == 96 * (end_age - 62)
+    assert type(result['base_known_walk_values_differing']) is int
+    assert 0 <= result['base_known_walk_values_differing'] <= result['base_known_walk_values']
+    assert (result['base_known_walk_max_difference'] > 0.01) == (result['base_known_walk_values_differing'] > 0)
     # The stress years past the plan's last age are computed from entered inputs with no second
     # recalculation, so none is compared with Calc: the receipt says zero and counts those years
     # (codes 2203, 2204 and 2205 run to ages 100, 105 and 105).
@@ -89,6 +98,27 @@ def verify_report(source: Path, output: Path, original_digest: str, *, pairs: in
     funding = result['cells'][DATA_SHEET]
     funding_ids = {funding[f'A{row}'] for row in range(FIRST_ROW, LAST_ROW + 1)}
     assert len(funding_ids) == 3 and funding_ids.issubset(range(1, pairs + 1))
+
+
+# The receipt's base fields and the reconcile figure each one carries.
+BASE_FIELDS = ('years', 'values_compared', 'first_yielding_sale_year', 'known_h2_years', 'known_h2_values',
+               'known_h2_values_differing', 'held_to', 'known_walk_values', 'known_walk_values_differing',
+               'known_walk_max_difference')
+
+
+def verify_base_fields(result: dict[str, object], saved: Path) -> None:
+    """Reconcile the same plan here and require each base field of the receipt to be that figure."""
+    candidate = read_filing_candidate(saved)
+    assert candidate.scenario.digest == result['scenario_digest']
+    model = NativeAnnualModel(candidate.scenario)
+    found = reconcile(model, model.run(model.baseline_returns, audit=True))
+    for name in BASE_FIELDS:
+        assert type(result[f'base_{name}']) is type(found[name]) and result[f'base_{name}'] == found[name], (
+            name, result[f'base_{name}'], found[name])
+    print(f'PASS {len(BASE_FIELDS)} base fields equal a second reconciliation of the same plan: '
+          f'{found["values_compared"]:,} values held, H2 {found["known_h2_values_differing"]:,} of '
+          f'{found["known_h2_values"]:,} differ, the walk moves {found["known_walk_values_differing"]:,} of '
+          f'{found["known_walk_values"]:,} (largest {found["known_walk_max_difference"]:.2f}).', flush=True)
 
 
 def verify(draft: Path, root: Path, office: str, pairs: int = 100) -> None:
@@ -120,6 +150,7 @@ def verify(draft: Path, root: Path, office: str, pairs: int = 100) -> None:
     calculated.mkdir()
     saved = recalculate(source, calculated, root / 'saved-profile', office, 600)
     assert read_filing_candidate(saved).filing_identity == ('Single', 'MFJ', 'Single', 2025, 2026)
+    verify_base_fields(report, saved)
     reject(lambda: _read_plan(saved), 'Build the native template')
     reject(lambda: read_filing_candidate(fresh_risk_workbook()), 'v3 filing candidate')
     stale = root / 'stale.xlsx'

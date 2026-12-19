@@ -35,7 +35,7 @@ Code references are to the repository at the time of writing. Line numbers will 
 - The base plan recalculates when the user presses Calculate. A banner shows when results are out of date.
 - VBA and Python results must be exactly equal, bit for bit, on every compared field, when both run on the same host in the same job.
 - The shipped example values are written by the Python engine on the owner's Mac. They cover the base plan only. Market results ship empty, so release rule R1 is unchanged.
-- A nightly full-parity run in CI, on the integration branch only, is approved. The workflow does not have the schedule trigger yet.
+- A nightly full-parity run in CI, on the integration branch only, is approved. It is built as `.github/workflows/nightly-parity.yml` and first runs after the release merge puts that file on `main`.
 - Excel for Mac is the tested platform, and the documentation will say so. No Windows machine is available. A trial participant will test v1.8 on Windows after release.
 
 **Follows from spike S3, to be confirmed on the CI image**
@@ -82,7 +82,7 @@ Code references are to the repository at the time of writing. Line numbers will 
 - How Excel writes and parses 17-digit text has not been measured. A value Excel saves on the owner's Mac may not match a LibreOffice-built file bit for bit.
 - Undo after a macro write was observed in Excel for Mac with the typed edit and the macro write on different sheets. The same-sheet case and Windows Excel were not tested.
 - The 30 s budget has no test, and no jump-heavy plan has been timed in VBA.
-- The workbook's Oregon table still prices the Legislative Revenue Office figures. The owner chose the Department of Revenue figures, so two table differences stay open until the Oregon fix. A third is open as well: the planner prices the joint chart's second base tax at 432.25, and the chart prints 432.
+- The saved v1.7.0 workbook's Oregon table still prices the Legislative Revenue Office figures. Since unit OR-1 the table the source writes and the Python engine price the Department of Revenue figures; the two table differences close when the release rebuilds the workbook. A third is open as well: the saved workbook prices the joint chart's second base tax at 432.25, and the chart prints 432. Since unit OR-2 the source table and the Python engine price 432 (row 407); the difference closes with the same rebuild.
 - Much of the engine was not ported in the spikes: state tax, Marketplace credit, stresses, policy indexing and path construction. [The full list is below](#not-yet-proven).
 
 ## Owner decisions
@@ -109,6 +109,7 @@ These are settled. Later units do not reopen them.
 | CI, nightly run | A scheduled nightly full-parity run is approved, on the integration branch only. | December 15, 2026, after the review |
 | Windows | No Windows machine is available for testing. A trial participant will test v1.8 on Windows when it is released. The documentation says that Excel for Mac is the tested platform and that Windows is untested until that trial. | December 15, 2026, after the review |
 | Integration branch | The branch `integration/1.8.0` is not renamed. | December 15, 2026 |
+| Money-input cap | Both engines refuse any money input above 1e12 dollars in size, or not a number, with one named status, `InputAboveCap`. Exactly 1e12 is admitted. No plan in any population may move. The Python side reads it in `tools/risk_engine/money_cap.py`; the VBA side lands with K-4. | December 16, 2026, round 3 |
 
 The decisions made after S8 are decided but not yet proven. S8's walk and its enumerator both put jump cents on the discretionary request, and both required a margin of exactly zero or more. Neither new rule has been run against enumeration. [Both are listed as gaps](#not-yet-proven).
 
@@ -118,7 +119,7 @@ The decisions made after S8 are decided but not yet proven. S8's walk and its en
 
 **The time budget is the owner's.** The lead proposed to drop the plan's target of a median of 8 quotes or fewer and to budget by time. The owner then set the time budget at 30 seconds. The owner's decision names a time and no quote count. Quote counts stay in this record as evidence. [See the budgets](#revised-budgets).
 
-**The nightly run still needs its trigger.** The approval does not add it. [See what CI needs](#what-ci-needs-that-it-does-not-have).
+**The nightly run is built and waits for `main`.** Its workflow has the schedule trigger, but GitHub starts a schedule only from the default branch's copy of the file. The lead ruled on December 17, 2026 that it ships with the release merge. [See what CI needs](#what-ci-needs-that-it-does-not-have).
 
 Three rule decisions were made the same day. They belong to later fix units and are listed here only so they are on record: audit item C1 is settled as "shortfall" (the spike notes say no more than that), a Social Security claim age below 62 is rejected, and the benefit cell shows cash received.
 
@@ -131,6 +132,66 @@ Three inputs to later units were settled the same day, after the review. Each is
 | Oregon's 2026 standard deduction and exemption credit use the Department of Revenue figures, 5,800 and 260 dollars. The Legislative Revenue Office's figures, 5,820 and 263, are not used. | The Oregon law table and its fixtures |
 
 These settle the HSA and Medicare questions that an earlier revision of this record listed as open with the owner.
+
+### Oregon indexing basis (unit OR-1)
+
+On 2026-12-17 the owner set how the Department of Revenue figures are carried forward. The planner prices
+every indexed Oregon amount from the Department of Revenue's estimated 2026 figure (OR-ESTIMATE 2026 p.3), not
+from the statutory base amounts at an assumed CPI:
+
+- The anchors are the deductions 2,900 Single and 5,800 Joint, the exemption credit 260, the Single chart floors
+  4,550 and 11,400 (125,000 is not indexed), and the federal-tax subtraction caps 8,750, 7,000, 5,250, 3,500,
+  1,750 and 0. Each later year's amount is the anchor times the plan's tax index.
+- Deductions round down to 5 dollars, floors and caps down to 50, and the credit to the nearest dollar with a
+  half rounding up. ORS 316.085(3)(b) names no tie rule; half up is the planner's choice. Floors never fall
+  below 2026 and stop at 125,000 a filer.
+- A guard of 1e-9 dollars is added before each rounding, so a typed rate gives the amount its decimal value
+  means: 5,800 x 1.025 is 5,944.999999999999 in binary, and the guard makes it 5,945. With the guard, every
+  amount for every typed rate from 0.00% to 10.00% in steps of 0.01% and every year to 2105 equals the exact
+  decimal amount (790,790 amounts, `tests/test_oregon_dor_basis.py`).
+- Drift from the statute is a named planning assumption: the statute indexes from its own base years by the
+  CPI, so a future Department of Revenue figure may differ from the anchor times the plan's index. With H the
+  year's tax index, the drift is bounded:
+  - deduction: the Department's unrounded figure lies in [5,800, 5,805) Joint and [2,900, 2,905) Single, so
+    the planner's deduction is low by under 5 x H (2.5 x H Single), and the tax is high by under 0.495 x H;
+  - floors: the unrounded floors are 4,566.52 and 11,416.31, so the planner's floors are low by under
+    16.53 x H + 50, and the tax is high by under 0.02 x (16.53 x H + 50) per floor per filer;
+  - caps: the unrounded caps are 8,765.22 down to 1,753.04, so the caps are low by under 15.22 x H + 50
+    (3.05 x H + 50 for the 1,750 cap), and the tax is high by under 0.099 x that when the cap binds;
+  - credit: the Department's unrounded credit lies in [259.5, 260.5), so the credit is off by under 0.5 x H
+    per filer, either way.
+
+This supersedes the A8 example requests of 722 and 53 dollars: on this basis they are 733 and 64.
+
+### Oregon chart bases (unit OR-2)
+
+The Department of Revenue prints its rate charts with whole-dollar bases. Since unit OR-2 the planner does the
+same: each band's tax on the year's floors is rounded to the nearest dollar, a half up after the 1e-9 guard, and
+the base at a floor is the base below it plus that band's rounded tax. In 2026 this gives 216 / 678 / 10,618
+Single and 432 / 1,357 / 21,237 Joint, the printed OR-ESTIMATE 2026 bases. The tax then steps at a floor by the
+rounding of the band below it (at most half a dollar a band), and the band below owns the floor (the chart's "not
+over"). `oregon_shared_quote.chart_bases` holds the rule; table row 407, "Chart band taxes rounded to the dollar on
+the indexed floors", switches it on in the workbook for Oregon only.
+
+The rule was read off the Department's own charts (step V0; sources in `tests/reference/law_verification.json`
+rows 35 to 38, held by `tests/test_oregon_dor_chart.py`). It reproduces 20 of the 26 figures printed on the
+OR-ESTIMATE 2024 and 2026 charts and the 2024 and 2025 OR-40 rate charts. No single rule fits all six charts, so
+by the lead's ruling of 2026-12-17 it is the closest-fitting rule, kept as a named planning assumption. Its misfit
+is counted and named: the six bases of the OR-ESTIMATE 2025 charts, which are printed to the nearest ten dollars
+on estimated floors (11,050 and 22,100; the final floors are 11,100 and 22,200). The rule's bases on those floors
+round to the printed tens. Rounding the exact cumulative tax once misses more: 18 figures half up, 15 half down,
+16 half even.
+
+Two named approximations of the return remain:
+
+- Form OR-40 prices taxable income under 50,000 from tax tables in bands of 100 dollars: the chart at the band's
+  midpoint, rounded to the dollar (every entry of the 2024 and 2025 tables, both columns, 502 rows each; printed
+  by the V0 command in `tests/oregon_chart_v0.py`). The planner prices every income from the chart, so its tax
+  differs from the table by at most half a band times the rate plus half a dollar, 50 x 8.75% + 0.50 = 4.875
+  dollars.
+- Form OR-40 restarts the 8.75% band at 50,000 with a whole-dollar tax there (4,073 Single in 2024). The planner
+  reads the band from its floor, so above 50,000 its tax differs by that one rounding, at most 0.50 (the printed tax
+  less the planner's: 2024 -0.375 Single and +0.25 Joint, 2025 +0.25 and +0.50; `tests/test_oregon_dor_chart.py`).
 
 ## What changes for users
 
@@ -234,7 +295,7 @@ What follows for the engine:
 
 None of this was built in the spikes. The tooling was built afterwards, and then the six engine modules as a skeleton:
 
-- `tools/vba_modules.py` lists the six engine modules and the three harness modules, each with its file and where it may run. All nine have a source file, and none is marked as not written. One harness module, `ParityLoader`, names the engine's kernel modules and is installed only beside them. The other two compile and run without the engine.
+- `tools/vba_modules.py` lists the engine modules and the harness modules, each with its file and where it may run: six skeleton modules and three harness modules at first, and since K-3 the facts modules `EngineFactFields` (the generated constants), `EnginePlan`, `EngineFacts` and `EnginePolicy` and the harness module `ParityFacts` too: ten engine modules and four harness modules. Every listed module has a source file, and none is marked as not written. Two harness modules, `ParityLoader` and `ParityFacts`, name the engine's kernel modules and are installed only beside them. The other two compile and run without the engine.
 - `tools/package_macro.py` packages the engine list beside the runner when its caller passes `engine=True`, and `verify_project` then requires each module to equal its own source and to pass the port-rule lint. The default is unchanged: the runner alone. The flag is never read from the workbook, so a workbook that carries an engine module fails the default audit.
 - The lint refuses a public name that two modules declare and an identifier spelled with two casings, since Excel keeps one casing per project. The old runner's five casing findings are counted and left out. Any other finding in the old runner is refused.
 - The packaging tests use two sample modules. The skeleton tests package the six engine modules beside the runner into a fixture workbook (`tests/engine_fixture_workbook.py`). The product workbook holds no engine module, and `test_engine_skeleton` fails if one appears there. Excel for Mac opened and ran an earlier commit's fixture workbook. [The skeleton results say what has run](#skeleton-results).
@@ -525,7 +586,7 @@ What S8 added, on real state and Marketplace quotes:
 - **Check the left limit at every piece end.** The engine compares the value just after the end of a piece with the piece's own prediction. A difference above `1e-6` is either a jump or a missed rule change. The engine then takes the value just before the end. If that matches the prediction, the knot is a jump and its cents become legal requests. If it does not, a rule change was missed and the year returns `Needs review`.
 - **Jumps go both ways.** Most jumps lower the margin. Two kinds raise it. Entry to the Marketplace credit at 100% of the poverty line raised the margin by 9,104 to 10,558 dollars in the base years of the Texas Marketplace scenario, and by 23,114 to 25,513 dollars in the Missouri one. Missouri's chart tax, rounded at each bracket floor, jumps by −0.43 to +0.87 dollars. A failing piece does not end the walk; a later piece may pay.
 - **A quadratic piece needs both roots.** The requests that pay on a quadratic piece can form two separate ranges. S8 solved the Marketplace pieces in closed form with both roots. It needed no bisection.
-- **Some cases stay outside the walk.** Owned brokerage and Missouri at-par are not walked. The engine sends them to `Needs review`.
+- **Some cases stay outside the walk.** Owned brokerage and Missouri at-par are not walked. The engine sends them to `Needs review`. (Superseded in P-5: they are walked with the registered constant-tax shape; see [the walk as built](#the-walk-as-built-p-5).)
 
 **"Just before" and "just after" have a fixed size.** A value just after a point is read `1e-6` dollars of draw beyond it. A value just before is read `1e-6` dollars of draw short of it. This is the probe offset. It is the value S8 used. If two rule changes lie closer together than the probe offset, the year returns `Needs review`. The probe offset is a [search tolerance](#search-tolerances).
 
@@ -546,14 +607,14 @@ Each engine computes amounts with these floating-point formulas and no others:
 | Amount | Formula |
 | --- | --- |
 | Zero discretionary | `d = M` |
-| Whole-dollar candidate | `d = M + n`, for a whole number `n` of 1 or more, while `d` is at most `M + C` |
+| Whole-dollar candidate | `d = n`, a whole number of dollars above `M` and at most `M + C` (owner ruling of December 16, 2026, round 3: whole dollars of the total draw; the earlier rule was `d = M + n`) |
 | Cutoff edge | `d = k / 100`, for a whole number `k`. It is computed directly. It is never computed as `M` plus a discretionary amount. |
 | Exhaustion point | The account amount as the engine computes it. It may carry cents. |
 | Discretionary request, for reporting only | `d - M` |
 
 - An edge must lie above `M` and at or below `M + C`. An edge outside that range is dropped.
 - `Funding_Detail` records both the total draw and the discretionary request.
-- Whole dollars apply to the discretionary request, not to the total draw. In the Texas Example, 1,515 draw years have a mandatory amount with cents, so the two readings differ (reported by the run; output not kept).
+- Whole dollars apply to the total draw (owner ruling of December 16, 2026, round 3): the forced distribution is legal at its exact amount, then whole dollars of the total. This replaces the earlier rule that whole dollars apply to the discretionary request. In the Texas Example, 1,515 draw years have a mandatory amount with cents, so the two readings differ (reported by the run; output not kept).
 
 Why edges are computed directly. In floating point, `M + (k / 100 - M)` is not always `k / 100`. A check of 200,000 random amounts found a difference in 4 to 5 percent of them. An edge that misses its cent by one bit can land on the wrong side of a jump. Oregon's cutoffs are whole-dollar limits on federal AGI, so a jump that falls exactly on a cent is normal there. A jump at an Oregon cutoff was worth 270 to 726 dollars of margin in the S8 base years.
 
@@ -652,9 +713,9 @@ They are noise thresholds for the search: each sits between floating-point error
 
 | Tolerance | Value | What it does |
 | --- | --- | --- |
-| Piece end | `1e-7` dollars of draw | A legal request this close to the end of a piece is not predicted from the piece. It is priced with the full quote. |
+| Piece end | the reprice threshold, as a distance of draw (`1e-6`, or 8 units in the last place of the year's scale when larger) | A legal request this close to the end of a piece is not predicted from the piece. It is priced with the full quote. |
 | Predicted margin | `1e-6` dollars | A request whose predicted margin is at least `-1e-6` is a candidate. The full quote then decides. The same number bounds the move down in step 6. |
-| On a cent | `1e-7` dollars of draw | A jump this close to a whole cent of the total draw counts as on that cent. The side is decided by pricing the full quote there. |
+| On a cent | the reprice threshold, as a distance of draw | A jump this close to a whole cent of the total draw, inside the draw range, counts as on that cent (`cent_of`). The side is decided by pricing the full quote there. A cent above capacity or below the forced distribution is never priced. |
 | Jump | `1e-6` dollars | A difference above this between the value after a piece end and the piece's prediction is a jump or a missed rule change. |
 | Probe offset | `1e-6` dollars of draw | The distance used for "just before" and "just after" a point. |
 
@@ -669,6 +730,23 @@ Both engines use the same five values. A change to any of them is a change to th
 | Reprice | The repriced margin of a predicted request differs from the prediction by more than one cent | 4.4e-11 | 1.3e-10 |
 
 A failed check means a rule change was missed. All three ran on every walk in S6, in S8's walked years and in S8's forced tests. All three are kept. S6 had no jumps, so its piece-end check needed no left limit. The midpoint probe costs one more full quote per piece. Its CI threshold, and whether production runs it on every walk, are set with the probe test (plan unit H3-2).
+
+### The walk as built (P-5)
+
+`tools/risk_engine/funding_direct.py` differs from the design above in these ways. Each is named in the P-5 pull request.
+
+- **Whole dollars of the total draw**, per the owner ruling of December 16, 2026 (round 3). See [the priced coordinate](#the-priced-coordinate).
+- **On a cent.** A jump is on a cent when its piece end lies within the reprice threshold (as a distance) of a whole cent `k / 100`, compared in exact fractions (`cent_of`, `edge_pair`): a knot the rules put on a cent can arrive a rounding error off it, and most cents have no double. The walk then prices the full quote at that cent and compares it with the piece's prediction there within the reprice threshold to decide which side owns the cent, so the two listed cents are the last cent before the jump and the first after it (invariant I13, fix of H3-2's W3: the Marketplace band step on $27,442.00 arrived at $27,442.000000000007, and the walk, reading it as between $27,442.00 and $27,442.01, passed the paying $27,441.99 and funded $27,683). A cent outside the draw range (above capacity or below the forced distribution) is no cent a knot sits on: it has no account split, so it is never priced and the knot is read between cents (`cent_of(at, near, low, high)`). A real jump at capacity owned by the right makes capacity itself a paying request the last piece does not predict; the walk funds capacity there instead of sending the year to review. 9 of 622 edges over the recorded years are on a cent, as before: no recorded knot lies a rounding error off a cent.
+- **No left-limit probe; only real jumps list cents.** The walk reads where a jump may be from the schedules' declared rule changes, not from a probe just before the piece end. At such an end it lists the two cents only where the margin itself jumps: the value just after the end (the next piece's start, or the plain margin at capacity) differs from the ending piece's prediction by more than the reprice threshold (invariant I11, fix of H3-2's W2). A rule step that leaves the margin continuous, such as a cap that does not bind, lists nothing. Over the recorded years the walk meets 898 declared jumps: 622 jump, 219 are flat and 57 are never judged, because the walk funds inside the piece below the cents they could list. A rule change the schedules leave out is caught only where the walk reprices with the full quote (below).
+- **Step 4 as built.** A failing candidate inside its piece is compared with the piece's prediction: more than the reprice threshold apart is `Needs review` (`MissedKnot`); within it is a near tie, counted, and the next legal request is priced. A failing prediction closes the piece's paying window only where the piece does not rise at the candidate; on a rising piece the candidate sits on the root and rounds below the paying line, so it is a near tie too (invariant I12, fix of H3-2's W1). There is no once-per-piece limit; the step budget (600 local quotes a pass) bounds the walk, and a next legal request that does not advance is `Needs review` (`NoProgress`). No recorded year had a near tie.
+- **Step 5 and 6 as built.** A paying candidate inside its piece is compared with the prediction too. A request below that pays by at most the reprice threshold is a move down, once and counted; one that pays by more, or a second move, is `Needs review`. No recorded year moved down; constructed tests fire both.
+- **Step 7 as built.** Every best-failed candidate inside its piece is compared with the piece's prediction, so a rule the schedules left out reaches review in an Unfunded pass as well.
+- **The reprice threshold** is `max(1e-6, 8 units in the last place of the year's scale)`, the scale being the largest of capacity, cash income and required spending; one number for steps 4 to 7, the on-a-cent test and the real-jump test of I11. It defines a real jump: the test-side enumerator, the synthetic reference and K-5's port use this threshold (8 last places, not the 64 the adjacent-cent detection of the H3-1 inventory test uses). It is `1e-6` in every recorded year; at the $1e12 input cap (cash needs up to about $3e13) it keeps a correct walk out of review.
+- **No staircase.** Each California exemption step is walked as its own jump (`staircase_runs` stays 0). Over every recorded year that draws or is Unfunded, California forecast years take a median of 6 quotes and at most 52 (x-ca-single-high-conv 2042), above v1.7's 51. The maxima by state are pinned in `test_risk_funding_direct.QUOTES_BY_STATE`.
+- **`LegacyGrid`, `funding_requirements`, `tax_floor`, the states' `search_boundaries` and the S3 cent search** live in one transitional module, `tools/risk_engine/workbook_cent_requests.py`, which only `annual.reconcile` calls (to hold the workbook, see "Held to the cent run" below) and unit K-5 deletes. No shown result comes from it (an isolation test holds that); `tests/funding_s3.py` re-exports it for the stage engines.
+- **Counters.** Each year's result carries each pass's counters, and a path adds them up (`PathResult.walk`). `test_risk_funding_direct.CounterTests` and `MarketPathTests` print them for the base plans, the 312 price paths and the 33 stress codes, and name each year paid inside the `-1e-9` allowance (one price-path year).
+
+**What the walk can detect.** A rule the schedules do not describe is seen only where it changes the margin at a point the walk reprices with the full quote: a candidate, the request below it, a listed point (an exhaustion point or an edge cent), or a best-failed candidate inside its piece. On recorded years (`test_risk_funding_direct.InjectionTests`), a step down, a step up and a kink either way before the root of a Funded year are each sent to review, and so is a step that makes a dollar of an Unfunded year pay. Not detected: a bump over a few dollars before the root, which the walk never reprices (the answer is then wrong), and a rule that starts after the last repriced point of an Unfunded pass (the verdict stays right). The midpoint probe of plan unit H3-2 is the check for these.
 
 ### The oracle
 
@@ -736,8 +814,8 @@ The forced-test counts in this table are totals. [Their split by law is below](#
 | Jump at a cutoff | Check the left limit. Record both sides. The cent edges are legal requests. | Exercised in S1 and, on real state and Marketplace quotes, in S8: 677 forced tests met a jump and 31 answers sat on a jump cent. No walked year had its answer on a jump cent. Python only, with discretionary cents. Not run with cents of the total draw. |
 | Run of equal steps (California exemption credit) | Treat as one staircase and solve the first paying step as an arithmetic progression | The staircase method is not exercised. S8 walked each step as its own jump. That was correct but slow: 27 to 32 jumps a year, in the 16 base years that reached the staircase. |
 | Smooth rule with no reliable inverse | Bounded bisection on legal-request indices, only after proving the piece is monotonic. Never across a jump. | Unused so far. No such rule is registered, and S8 needed none. |
-| Owned brokerage, and Missouri at-par | Outside the walk. `Needs review`. | Not walked in any spike. S8 sent them to `Needs review` before walking. |
-| Unknown shape, missing schedule or step budget exhausted | `Needs review`, naming the rule, year, piece and pass | Exercised in S1 (a cubic). No S8 year returned it. |
+| Owned brokerage, and Missouri at-par: the constant-tax shape | Rule: the quote is priced in exact decimals by owner and its tax does not move with the draw over the whole range, so the margin is `zero + d`, slope exactly 1. Domain: `0` to the pool's value. Proof, checked on every walk: the first account's exhaustion point and capacity each reprice to `zero + d` within the reprice threshold, and so must the paying candidate; otherwise `Needs review` (`ConstantTax`). Bound: at most 6 plain quotes a pass (zero, both ends, the candidate, one near tie, the request below and one move down). Tests: `test_risk_shared_missouri_owned_quote`, `test_risk_owned_brokerage_annual`. | Built in P-5 (`funding_direct._constant`). No recorded year reaches it (counter `constant_tax` 0 over all 2,169 recorded years and 312 price paths); only the hand tests do. |
+| Unknown shape, missing schedule or step budget exhausted | `Needs review`, naming the rule, year, piece and pass | Exercised in S1 (a cubic). No S8 year returned it. In P-5 the schedules' own `NeedsReview` (an undeclared measure, a term above degree two, a missing schedule) becomes `UnknownShape`, and the run stops at that year holding the years before it (`test_risk_funding_direct.ReviewTests`). The owner decided on December 17, 2026 that the earlier years are shown and the later ones withheld with a message; the workbook's base-plan runner does that in unit K-6. Until then the Python risk run saves nothing from such a run, so a prior report stays as it was. |
 
 ### Jump sources
 
@@ -747,12 +825,13 @@ S8 found these jumps on the real Python quote. The files are in `tools/risk_engi
 | --- | --- | --- | --- |
 | Federal | Marketplace eligibility cliffs at 100% and 400% of the poverty line | `tax.py:193` | The jump at 100% is upward. |
 | Federal | First Marketplace contribution band | `tax.py:196` | The other bands are continuous only if the table's rates meet at each band edge. That depends on the table data, so the left-limit check must stay. |
-| California | Exemption-credit steps | `state_quote.py:238-239` for the forecast credit, `california_exemption.py:70-90` for the dated credit | AGI is rounded half up to a dollar first. Step `k` therefore starts at the threshold plus `k` times the interval plus 0.50 dollars. The value at that amount belongs to the higher step. The steps are not at round multiples of 2,500. The spike reached this rule through a hand-written hook and logged it at the state call, `tax.py:349`. |
+| California | Exemption-credit steps | `state_plain.py:59-60` for the forecast credit (the plain state arithmetic, a test-side oracle since stage S3), `california_exemption.py:70-90` for the dated credit | AGI is rounded half up to a dollar first. Step `k` therefore starts at the threshold plus `k` times the interval plus 0.50 dollars. The value at that amount belongs to the higher step. The steps are not at round multiples of 2,500. The spike reached this rule through a hand-written hook and logged it at the state call, `tax.py:349`. |
 | Missouri | Chart tax, rounded at each bracket floor | `missouri_shared_quote.py:70` | Jumps go both ways: −0.43 to +0.87 dollars in the S8 base years. |
 | Missouri | Whole-percent owner share on a combined return | `missouri_tax.py:123` | 749 jumps in walked years, of −0.47 to −15.98 dollars in the base years. |
 | Missouri | Federal-tax deduction tiers | `missouri_tax.py:147` | 69 jumps in walked years. |
-| Oregon | Exemption-credit cutoff | `oregon_shared_quote.py:96` | A whole-dollar limit on federal AGI. The value at the limit belongs to the lower side. |
-| Oregon | Cap tiers of the federal-tax subtraction | `oregon_shared_quote.py:89` | Whole-dollar limits on federal AGI, doubled on a joint return. |
+| Oregon | Exemption-credit cutoff | `oregon_shared_quote.py:144` | A whole-dollar limit on federal AGI. The value at the limit belongs to the lower side. |
+| Oregon | Cap tiers of the federal-tax subtraction | `oregon_shared_quote.py:137` | Whole-dollar limits on federal AGI, doubled on a joint return. |
+| Oregon | Chart floors, since unit OR-2 | `oregon_shared_quote.py:141-143` | The chart's bases are whole dollars, so the tax steps at a floor by the rounding of the band below it, at most half a dollar. The value at the floor belongs to the lower band. In 2026: -0.25 and +0.25 at the joint 9,100 and 22,800 floors, -0.125 and -0.375 at the Single 4,550 and 11,400 floors, none at the top floor. |
 | Kansas | None found | | This rests on 8 base years and the forced tests built from them. The Kansas cases ran no market paths. |
 | Texas | None found in state tax. Florida was skipped as identical to Texas. | | |
 
@@ -780,6 +859,7 @@ VBA results must equal Python results exactly.
 9. **Random draws are gated on the 32-bit words,** not on the normal draws. The normal draws depend on the host's math library.
 10. **Text is not evidence.** One of 16 generator dump files differed between Excel and Python only in how `CStr` printed a number. Compare numbers through the exact transport.
 11. **Margins near zero are counted, not tolerated.** Both engines apply the `-1e-9` rule for paying and must report the same count of such cases. The enumeration oracle applies the same rule, or counts and names the cases where a strict oracle differs. No parity check may apply any other tolerance to a margin.
+12. **No shipped or compared value is subnormal, with one named exception.** Excel for Mac holds a subnormal number (magnitude below 2.2250738585072014e-308) and negative zero as 0 in a cell ([measured](../development/excel-digits.md)). So no shipped value may be subnormal, and a comparison of the two engines fails on a subnormal value on either side (`engine_parity.compare_values`). The exception, by the lead ruling of 2026-12-18 (option (a)), is K-3's constructed edge household `constructed-signed-zero`, which exists to probe signed zero and tiny values: its subnormal facts are counted and named in every report, never refused silently. They are 84 of the 656,842 compared facts (`Year!exempt` 72, `Year!cash_income` 8, `Year!one_off` 2, `Opening!basis` 2), and `test_engine_facts_export` recounts them by field. A subnormal fact in any other household fails. The Python workbook writers assert the rule, the authoring writers included (`workbook_plan.write_plan` for the `model_plan.py` template constants, `author_model.py`, `package_model.py`) and the separate-returns diagnostic (`mfs_workbook.py`, whose `Decimal` amounts are compared exactly), and `annual.reconcile` refuses a subnormal value on each side it compares, naming the side and the cell (`tests/test_cell_numbers.py`). The VBA engine's writer (`EngineWriter_Commit`) does not yet; it is an open item of units K-5 and K-6.
 
 **Decision A10 and the host.** A10 says the shipped workbook holds example values written by the Python engine, and that Mac qualification proves the VBA engine reproduces them. The owner settled the host and the scope on December 15, 2026, after the review:
 
@@ -887,6 +967,35 @@ engine with H2 undone is the S1c record) and `tests/reference`, which reprices e
 year from the engine's own inputs and checks that each year opens at the last year's closing
 value, basis and carried loss. VBA parity compares VBA with Python and does not judge Python.
 
+Held to the cent run (lead ruling of 2026-12-17, transitional until unit K-5). The workbook's
+formulas choose each draw to the cent and the engine walks whole dollars of total draw, so
+the engine as it runs no longer equals the saved rows even before the first sale. Until K-5
+deletes the formula sheets, `annual.reconcile` runs the plan a second time under the
+workbook's own request rule, the cent search of stage S3 (`tools/risk_engine/workbook_cent_requests.py`,
+"the walk undone"), and holds the saved rows to that run by the first-sale rule above,
+unchanged. The run is refused exactly when the workbook disagrees with that run in the
+compared years. The results shown always come from the walk, never from that run: it is made
+on a copy of the model, `reconcile` returns counts only, and `reconcile` is its only caller
+(`test_risk_reconcile_walk_undone.OnlyCallerTests`). The receipt and the line count what the
+walk moves: the audited values of the results shown that differ from the cent run by more
+than a cent, over every year, with the years, the first year and the largest difference and
+its cell. They also name the age at which the workbook's rows and the results shown first show
+a shortfall and the years whose shortfall state differs, because not every move is a matter
+of cents: a draw the cent search funds a cent short of can be Unfunded for the walk. The run
+passed to `reconcile` must be the plan's own run of the path (it is run again and compared),
+so a run of another engine or another path is refused. When the cent rule cannot finish a
+year (the search refuses, or ends in another status), the run is refused if that year must be
+held to the workbook; if the year falls at or after the workbook's first yielding sale, the
+years before it are held and the years from it are reported as held to nothing and not
+measured. On the shipped example 335 of 5,760 values move, in 36 years from 2051, the largest
+by 1.38 at `Projection!BD44`; 551 of the 3,456 later values differ between the workbook and
+the cent run (H2) and 614 between the workbook and the results shown. Over the 52 recorded
+households 20,895 of 210,164 values move, in 44 households; 8 move nothing. The first
+shortfall age differs between workbook and results shown in 4 households, 2 of them by the
+walk (audit-edge-oregon 66 against none, audit-other-oregon 66 against 67) and 2 by H2.
+K-5 deletes the module, the second run and these counts together
+(`test_risk_reconcile_walk_undone.OnlyCallerTests` prints the list).
+
 Measured against stage S1c and printed by
 `PYTHONPATH=tools:tests python tests/precision_moves.py` from `tests/golden/precision_moves/MOVES.json`:
 
@@ -913,6 +1022,102 @@ Measured against stage S1c and printed by
 
 `tests/golden/python_s2/` records the engine after stage S2.
 
+### S3: one state form
+
+From stage S3 the engine prices every state through the state schedules
+(`tools/risk_engine/state_schedules.py`, `price_state`): the quote and the posted year read the
+same composition, so a quote equals its posting bit for bit. The plain state arithmetic is kept
+only as a test-side oracle, `tests/state_plain.py`; `tests/test_risk_state_gap.py` proves that
+nothing under `tools/` imports it, that the state classes hold facts and no `price`, and that
+stage S2 is the engine with the oracle put back.
+
+States and invariants:
+
+- **U1.** At every priced request the schedule's tax equals the same request priced with and
+  without its detail, and equals `state_value` (the chart read alone), by hex.
+- **U2.** At every priced request `|plain - schedule|` is at most 4 units in the last place of
+  the year's largest request operand (federal AGI, taxable Social Security, the traditional
+  draw, conversion, realized gain, federal capital income, and federal tax net of the premium
+  credit). It is held on both sides of the switch: the requests the engine makes at S3, and
+  those it makes at S2 with the plain classes put back, which differ where a funding search
+  moved by float dust. A request above it stops the build (`tests/state_gap.py`).
+- The schedules compose in the plain classes' order. Retained interest and dividends are the
+  share kept times the amount, not the amount less the part sold; that change (owner ruling of
+  2026-12-16) halved the worst gap.
+- The Missouri owner share reads the owners' amounts as the return does (shortest decimal
+  text, half up), so a half-percent tie takes the higher percent in both forms.
+- At one point the schedules are the return's own arithmetic. A chart band is read from its
+  floor, `base + rate * (amount - floor)`, never as an intercept plus a slope. Missouri reads
+  its 2027 chart on taxable income divided by the year's scale, against the unscaled floors,
+  times the scale, splits a joint return as taxable x percent / 100, and subtracts in the
+  return's order. A California formula credit (the continuous phase-out and the forecast
+  steps) is priced by the return's formula, so a forecast table off whole dollars still prices;
+  only the staircase and the trace refuse it. California, Kansas and Missouri then equal the
+  plain arithmetic by hex at every recorded request.
+- Oregon is not made exact. Its return, the workbook's formula (`tools/oregon_shared_quote.py`)
+  and the plain class (`oregon_shared_quote.py:141-143`, since unit OR-2 with each band's whole-dollar rounding added above its floor) price the chart as the lower rate times
+  taxable income plus, for each higher band, the step times the amount above its edge. The
+  schedule reads the same chart in the one form every state uses, `base + rate * (amount -
+  floor)`, so Python Oregon now differs from the workbook's own formula by a few units in the
+  last place (or-single's 3,529.75 was 3,529.7500000000005; on the Department of Revenue basis of
+  OR-1 the same constructed point is 3,535.0625 against 3,535.0625000000005), within U2, and no displayed cent
+  moves. The one form was kept because the VBA engine (K-4) ports a single chart form for
+  every state; writing Oregon in the step-sum form would add a second form to the schedule.
+  The lead accepts or reverses this choice before K-4 starts.
+- The schedules refuse every request the plain classes refused, and more: any non-finite
+  measure, and any negative draw, conversion or taxable Social Security, for every state that
+  charges income tax. The plain California, Kansas shared, Oregon and Missouri arithmetic
+  priced 22 of 42 constructed bad requests that the schedules refuse
+  (`test_risk_state_schedules.NEW_REFUSALS`); no request of any population, on either side of
+  the switch, is one.
+- Owned brokerage with a state tax and the Missouri at-par quote stay outside the schedules,
+  as before.
+
+Measured gap, printed by `python tests/state_gap.py` and held by `test_risk_state_gap` on
+every run: at S3, 2,164,301 priced requests on the households, older plans, price paths,
+stress codes and release endings hold U1 and U2, worst share of the bound 0.0625, 0 over it;
+116,874 of the 124,661 that charge state tax have no gap, and every one with a gap is an
+Oregon request (1,124 base-plan and 6,663 price-path). At S2 the same populations make
+2,164,301 requests, 124,661 charging state tax, 116,830 with no gap, worst share 0.0625, 0
+over. The stress codes and release endings are the Example's, a Texas plan: none of their
+requests charges state tax, so U2 holds there trivially.
+
+Movement against S2, printed by `python tests/precision_moves.py`:
+
+| Population | Amounts moved | Plans | Largest | Cent flips | Dollar flips |
+|---|---|---|---|---|---|
+| Base plans (52) | 132 of 300,219 | 6 | 2.9e-11 | 0 | 0 |
+| Older plans (3) | 0 of 3,571 | 0 | 0 | 0 | 0 |
+| Price paths (312) | 824 of 1,261,296 | 8 | 1.0e-09 | 0 | 0 |
+| Release endings (2,000) | 0 | 0 | 0 | 0 | 0 |
+| Stress codes (33) | 0 | 0 | 0 | 0 | 0 |
+
+Every moved plan is an Oregon plan. No displayed cent or dollar, status, first shortfall age,
+failing trial or outcome digest moves; or-joint's 2027 tax stays at the exact half cent,
+1,049.125. Each funding request that moved is named with its size: none in the base plans,
+and 16 price-path withdrawals in three plans, the largest 1.05e-09 dollars. A selection flip
+is a request that moved by half a cent or more; there are none, so U3 holds every move: a
+move is at most 4 units in the last place of the path's largest audited amount to date
+times the years since its first moved year plus one (the largest amount to date carries the
+balances' growth). Worst share of that bound: 0.0625 in the base plans (132 moves held) and
+0.2 in the price paths (824 held); no move is exempt as a selection flip's effect. A move
+above the bound refuses the stage. No amount moves in the 31 plans with no state income tax
+(Texas, Florida). This scaled U3 bound replaces the design's fixed 1.75e-10 x (1 + r)^n
+factor, following the lead's scaled U2 ruling; the lead rules on it with this stage.
+
+Reconcile: S3 moves the base plan of three audit cases (edge/oregon, other/oregon,
+control/smaller). `tests/test_risk_state_reconcile_calc.py` calculates each in Calc and
+compares every field of the `annual.reconcile` receipt at S2 and at S3. Two fields move, both
+`max_difference`, the largest difference from the workbook: edge/oregon from 4.5e-13 to
+7.3e-12 dollars and other/oregon from 5.0e-12 to 7.3e-12; every year still reconciles within
+the cent tolerance and no count moves. Every other plan with a workbook has the same base plan
+at S2 and S3 by hex. All 23 audit cases reproduce in Calc (`tests/audit_cases.py`).
+
+Not proven: U2 is measured on the request's operands, not on capacity, cash income or
+required spending.
+
+`tests/golden/python_s3/` records the engine after stage S3.
+
 ## VBA port rules
 
 A reviewer can check engine code against this list. The rules keep the same source text exact in Excel VBA and runnable in LibreOffice Basic.
@@ -925,7 +1130,7 @@ Each rule says how it is checked:
 - **Review**: a person reads the code.
 - **Review list**: `tools/vba_lint.py --review-sites` prints each place the lint cannot decide, by module, line and rule, and counts them. A person still reads each one.
 
-`tools/vba_lint.py` now holds the token lint and the raw-text scan. It leaves 13 rules to review in whole or in part: 2, 3, 5, 8, 9, 10, 12, 13, 14, 16, 17, 19 and 23. It runs on the six engine modules and the three harness modules: 0 findings and 76 review sites. The kernel modules are a typed store and a stub, so the kernel-only rules have not met financial code. The old runner is excluded: the rules would find 54 things there (rule 3: 5, rule 6: 1, rule 10: 3, rule 21: 40, casing: 5).
+`tools/vba_lint.py` now holds the token lint and the raw-text scan. It lists 13 rules left to review in whole or in part: 2, 3, 5, 8, 9, 10, 12, 13, 14, 16, 17, 19 and 23. The header fields of rule 21 are also left to review, and the list does not name them (see [rule 21 headers](#rule-21-headers)). It runs on the ten engine modules and the four harness modules, 14 in all: 0 findings and 125 review sites (88 in the engine modules, 37 in the harness). Since K-3 the kernel-only rules have met financial code: the facts modules (`EnginePlan`, `EngineFacts`, `EnginePolicy`). The old runner is excluded: the rules would find 54 things there (rule 3: 5, rule 6: 1, rule 10: 3, rule 21: 40, casing: 5).
 
 Rules marked "26.8 only" rest on behaviour seen in LibreOffice 26.8.3 on macOS. They have not been seen on the CI image.
 
@@ -951,7 +1156,7 @@ Rules marked "26.8 only" rest on behaviour seen in LibreOffice 26.8.3 on macOS. 
 | 18 | Keep one source text for both hosts, in ASCII. The CI installer adds `Option VBASupport 1`; it is never in the Excel source (26.8 only). | Raw-text scan |
 | 19 | Do not time a single call. `Timer` counts whole seconds in LibreOffice (26.8 only) and ticks every 1/256 s in Excel for Mac. | Review |
 | 20 | Give every array explicit lower and upper bounds. No `Option Base`. | Token lint |
-| 21 | Every procedure has a header comment that says what it does. | Raw-text scan |
+| 21 | Every procedure has a header comment directly before it: what it does, a `Rule:` line, a `Source:` line and, for a step, a `Python:` line. See [rule 21 headers](#rule-21-headers). | Raw-text scan for the comment line; review for the fields until plan unit D-2a adds their check |
 | 22 | The engine opens no file and reads no environment variable: no `Environ`. Only the CI harness writes files. Excel for Mac confines file access to its own container folder. | Token lint for `Environ` and file statements in engine modules |
 | 23 | Size arrays for one path, not for the whole batch, so the engine fits the address space of 32-bit Excel. Untested: no 32-bit run exists. | Review |
 
@@ -964,6 +1169,40 @@ Rules 15 and 16 after [parity rule 8](#parity-contract):
 - The kernel does not round a number to 15 digits itself. The Python engine does not either: it takes the number from the saved cell text.
 - A formula comparison in LibreOffice is not a bit test. Parity is compared outside the sheet.
 
+### Rule 21 headers
+
+Every `Sub`, `Function` and `Property` of the engine and harness modules is directly preceded by a comment block:
+
+- one or more plain lines that say what it does;
+- one `Rule:` line: the rule it applies, in plain words;
+- one `Source:` line: one or more sources, separated by commas, each of a kind a test can resolve:
+  - `law:<id>`, an id in `tests/reference/law.json`;
+  - `table:<id>`, a `Tax_Tables` source-block id;
+  - `record:<anchor>`, an anchor in this record;
+  - `doc:<path>#<anchor>`, an anchor in a file under `docs/`.
+
+  A plain URL is not a source. A law rule cites at least one `law:` or `table:` item. A method or plumbing procedure cites a `record:` or `doc:` item.
+- for a step, one `Python:` line: the Python function or method the step ports, as `module:qualname` (for example `risk_engine.tax:TaxTables.for_year`). A step is a procedure named in the step register, `contracts/engine_steps.json`, which D-2a adds. Only a step has a `Python:` line.
+
+The text is ASCII (rule 18). New code is written to this form from plan unit K-5 on. For example:
+
+```vba
+' Every plan year's facts at full precision, from the loaded plan and its law cells.
+' Rule: both engines build the same facts by the same arithmetic, in the same order.
+' Source: record:parity-contract
+' Python: risk_engine.facts:plan_facts
+Public Sub EngineFacts_Build(ByVal onSamples As Boolean)
+```
+
+What the lint checks today: `tools/vba_lint.py` finds a procedure whose line directly before it is not a comment-only line with text. A bare `'` line, code with a comment after it and a blank line each count as no header. It does not read the fields yet. Until plan unit D-2a gives rule 21 a field check, the fields are checked by review, and four gaps stay open:
+
+- The lint's list of rules left to review does not name rule 21, although its fields are reviewed. The lint paragraph above says so.
+- No `table:` id exists until plan unit L-2b adds the `Tax_Tables` source blocks, so no header can cite one yet.
+- No step register exists until D-2a, so no test checks that a `Python:` line names a step or a function that exists.
+- Older code predates the form: the 14 linted modules hold 192 procedures: 0 have a `Rule:` line, 0 a `Source:` line and 44 a `Python:` line, and those 44 name the Python counterpart in free text, not as `module:qualname`. Plan unit D-2b gives them full headers, and drops the `Python:` line of each one that is not a registered step.
+
+The old runner, `RunMarketRisk.bas`, is not one of the 14 modules and is not held to this form: the lint finds 40 procedures there with no header comment, counts them and does not refuse them.
+
 ## How the VBA engine is checked (decision A9)
 
 A9 follows from spike S3. It is to be confirmed on the CI image. It is not decided.
@@ -971,7 +1210,7 @@ A9 follows from spike S3. It is to be confirmed on the CI image. It is not decid
 | Where | What runs | When |
 | --- | --- | --- |
 | Headless LibreOffice | Fixture parity: the base plan and a few dozen audited paths, VBA against Python on the same runner, every field | Every engine pull request |
-| Headless LibreOffice | The full batch of 1,000 pairs | Nightly, on a schedule, on the integration branch only (approved by the owner, December 15, 2026). Not built yet. |
+| Headless LibreOffice | The full batch of 1,000 pairs | Nightly, on a schedule, on the integration branch only (approved by the owner, December 15, 2026). The runner (`tests/nightly_parity.py`) and the workflow are built with four suites: the codec and stub kernel, the facts, the run-state cases and the four red kernel tests. The full batch is one of seven suites listed as not built, each with its plan unit. |
 | Excel for Mac | Overflow behaviour, speed, sheet reading and writing, events, the run states, the shipped workbook | A recorded fixture run with each engine pull request that needs one, and Mac qualification. See [the Mac's part](#what-the-mac-must-show). |
 
 ### The CI platform is not the spike platform
@@ -991,9 +1230,9 @@ A9 follows from spike S3. It is to be confirmed on the CI image. It is not decid
 ### What CI needs that it does not have
 
 - **A job.** The parity check needs a job with Calc installed. `structure_and_reports` has none. Either a new job hosts the check, or `published_workbook_calc` does. Built: `published_workbook_calc` runs the harness tests in Calc, and `structure_and_reports` runs the lint and the tests that need no LibreOffice.
-- **A place in the core jobs.** The workflow has six workbook jobs, plus the `scope` job and the `workbook` job that reports the required result. Pull requests into an integration branch run only the four core jobs (`fresh_workbooks`, `structure_and_reports`, `published_workbook_calc`, `release_workbook`), unless they change documentation alone. The pull request that merges the integration branch into `main` runs all six. The job that hosts parity must be one of the four, or the list in `AGENTS.md` and `tests/README.md` must grow.
+- **A place in the core jobs.** The workflow has six workbook jobs, plus the `scope` job and the `workbook` job that reports the required result. Pull requests into an integration branch run only the four core jobs (`fresh_workbooks`, `structure_and_reports`, `published_workbook_calc`, `release_workbook`), unless they change documentation alone. The pull request that merges the integration branch into `main` runs all six. The job that hosts parity must be one of the four, or the list in `AGENTS.md` and `tests/README.md` must grow. Since K-3p the list has grown: the VBA facts in Calc run in a core job of their own, `engine_facts_calc`, because they no longer fit the time limit of `published_workbook_calc` (see [K-3p](#confirmed-payroll-results-k-3p)), and since PR 476 the market risk tests run in another, `risk_tests`, because they no longer fit the time limit of `structure_and_reports`. The workflow has eight workbook jobs, six of them core.
 - **A route.** `tools/workbook_ci_scope.py` decides which jobs a change runs. It needs a route for engine changes. Its documentation route now covers Markdown in `docs/decisions/` and `changes/` as well as the tested guides and development notes, and applies on integration branches as well as on `main`. A pull request that only adds or edits such files, this record included, runs the documentation tests and none of the workbook jobs. The base branch's copy of the classifier decides.
-- **A schedule.** The workflow starts only on a pull request or by hand. The owner approved a nightly full-parity run on the integration branch only. It needs a `schedule` trigger, which the workflow does not have today. The CI unit adds it. A scheduled workflow runs from the default branch's workflow file, so that unit must also make the run check out the integration branch.
+- **A schedule.** The workflow starts only on a pull request or by hand. The owner approved a nightly full-parity run on the integration branch only. It needs a `schedule` trigger, which the workflow does not have today. The CI unit adds it. A scheduled workflow runs from the default branch's workflow file, so that unit must also make the run check out the integration branch. Built: `.github/workflows/nightly-parity.yml` starts on a schedule or by hand, checks out the highest `integration/<version>` branch by version order, and ends `incomplete` when that branch's runner writes another receipt schema version. It only reads the repository. It cannot start before the file is on `main`, so v1.8.0 gets no hosted night. Its Linux evidence is the same command run in an Ubuntu 24.04 x86-64 container with the archive LibreOffice; on an Apple silicon Mac that container is emulated, so its times are an upper bound and not a reading from GitHub's runner. Release qualification needs a green container receipt and a green Mac receipt on the exact tree that merges to `main` (lead ruling, December 17, 2026). From v1.8.1 a green hosted run on that tree replaces the container receipt.
 - **Failure, not a skip.** In CI, a missing LibreOffice or a timeout fails the check. It is never skipped. The audit replay's `AUDIT_REQUIRE_CALC` setting is the pattern. Built: with `ENGINE_PARITY_REQUIRE_CALC=1` a missing `soffice` or a timeout fails the harness tests, and the Calc job sets it. Without it the tests are skipped and each skip names its reason.
 
 ### How it runs
@@ -1022,7 +1261,7 @@ K-2 picked Route A. The harness (`tests/engine_parity.py`, `tools/vba/harness/`)
 | A module with a compile error | LibreOffice hangs and the macro never starts. The macro's first act is to write a start file. The runner sees that no start file appears within the start limit (10 s in the test, 60 s by default), stops the process tree and reports a failure, not a timeout. No process is left. | `test_a_compile_error_in_any_module_is_failed_and_leaves_no_process` |
 | An endless loop | A timeout at the run limit. No process is left. | `test_an_endless_loop_is_a_timeout_and_leaves_no_process` |
 
-The figures above are from the Mac. The CI image (Linux, with the LibreOffice it installs) ran the same tests in the Calc job of pull request 471, where a missing `soffice` or a timeout is a failure, and they passed. No timing or count from that run is recorded here. The harness does not run in Excel. The first step named above, the rerun of S3, S4 and S6 on the CI image, has not been done: the harness's stub is not the S4 generator or the S6 kernel.
+The figures above are from the Mac. The CI image (Linux, with the LibreOffice it installs) ran the same tests in the Calc job of pull request 471, where a missing `soffice` or a timeout is a failure, and they passed. No timing or count from that run is recorded here. The harness does not run in Excel. In Excel for Mac 16.118 `Line Input` ends a piece at LF and keeps a CR before it, and a CR alone ends no piece ([measured](../development/excel-digits.md)); the harness reads every file through `ParityCodec_ReadLines`, which splits whatever `Line Input` returns again at LF and drops a CR before it, so LF and CRLF files read alike. A line ended by CR alone is not split, a named limit: no writer of the files the harness reads ends a line that way (`test_the_line_reader_reads_lf_and_crlf_files_alike`, `test_no_harness_module_reads_a_file_by_line_input`). The first step named above, the rerun of S3, S4 and S6 on the CI image, has not been done: the harness's stub is not the S4 generator or the S6 kernel.
 
 ### Skeleton results
 
@@ -1043,6 +1282,66 @@ The skeleton's Calc tests have not run on Linux. This pull request's CI run is t
 Excel for Mac is the authority for the Runner and the Writer. An earlier commit of the skeleton, with 11 of today's 18 cases, ran through the Mac driver in Excel 16.115 on December 15, 2026, and all 11 passed. That receipt does not verify for this code, because a receipt verifies only for its own commit and sources. The receipt for this code:
 
 On commit `2df728a7` (the commit after it changes only this paragraph), Excel for Mac 16.115.26112915 on macOS 26.7.3 (arm64), started cold, passed 18 of 18 run-state cases: 16,568 cells compared with 0 differing; 6 settings and the protection of 13 sheets were the same after every run as before it; the cursor was not checked; Excel's own save changed 1 module, the old runner `MarketRiskRunner`, and no engine or harness module; the receipt verified against that commit. No parity run is in the receipt, because the kernel is a stub.
+
+### Facts results (K-3)
+
+Plan unit K-3 ports the facts to VBA: `EnginePlan` reads the eight input blocks of the typed store into typed arrays and refuses a block out of place, a label that differs or a number where none belongs; `EngineFacts` computes each year's facts, the opening position, the assumptions and the computed law cells; `EnginePolicy` computes the 54 federal policy values of a year, as `TaxTables.for_year` quotes them. Every procedure names the Python function it ports. The harness module `ParityFacts` runs them on each household of the facts fixture and writes every value through the exact transport, keyed as the expected file is: path, year, field. They ran in LibreOffice 26.8.3.1, headless, on macOS, on December 17, 2026, one process at a time.
+
+| What ran | Result | Evidence |
+| --- | --- | --- |
+| The facts of every household of the fixture | 67 households (52 recorded, 3 older-layout, 12 constructed), 608,456 of 608,456 values compared, 0 differing, 0 missing, 0 extra, 0 repeated, and 29 refusal cases with 0 answered differently, in 99 s on a machine running other work, under the 300 s limit, in one LibreOffice process | `test_the_vba_facts_equal_python_for_every_value_of_every_household` |
+| 31 seeded VBA mutants on 16 households | Each fails, by the fields it moves, in exactly the households named, with at least one for each rule class of the design (a year off by one, `Int` for `Fix`, negative zero, a swapped spouse row, a dropped Rules flag, a present flag ignored, a division regrouped, a `Long` for a `Double`, a constant of the wrong group, a sum in another order, a wrong code). Most are caught by one or two households of the whole fixture, so naming them makes each such household required. Eight are caught only by the households built for one rule: the early-withdrawal age test at exactly 60 and the window's five years, the asset mix summed in reverse, a surcharge tier times 12 regrouped, a rate step written `-(prior - rate)`, and three reads of the unpublished tables. About 24 s a mutant on that machine, 13 minutes in all | `test_a_port_wrong_by_one_seeded_change_fails_by_the_field_it_moves` |
+| The port-rule lint on 14 modules | 0 findings; 117 review sites, 41 of them new: 29 in the facts modules (20 `ReDim` with explicit bounds, 18 of a module array and 2 of a local array; 7 divisions, 3 by one plus a rate that is refused earlier unless it is above -100%, 2 by the literal 2 (one halves a unit to build the largest double for the finite test of an inflation rate, once a run) and 2 by `MonthsInYear()`, which is 12; `Fix` in the whole-number rule and `CLng` on a value already whole), and 12 in the harness (two entry points under rule 17 and `ParityLoader_ReadBlocks`, a helper that traps no error and is called only under an entry point's trap; the line reader `ParityCodec_ReadLines` and `ParityCodec_PieceLines` under rule 17, with six `ReDim` of local or parameter arrays, one of them the answers to the refusal cases; one `CLng` of a whole year) | `python tools/vba_lint.py --review-sites` |
+| The refusals both engines share | 29 cases ride in the fixture, each one file of blocks with one number put into it, and the harness answers them after the households. Python refuses 24 and builds facts for 5, and the VBA facts answer all 29 the same way: a Samples rate, or the entered rate, that is not finite or not above -100%; a coverage choice of -1, 2.5 or 5; an account owner of 0, -1, 3, 1.5 or NaN; an opening year of 2025; a Samples block one rate short or long; a blank or text in an Inputs row and a blank law cell. The reason is the same text for 21 of the 24. For the other three (a blank or text where a number belongs) the VBA engine names no row or cell, because port rule 16 keeps the kernel from turning a number into text, so the fixture holds the VBA wording. Four wrong ports of a refusal each change exactly the cases named. Before this unit Python read a choice of -1 as Marketplace and 2.5 as Other, an owner of 0 as the spouse and of -1 or 1.5 as the primary, and stopped on an owner of 3 with an index error and on an entered rate of -100% with a division by zero; no household of the fixture or the record holds such an input (owners: 63 primary and 4 spouse; entered rates from 0 to 5%), so no fact moved | `test_vba_refuses_what_python_refuses_with_the_same_reason`, `test_python_answers_each_refusal_case_as_pinned`, `test_no_household_holds_an_input_the_new_refusals_refuse`, `test_an_entered_rate_that_is_not_finite_or_not_above_minus_100_percent_is_refused`, `test_the_account_owner_must_be_the_primary_or_the_spouse` |
+| Overflow on the fixture's extreme values | None can overflow, by bound: the money-input cap admits at most 10^12 dollars an entry and 8 x 10^12 for a year's one-time expenses, and refuses a plan above either before any fact is built. The extreme household holds exactly those bounds: the cap in Inputs rows 122 and 127 is only copied into the opening facts; the cap in rows 36 and 44 and the expense bound are multiplied by one index below 2 and at most one such amount enters a sum, so every fact stays below 10^14; the smallest double and negative zero only get smaller, and an underflow is no error in VBA. Before the cap this household held 10^300 and the largest double; the VBA side of the cap lands with K-4, so until then only Python refuses such a plan | `test_no_fact_of_the_extreme_household_can_overflow` |
+| The Mac facts route, with LibreOffice in Excel's place | `tests/engine_facts_mac.py --calc` packages the test workbook, exports the fixture, runs `ParityFacts_RunIn` from the module text packaged in the workbook and compares: 67 households, 608,456 values, 0 differing, 29 refusal cases answered as Python answers them, in 150 s with the no-Calc suite running beside it; its receipt is refused only because its host is not Excel | `test_every_value_is_equal_and_only_the_host_is_refused` |
+
+What the parity proves: for every value the fixture holds, the VBA facts and Python's are the same double, on two paths per household, through the same input blocks. The counts in this section are K-3's; [K-3p](#confirmed-payroll-results-k-3p) adds four households and the payroll values. The constructed households take the branches of `facts.py` no recorded household takes. The branch arms still untaken are named in the fixture's coverage test with their reason: the refusal of an older layout, `saved_rows`, the `end_age` override, an empty price path and a plan year at step 0. Two arms of the VBA port are for a plan year before 2027, which no household has: the premium contribution bands of row 204 in `EnginePolicy`, and the Roth phase-out rows 256 to 259 with rows 61 and 62 times the tax index in `EngineFacts` (`test_the_vba_arms_no_plan_year_reaches_are_named`). A wrong port on a branch no household takes would still pass.
+
+Every seeded change is kept beside the test, in `tests/engine_facts_mutants.py`: 103 of them, each one text of one module replaced by another, with what each must end as. A review run takes them all over the whole fixture and fails for any that ends another way, by label (`python tests/engine_facts_mutants.py OUT_DIR`, then `--check OUT_DIR`; the same run is `test_every_seeded_mutant_ends_as_named_on_the_whole_fixture` with `ENGINE_FACTS_ALL_MUTANTS=1`). Its last run, on the 67 households: 80 fail by field, 1 by values written under other keys (a plan that starts in another year) and 1 by a refusal, 82 caught; 21 pass, 12 of them equivalent at the facts boundary (`EQUIVALENT`) and 9 gaps a wrong port could pass through (`GAPS`). The run before it took 81 changes over 62 households and left 11 gaps. Four of those are closed by the households built for them: the asset mix summed in reverse, a surcharge tier times 12 regrouped, a law rate step written `-(prior - rate)`, and the early-withdrawal age test at exactly 60. Seven remain, each named with the input that would catch it: `max(core - fixed, 0)` with its arguments swapped and four dropped `+ 0`, which differ only on a negative zero no fact produces; text compared without case; and an uncovered older single filer. Two are new and are the arms no plan year reaches: the premium bands and the Roth phase-out rows of a year before 2027. The run takes about 80 minutes of LibreOffice (131 runs), so pull requests run 31 of the 103; the whole run is made by hand after a change to the fixture or a facts module, and no CI job makes it.
+
+What it does not prove:
+
+- Excel. Excel not yet run on these modules: the facts have not run in Excel for Mac or on Windows as they stand, so how Excel computes them is unmeasured. Once a receipt of `tests/engine_facts_mac.py` verifies, it proves that Excel for Mac, at the build the receipt names, gives the same double as Python for every one of the 608,456 values (656,842 with K-3p's households), with no run-time error (an overflow included) in any household, and answers the 29 refusal cases as Python does; Windows stays unproven. Run since, for K-3p's 71 households: see [K-3p](#confirmed-payroll-results-k-3p).
+- Linux. The figures are from the Mac. The CI image runs the same test in its own job, `engine_facts_calc` (60-minute limit; it ran in `published_workbook_calc` until K-3p), where a missing `soffice` or a timeout fails, but its time on the hosted runner is not yet recorded: no hosted run has been made since.
+- The raw-sheet reader. The facts read the typed store, filled by the harness from text files. Filling it from the workbook's sheets, with the 15-digit and `Range.Value2` limits [rule 8](#parity-contract) names, is left for the cutover unit (K-6).
+- The state policy. `EnginePolicy` ports the federal quote; the state tax is computed later by the kernel.
+- Every refusal. The 29 cases are the refusals of the facts. Three differences between the engines are known and not closed: a money input above the cap is refused by Python alone until K-4 ports the cap; a blank divisor in the life-expectancy table is refused by both, by Python as "The distribution period" and by VBA with its law-cell reason; and a blank cell in a divisor row no year reads, or a blank direct Roth cell, stops Python with a `KeyError` and is not refused in VBA. No household holds any of them.
+- The reader's own steps. The parity starts from a normalized Plan block: `plan_inputs.py` has already made row 55 the share times row 44, read an unused blank as 0, zeroed the dormant rows of the Single profile and row 128 outside California, defaulted row 132 to row 14, checked each range, and derived `dated_history` from row 138. None of that is ported or compared here, and `EnginePlan_Has` treats a row 130, 131 or 132 that is present and blank as absent where Python refuses it. These are verification criteria of the cutover unit (K-6).
+- The Mac route's run. `tests/engine_facts_mac.py` is built: it packages the harness beside the engine modules into a test workbook, exports the fixture into Excel's container, calls `ParityFacts_RunIn` through the state cases' launcher (`facts` action) and writes a receipt whose `--verify` requires Excel for Mac, this commit, these files, 67 households, 608,456 values (71 and 656,842 with K-3p's) and none differing, missing, extra or repeated, no household error, and the 29 refusal cases answered as Python answers them, and recomputes the counts, differences, refusal answers, outcome, fixture digest, workbook digest and module text from the files saved beside the receipt. The host's name and build are the run's own statement: no saved file shows which host wrote the values. Every step but Excel itself is tested; the receipt does not exist until the owner runs it in Excel.
+- The eight blocks in the product's sheet read. `EnginePlan_Load` takes the eight blocks in a fixed order, but `EngineSheetRead` and `tests/engine_fixture_workbook.py` still name four (`ENGINE_BLOCK_TOTAL` is 4: Plan, Market, View, Samples), so the store the product fills today would be refused. Only the harness fills the eight blocks; the Mac route fills them from the fixture files too, so it does not need the sheet read. Deferred to the cutover unit (K-6).
+
+### Confirmed payroll results (K-3p)
+
+Plan unit K-3p ports confirmed payroll, `annual_payroll.AnnualPay`, to the VBA facts before the funding kernel needs it. The Python engine takes a dated payroll receipt for every working year (`AnnualModel(..., confirmed_payroll=...)`) and binds each to the year's facts. The VBA engine reads the same receipts from an optional ninth input block, `Payroll`: one row for each confirmed year, 35 columns, every amount in whole cents. `EnginePlan` loads the block and refuses a row out of order or a block that names two states; `EngineFacts` makes Python's checks in Python's order with Python's reasons and computes the 14 payroll values of the year (the 11 fields of `AnnualPay`; the Roth deferral is two values and the fixed employer deposits a present flag and two amounts). The registry gains the group `payroll` (198 fields in all). A plan with no `Payroll` block has no payroll values, as before. The figures below are from LibreOffice 26.8.3.1, headless, on macOS, on December 17, 2026, after the merge with K-3's review fixes (67 households, 608,456 values and 103 seeded mutants before the payroll households).
+
+| What ran | Result | Evidence |
+| --- | --- | --- |
+| The facts of every household of the fixture | 71 households (52 recorded, 3 older-layout, 12 constructed, 4 with confirmed payroll), 656,842 of 656,842 values compared, 924 of them payroll values of 33 confirmed years on two paths, 0 differing, 0 missing, 0 extra, 0 repeated, in 81.8 s, under the 300 s limit | `test_the_vba_facts_equal_python_for_every_value_of_every_household` |
+| The block holds everything payroll depends on | Payroll values computed from the `Payroll` block and the facts alone equal the ones `AnnualModel` binds from the receipts, bit for bit, for the 4 payroll households on both paths; the confirmed years are the working years (24, 5, 1 and 3) | `test_the_block_alone_gives_every_payroll_value`, `test_payroll_values_exist_under_confirmed_years_only` |
+| The wage rule | Python matches the receipt to projected wages rounded to cents half-up on the number's shortest text (`_cents`). VBA has no such text in the kernel, so `WageCents` finds the cents by comparing the double with the half-cent bounds. It gives Python's cents on 40,468 wages, the bounds and their neighbours among them; rounding the double's product by 100 differs on 656 of 20,234. One household's wage sits on such a bound (41,800.005). The rule holds below a trillion dollars, and both engines refuse a wage at or past it | `test_the_wage_rule_gives_the_cents_python_gives` |
+| 13 seeded VBA mutants of the payroll values, on the 4 payroll households | Each fails, by the payroll values it moves, in exactly the payroll households named: a deduction left in a wage base, a tax or a charge dropped from a sum, the California add-back outside California, the spouse's amount stored as the primary's (Roth deferral, fixed deposit), the present flag never set, cents passed on as dollars, the match added to the deferral, and a sum that counts the primary only (health savings deposit, federal wages, California wages, traditional deferral). Every payroll value is moved by at least one. They are seeded in `tests/engine_facts_mutants.py` with K-3's (119 in all) and run after K-3's 31 pinned mutants; the whole module took 1,110 s | `test_a_port_wrong_by_one_seeded_change_fails_by_the_field_it_moves` |
+| 4 seeded VBA mutants that break a check or read a blank | Each stops the households it breaks, by name, with the reason: the wage rounded from its double (the household on the half-cent bound), the spouse's cells read from the primary's columns (the three joint households), a spouse's blank California wages read as a number (the Californian couple), and K-3's price index one year short, which moves the projected wages of the three households with more than one working year. The facts mutant test runs that last change on the 16 households without payroll | `test_a_port_that_breaks_a_check_stops_the_household_by_name` |
+| The Mac facts route, with LibreOffice in Excel's place | 71 households, 656,842 values, 0 differing, in 80.8 s, and the 29 refusal cases answered as Python answers them; its receipt is refused only because its host is not Excel | `test_every_value_is_equal_and_only_the_host_is_refused` |
+| The Mac facts route in Excel for Mac (16.118.26121439, arm64, December 18, 2026, at commit 4373ad98) | 71 households, 656,842 of 656,842 values compared, 0 differing, 0 missing, 0 extra, 0 repeated, no household error, in 6.1 s; the 29 refusal cases, 0 answered differently from Python. The receipt's 15 module hashes and 5 source hashes equal those of every later commit of K-3p, whose changes are the workflow, the tests of the workflow and the records | `python tests/engine_facts_mac.py --verify RECEIPT` (receipt kept outside the repository, `private/v18-evidence/k3p-facts-mac-receipt-4373ad98.json`; `--verify` names one commit) |
+| The refusals both engines share | Each of 22 changed receipts (another state, year, quote year or filing status; wages, ages, an owner, a plan flag or a fixed deposit that do not match; a year missing or added; pay of a trillion dollars for either owner) is refused by the VBA facts with the reason Python gives, and each of 2 changed blocks (rows that name two states, one year in two rows) with the reason of the Python block reader; the unchanged household is not refused. Seven of the receipts isolate one condition of a check: undone, the receipt is accepted | `test_python_refuses_each_case_with_its_reason`, `test_each_isolating_case_is_refused_by_one_condition_alone`, `test_vba_refuses_each_receipt_python_refuses_with_the_same_reason` |
+| 9 wrong ports of a check | Each has one condition dropped or read from the other owner (the four conditions of the fixed-deposit posting, the spouse's committed additions, the primary's age, a row past the last working year, the spouse's wage limit, the one state of the block) and changes exactly the answers named: eight cases are no longer refused, and one is refused for another reason | `test_vba_refuses_each_receipt_python_refuses_with_the_same_reason` |
+| The port-rule lint on 14 modules, again | 0 findings; 125 review sites, 8 of them from the payroll port: 5 `ReDim` of module arrays with explicit bounds (3 in `EnginePlan`, 2 in `EngineFacts`), 2 divisions (cents by the literal 100, and the half-cent bound by the literal 200) and the `Int` of the wage rule | `python tools/vba_lint.py --review-sites` |
+
+Where the engines differ, by name:
+
+- An empty mapping. Python tells `confirmed_payroll={}` from none; a block with no rows has no form, so the fixture writes no block for it. A plan with no working year needs no receipt in either engine.
+- A money cell that is not whole cents below 10^15. Python's receipts hold integers of any size; a block cell is a double. The VBA engine refuses such a cell ('A payroll amount must be whole cents below 10^15.') and the exporter refuses to write one (2 cases, VBA only: half a cent, sixteen digits).
+
+The state is the block's in both engines: Python's block reader and the VBA plan loader each refuse a block whose rows name different states ('The Payroll block must name one state.'). No VBA module holds the plan's own state, so the route that fills the block from the sheets (K-5d) must write the plan's state into every row.
+
+What it does not prove:
+
+- Excel on Windows. Excel for Mac has run the facts of the 71 households (above); Windows has not.
+- The gaps of the review run. The review run was made in full at commit 4373ad98, on the 71 households, in a fresh folder: 119 of 119 seeded mutants run, 93 fail by field, 1 by values under other keys and 4 by a refusal (98 caught), 21 pass as named (12 equivalent, 9 gaps), 0 ended another way (`python tests/engine_facts_mutants.py --check OUT_DIR` prints these counts and exits 0). The 9 gaps are wrong ports it lets through, each named in `GAPS` with the input that would catch it; a port wrong in one of those ways would pass.
+- The time on the hosted runner. Pull requests run the facts in Calc in `engine_facts_calc`, a job of their own with a 60-minute limit: about 21 minutes on a Mac (the export module's Calc tests about 1,087 s, the payroll module's about 120 s, and one test of the Mac route), about 32 minutes if the hosted runner is 1.5 times slower, as it was on the parity step, so a margin of about 28 minutes less the setup (Python and Calc installed), not yet measured there. They left `published_workbook_calc` (90-minute limit), whose last hosted run took 79.4 minutes without them (run 49994636277): with them it would have taken about 100 to 110.
+- A route from the sheets. Payroll has no cell in the workbook; only the harness fills the `Payroll` block. Python's own route is the test interface too.
+- The funding kernel's use of payroll. K-3p computes the year's payroll values and offers them to the kernel (`EnginePlan_PayrollTotal`, `EngineFacts_PayConfirmed`, `EngineFacts_Pay`). The opening state's `workplace_years` (Inputs rows 93 and 94 under confirmed payroll) is state, not a fact, and is left to K-5d.
 
 ### What LibreOffice cannot show
 
@@ -1335,7 +1634,7 @@ The last two rows are defects in v1.7.0. In each, the walk and the enumerator ag
 - **Audit case other/oregon.** The walk funds the year with a request of 722 dollars and a margin of 0.485. v1.7.0 reports 760 and "Unfunded". This case holds the other 31 years.
 - **The "later root" form.** v1.7.0's answer sits past a cutoff jump, where the margin crosses zero a second time. A smaller request before the jump already pays. One market year of x/or-joint-o2-conv: v1.7.0 chose 191,560.50 and the walk chose 190,944. The 8 "other" years are of this kind, 6 in x/or-joint-o2-conv and 2 in x/or-single-o2-conv.
 
-The requests of 53 and 722 dollars are computed on v1.7.0's rules and on v1.7.0's Oregon basis: the Legislative Revenue Office's 2026 figures, a joint standard deduction of 5,820 dollars and an exemption credit of 263, used for 2027. The two figures show the defect. They are not the v1.8.0 answers, for two reasons.
+The requests of 53 and 722 dollars (733 and 64 on the Department of Revenue basis, which the engine prices since unit OR-1) are computed on v1.7.0's rules and on v1.7.0's Oregon basis: the Legislative Revenue Office's 2026 figures, a joint standard deduction of 5,820 dollars and an exemption credit of 263, used for 2027. The two figures show the defect. They are not the v1.8.0 answers, for two reasons.
 
 - **The Oregon basis changed.** The owner chose the Department of Revenue figures, 5,800 and 260. `tests/reference/cash.py` prices both cases by hand on both bases, with the arithmetic in its docstrings.
 - **The senior deduction is not in these figures.** The audit register says a later fix (audit item M1) also moves those cells, and records no value after it. The hand arithmetic in `cash.py` uses a federal deduction of 36,600 dollars, the standard deduction plus the two age-65 additions. It does not include M1, on either basis.
@@ -1471,6 +1770,7 @@ Limits of this evidence:
 | Slowest of the twelve cases | not re-measured | ≤ 180 s | None | Provisional. This is the plan's value. The owner's 30 s decision did not name this row. |
 | CI fixture parity per pull request | not applicable | none set | About 30 s for the base plan plus a few dozen audited paths | Estimate from S2 timings in LibreOffice 26.8.3 on the Mac. Not measured on the CI image. |
 | CI full 1,000 pairs | not applicable | none set | 2,000 runs took 396 s with the bisection kernel and 171 s with the walk. Generating the draws is not included and adds about a minute. | Measured in LibreOffice 26.8.3 on the Mac. Not measured on the CI image. |
+| Nightly parity run | not applicable | Each shard within its own limit, 90 minutes at most; at most 10 shard jobs at once; a suite above 80% of its limit is listed as near its limit | The receipts record the seconds of each suite | Each suite's limit is in the registry of `tests/nightly_parity.py`. A suite over its limit is split into more shards. Pairs, seeds and stresses are never cut. |
 
 Notes on reading the table:
 
@@ -1488,7 +1788,7 @@ Each item is a gap a spike or the review named. None may be assumed closed.
 | Gap | What is known | What is missing |
 | --- | --- | --- |
 | The CI image | CI installs the Ubuntu 24.04 LibreOffice package, 24.2 series. The archive package gave 24.2.7.2 in a local arm64 Ubuntu 24.04 container. The spikes ran 26.8.3 on macOS. | S3, S4 and S6 rerun on the CI image. The version on GitHub's hosted image. Whether a 53 KB module loads. Any timing. |
-| The nightly parity run | Approved by the owner, on the integration branch only | The `schedule` trigger and the job. Its time on a hosted runner. |
+| The nightly parity run | Built, with four suites. Each pull request that registers a suite records a Mac receipt and an Ubuntu 24.04 x86-64 container receipt. | A run on a hosted runner, and its time there. The seven suites that later units register. |
 | Port rules seen on 26.8 only | Silent `Long` overflow, constant folding, Overflow on infinity, `Option VBASupport 1`, the whole-second `Timer` | The same behaviour on the CI image |
 | Windows and 32-bit Excel | Nothing was run there, and no Windows machine is available. `LongLong` will not compile on 32-bit Excel. The documentation will say Excel for Mac is the tested platform. | [The Windows trial](#the-windows-trial) after release: the parity self-check on the reference words, undo behaviour and a full Calculate. The last bits of floating-point results on 32-bit Excel. Memory use. The self-check itself is not built. |
 | Another math library | `Log`, `Cos`, `Sin` and `Sqr` match Python and the worksheet on one Mac | Normal draws on any other host or processor. This is why draws are gated on the 32-bit words. |
@@ -1499,18 +1799,19 @@ Each item is a gap a spike or the review named. None may be assumed closed.
 | Saved-precision rounding in CP2 | Every calculated cell the v1.7 Python engine reads is a 15-digit number (about 25,000 checked). Recomputing facts moves last bits only. The design-time estimate (1,986 of 2,000 market ending balances by at most 3.2e-8 dollars, measured read-only, output not in the repository) is superseded by the measured stages in `tests/golden/precision_moves/MOVES.json`, printed by `python tests/precision_moves.py`: 1,975, 1,374 and 1,891 endings move at S1a, S1b and S1c, the largest by 3.35e-8 dollars. Displayed cents and dollars do flip in the base plans and price paths, each named; no failing trial or outcomes digest moves. | The named rounding in CP2's first pull request, with a test that it is bit-exact with v1.7. The recorded movement when the second pull request removes it. |
 | Policy indexing in VBA | Indexed policy was imported from Python | The port and its parity |
 | Path generation in VBA | The generator and Box-Muller are exact. Return paths were imported. | `Exp` and the construction of return paths from the draws, against Python |
+| Plans at the money-input cap | Admitted at 1e12 by design. On the Example, with one money row at 1e12 at a time, the base plan runs to its end for 32 of 40 money rows; rows 12, 25, 26, 27, 33, 46 and 52 stop with the funding search's error "Funding search did not converge", and row 30 is refused as an input error (printed by `tests/test_risk_input_cap.py`). Of the 32 that run, 13 move the result (rows 31, 32, 34 to 38, 42, 43, 44, 47, 51 and 127), row 49 moves only the audited workings, and 18 leave the run unchanged because the Example does not use them (rows 59, 62, 106 to 115, 118, 119, 120, 122, 123 and 128), so only 13 rows are shown priced at the cap. The same test walks every number of the 32 runs, audited workings included, and finds none that is NaN or infinite. Each stop has one cause, checked by the same test: the released search brackets the draw between 0 and the year's full capacity and halves it at most 49 times, which closes a bracket to its 0.005-dollar test only when it starts below 0.005 x 2^49 (2.815e12 dollars); the stopping years start from 2.913e12 to 3.445e14 dollars. | A bound on grown amounts (K-4 invariant I5), and whether the funding walk (CP2 PR D) converges at the cap |
 | The walk on harder plans | [S8 agreed with enumeration](#harder-plans-spike-s8) on joint filers, order 2, capped conversions, the retry pass, state tax and the Marketplace credit, in Python | The same in VBA. A positive alternative minimum tax on a real scenario. Market years outside the sample. |
 | An answer on a jump cent or an exhaustion point, on a real path | 0 of 26,647 walked years in S8, and none in S6. Only forced tests: 31 and 348. | A walked year that lands there, checked against an independent enumerator |
 | Jump cents on the total draw | Decided by the owner after S8. S8's walk and its enumerator both used cents of the discretionary request. The choice rests on nine synthetic tests: a paying window about 0.004 dollars wide held a cent of the total draw but no discretionary cent, and the walk answered 7 to 19 dollars higher. v1.7.0's certified selection uses cents of the total draw. | A walk and an independent enumerator that both use cents of the total draw, compared on real state and Marketplace quotes |
 | Edges computed as `k / 100` | Designed. S8 built edges as the mandatory amount plus whole cents. The reference enumerator now computes edges directly and is tested on constructed cases. | A run of a walk with edges computed directly, including jumps that fall exactly on a cent |
 | The `-1e-9` rule for paying | Decided by the owner after S8. S6 and S8 ran strict zero. In S8's forced tests, 31 cases had a margin of −1.5e-11 to −4.5e-13 and 83 had about −0.004. No walked year differed. | A run of the walk with the rule, and the count it reports. The reference enumerator applies the rule and has tests at exactly `-1e-9` and just beyond; no engine does yet. |
 | Withdrawal of the v1.7 sub-cent rule | Decided here. 83 forced tests would move from funded to unfunded. | A run on real paths that counts the years that move |
-| The move-down rule | Designed: one step, bounded by `1e-6`, else `Needs review`. It never fired: 0 moves in S6, in S8's walked years and in S8's forced tests. S8's code allowed up to 8 steps. | A case that fires it, in both engines |
+| The move-down rule | Designed: one step, bounded by `1e-6`, else `Needs review`. It never fired: 0 moves in S6, in S8's walked years and in S8's forced tests. S8's code allowed up to 8 steps. Built in Python in P-5 and fired by constructed tests; 0 moves over every recorded year and price path. | A real year that fires it. The same in VBA. |
 | The next-legal-request rule | Designed: once on a piece, else `Needs review`. It never fired: no predicted request failed its full quote in any spike. | A case that fires it, in both engines |
 | The best failed request, ranked by full quotes | Designed. S8 ranked by predicted margins and repriced the winner. | A run that ranks by full-quote margins, and a tie that the two rankings break differently |
 | The probe offset rule | Designed: `1e-6` dollars of draw, and `Needs review` when two rule changes are closer than that. S8 used the same offset. No S8 year had two changes that close. | A case with two rule changes closer than the offset |
 | The retry | The rule is v1.7's. A funded retry ran only in 8 forced tests on one scenario. The retry pass ran in 28 walked years, all unfunded. S6 never took it, so the VBA retry code has never run. | A funded retry on a real path, in both engines. A count of conversions dropped on real plans. |
-| The count of paying windows with no legal request | Designed | The engine code that counts and names them, and a test with a known window |
+| The count of paying windows with no legal request | Built in Python in P-5 (`between_dollars`), with a test of a known window; 0 over every recorded year and price path | Naming each such year in `Funding_Detail` and the run summary (CP3) |
 | The spending guardrail on harder plans | Ported and run on the Texas Example. S8's market paths used fixed spending. | The guardrail on the S8 scenarios |
 | Plans that vary inflation | S8 ran no market paths for them. The Kansas and Oregon shared cases are of this kind. | Market paths for those plans. Kansas "no jumps found" rests on 8 base years and forced tests. |
 | Married filing separately, and dependents | No spike scenario had either | A scenario of each kind |
@@ -1518,27 +1819,28 @@ Each item is a gap a spike or the review named. None may be assumed closed.
 | Coincident knots | The joint net investment income tax threshold and Oregon's first joint cap tier fall on the same AGI. S8 logged the jump under the wrong rule. | A schedule that keeps both rule names at one knot |
 | Jumps and cent edges on a real quote | Exercised in S8 in Python: 677 forced tests met a jump and 31 answers sat on a jump cent. 283 of the 677 and 7 of the 31 were under a synthetic law. | The same in VBA, and with cents of the total draw |
 | Quadratic pieces on a real quote | Exercised in S8 in Python on the real Marketplace credit: 92 forced tests, 21 of them under a synthetic law | The same in VBA |
-| Staircase exception | Designed in the plan. S8 walked each California step as its own jump, at up to 128 quotes in a year. | A build of the staircase method, and its time |
+| Staircase exception | Designed in the plan. S8 walked each California step as its own jump, at up to 128 quotes in a year. P-5 does the same: at most 52 quotes in a recorded California year, against v1.7's 51. | A build of the staircase method, and its time, or a decision to keep one jump per step |
 | Bounded-bisection exception | Designed in the plan. Unused so far. | A rule that needs it, or a decision to remove it |
-| Owned brokerage and Missouri at-par | Outside the walk. S8 sent them to `Needs review`. | A method for them, or a decision that they stay `Needs review` |
+| Owned brokerage and Missouri at-par | Walked in P-5 with the registered constant-tax shape, proved on every walk by repricing both ends | A recorded plan that reaches it; the same in VBA |
 | The oracle's independence | S8's oracle found jumps itself, but took exhaustion points from the walk's expression. Its sweep discarded windows within a cent of a paying legal request. | The reference enumerator now takes exhaustion points and jumps from its caller and its sweep discards nothing. Still missing: a caller that builds those lists from the rule definitions of a real quote, and a walk compared with it. |
 | Speed on jump-heavy plans, and the 30 s budget | Quote counts from S8 in Python. Excel times for the Texas Example only: about 6 s for the kernel on 2,033 paths. | A timed VBA run of a jump-heavy plan. A run with state tax, the stresses, path generation and the write, against the 30 s budget. A test that holds the budget. |
 | Cent sweeps | Bounded in S8: 2 dollars below the answer to 0.50 above it when funded, 5 dollars either side when unfunded. The reference enumerator sweeps cents of the total draw, up to 1,000,000 points a call. | A wider sweep on real quotes. A window that holds no whole cent stays invisible. |
 | Stresses | Not ported | The 33 stresses in VBA, and their time |
-| Rest of the engine in VBA | Federal slice only | State tax, Marketplace, detailed health, owned brokerage, confirmed payroll, variable prices, the conversion comparison |
+| Rest of the engine in VBA | Federal slice only | State tax, Marketplace, detailed health, owned brokerage, variable prices, the conversion comparison. Confirmed payroll is ported as facts (K-3p); its use in funding is not (K-5d) |
 | Packaging several modules | Built and tested with two sample modules: `tools/package_macro.py` packages the listed engine modules when its caller asks, and the verifier compares each with its own source and with the port rules ([packaging and hosts](#packaging-and-hosts)). | The skeleton's six modules are packaged into a fixture workbook by the tests. Still missing: the real kernel, and the product workbook packaged with the engine (the cutover unit). |
-| Port-rule checks | `tools/vba_lint.py` holds the token lint and the raw-text scan and prints a counted review list for 13 rules. It runs on the six skeleton modules and the three harness modules: 0 findings, 76 review sites. | A symbol-table check: rules 5, 8 and 14 and the operand types of rule 2 rest on review and the Mac fixture run. A run on kernel modules that hold financial code. |
+| Port-rule checks | `tools/vba_lint.py` holds the token lint and the raw-text scan and prints a counted review list for 13 rules. It runs on the ten engine modules and the four harness modules: 0 findings, 125 review sites. The facts modules are the first kernel modules with financial code. | A symbol-table check: rules 5, 8 and 14 and the operand types of rule 2 rest on review and the Mac fixture run. The lint on the funding kernel (K-5). |
 | Run states, fingerprint, cancel | Built as a skeleton over a stub kernel and tested by [18 cases](#the-run-state-cases) on a fixture workbook, in LibreOffice on every pull request and in Excel for Mac by a driver. | The 16 items no case shows, a real click on Cancel among them. A context that holds more than 15 digits of a number, and the per-kind markers in the product workbook's context formula (K-6). The same in the product workbook. A state for `Path_Ledger` (K-6). |
 | The write across 11 sheets | Built in the skeleton and tested on the fixture workbook: the write is stopped after each count of sheets, the restore is read back, and a failed restore and an abandoned write are not `current`. | The write into the real workbook with its real dependents. A clear that fails, and a restore that fails without an error. |
 | The banner's signature | The formula banner ships today for the market run. Its text has 15 significant digits and may follow the locale. | A base-result banner. A test under another locale. |
-| The recorded Mac fixture run | The drivers exist and the owner runs them by hand. For the run states, `tests/engine_state_mac.py` writes a receipt and verifies it ([what the Mac must show](#what-the-mac-must-show)). | The fixture run for the kernel: its parity counts are zero while the kernel is a stub. |
+| The recorded Mac fixture run | The drivers exist and the owner runs them by hand. For the run states, `tests/engine_state_mac.py` writes a receipt and verifies it ([what the Mac must show](#what-the-mac-must-show)). | The fixture run for the kernel: its parity counts are zero while the kernel is a stub. The facts fixture run in Excel: `tests/engine_facts_mac.py` is built and tested up to Excel, and its receipt is not yet recorded. |
+| The eight input blocks from the sheets | The harness fills the eight blocks `EnginePlan_Load` reads (K-3). | `EngineSheetRead` and the fixture workbook still name four blocks; the product's sheet read of all eight (K-6). |
 | The ledger write into the full workbook | 7.6 ms into a spike workbook with 5,880 dependents (reported by the run; output not kept) | The real workbook with its real dependents |
 | Undo, the two limits | Observed in Excel for Mac 16.115.3: a typed edit stayed undoable after the Calculate macro wrote the ledger on another sheet, and the macro's writes were not undoable | A typed edit on the same sheet as the macro write. Windows Excel, where Microsoft documents that a macro clears the undo history. |
 | Trigger timing from a keystroke, and on an idle machine | Timed through scripted calls on a busy machine | Both |
 | The fast and `LongLong` generator forms | Timed (reported by the run; output not kept) | A word-by-word comparison of the `LongLong` form |
 | Workbook size and sheet count | Not measured | A build |
 | Oregon table differences | The owner chose the Department of Revenue figures. `Tax_Tables` still prices the Legislative Revenue Office figures: a joint standard deduction of 5,820 against 5,800, and an exemption credit of 263 against 260. `tests/reference/table_differences.json` lists both as expected and open. The Single standard deduction differs the same way, 2,910 against 2,900, and has no fixture. | The Oregon fix unit, which makes the table and the Oregon forecast price the Department of Revenue figures and then removes both entries. A fixture for the Single deduction. |
-| Oregon joint chart base tax | The planner derives the second joint base tax as 9,100 x 4.75% = 432.25. The Department of Revenue chart and the fixture say 432. The rounding switch `Tax_Tables!F308` is 0. The planner's Oregon tax is 0.25 too high for joint taxable income over 9,100 and not over 22,800. `tests/reference/table_differences.json` lists it as expected and open, the third such entry. | The fix, which is not yet modelled: the comparison handles only `F308` at 0 and fails if the switch is set. The unit that makes the planner price 432 must update the comparison and remove the entry. |
+| Oregon joint chart base tax | The saved workbook derives the second joint base tax as 9,100 x 4.75% = 432.25. The Department of Revenue chart and the fixture say 432. Its Oregon tax is 0.25 too high for joint taxable income over 9,100 and not over 22,800. `tests/reference/table_differences.json` lists it as expected and open, the third such entry. Since unit OR-2 the source table rounds each band's tax to the dollar (row 407) and prices 432; the comparison models row 407. | The release rebuild of the workbook, which then removes the entry. |
 | Oregon Single chart | The two publications differ by one dollar in the base tax at the third and fourth brackets: the Department of Revenue prints 678 and 10,618, the Legislative Revenue Office 679 and 10,619. The repository holds both pairs. The joint chart is the same in both. | A verification row and a fixture for the Department of Revenue pair, and one pair in the code |
 | Law with no 2027 document | The Social Security benefit amounts and the Oregon amounts are 2026 figures used for 2027. No 2027 document was found on December 15, 2026. | The 2027 documents, when published |
 | Oregon figures after both fixes | Hand-priced on the Department of Revenue basis, before M1: draws of 733 and 64 dollars | The values with the senior deduction in the quote, from the engine |

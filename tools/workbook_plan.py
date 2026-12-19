@@ -7,6 +7,8 @@ from pathlib import Path
 import re
 from typing import Any
 
+from cell_numbers import CellNumbers
+
 
 SCHEMA = 'retirement-workbook-plan-v1'
 _REQUIRED_MAPS = ('cells', 'styles', 'shared')
@@ -75,8 +77,18 @@ def read_plan(path: Path) -> WorkbookPlan:
     return WorkbookPlan(values, template, receipt)
 
 
-def write_plan(path: Path, values: dict[str, Any], template_sha256: str) -> None:
-    """Emit the template fingerprint and compiler schema with the authored cells."""
-    payload = {**values, 'schema': SCHEMA, 'template_sha256': template_sha256}
+def write_plan(path: Path, values: dict[str, Any], template_sha256: str) -> CellNumbers:
+    """Emit the template fingerprint and compiler schema with the authored cells.
+
+    Every numeric constant follows the cell rules (``cell_numbers``): -0 is written as 0 and
+    named in the returned ``CellNumbers``; a subnormal constant is refused, naming its cell,
+    before the plan is written.
+    """
+    numbers = CellNumbers()
+    cells = {sheet: {address: numbers.cell(f'{sheet}!{address}', value) if isinstance(value, float) else value
+                     for address, value in by_address.items()}
+             for sheet, by_address in values.get('cells', {}).items()}
+    payload = {**values, 'cells': cells, 'schema': SCHEMA, 'template_sha256': template_sha256}
     _validate(payload)
     path.write_text(json.dumps(payload, separators=(',', ':'), allow_nan=False), encoding='utf-8')
+    return numbers

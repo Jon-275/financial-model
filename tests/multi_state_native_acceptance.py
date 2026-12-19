@@ -118,13 +118,16 @@ def reconcile_current(reference: Path, desktop: Path, *, state: str, pairs: int 
         raise AssertionError('The Mac capture has a different pair count from the requested check.')
     model = NativeAnnualModel(actual)
     receipt = reconcile(model, model.run(model.baseline_returns, audit=True))
-    print(f'PASS {state} annual calculation across {receipt["values_compared"]:,} fields.')
+    print(f'PASS {state} annual calculation across {receipt["values_compared"]:,} fields, held to the engine under the '
+          f'workbook\'s own cent requests; the whole-dollar walk moves {receipt["known_walk_values_differing"]:,} of '
+          f'{receipt["known_walk_values"]:,} base values by more than a cent.')
     compared = compared_fields(reference, desktop, expected_reused)
     if compared is None:
         raise AssertionError('The Mac trials or ranked funding histories differ from the independent reference.')
     return actual_batch, {'outcomes': compared.outcomes, 'ranked_histories': funding.LAST_ROW - funding.FIRST_ROW + 1,
                           'compared_fields': sum(compared.fields.values()), 'base_years': receipt['years'],
-                          'base_compared_fields': receipt['values_compared']}
+                          'base_compared_fields': receipt['values_compared'],
+                          'base_known_walk_values_differing': receipt['known_walk_values_differing']}
 
 
 def check_hidden_risk_results(before: Workbook, after: Workbook) -> None:

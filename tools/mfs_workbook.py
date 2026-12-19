@@ -15,6 +15,7 @@ from openpyxl.styles import Font, PatternFill
 from openpyxl.workbook.defined_name import DefinedName
 from openpyxl.worksheet.worksheet import Worksheet
 
+from cell_numbers import CellNumbers
 from mfs_synthetic_manifest import MANIFEST_SCHEMA, ManifestError, MfsFundingManifest, parse_manifest, read_manifest
 from risk_engine.mfs_allocation import LOSS_LIMIT, MfsCashTrial, UnsupportedMfsCase, evaluate_mfs_trial
 from risk_engine.mfs_tax import Mfs2026Return, fund_mfs_2026, price_mfs_2026_return
@@ -27,10 +28,18 @@ MARGIN = '$#,##0.0000;($#,##0.0000)'
 CellValue = str | int | Decimal | None
 
 
-def _rows(sheet: Worksheet, values: Iterable[tuple[CellValue, ...]], *, literal: bool = False) -> None:
-    """Populate plain inputs and format calculated amounts consistently."""
+def _rows(sheet: Worksheet, values: Iterable[tuple[CellValue, ...]], numbers: CellNumbers, *,
+          literal: bool = False) -> None:
+    """Populate plain inputs and format calculated amounts consistently.
+
+    Every ``Decimal`` amount goes through ``numbers``: -0 is written as 0 and named, and a
+    subnormal amount is refused, naming its cell (``cell_numbers``).
+    """
     for row in values:
         sheet.append(row)
+        for cell in sheet[sheet.max_row]:
+            if isinstance(cell.value, Decimal):
+                cell.value = numbers.cell(f'{sheet.title}!{cell.coordinate}', cell.value)
         for cell in sheet[sheet.max_row][1:]:
             if isinstance(cell.value, str) and literal:
                 cell.data_type = 's'
@@ -38,7 +47,7 @@ def _rows(sheet: Worksheet, values: Iterable[tuple[CellValue, ...]], *, literal:
                 cell.number_format = MONEY
 
 
-def _inputs(sheet: Worksheet, model: MfsFundingManifest, digest: str) -> None:
+def _inputs(sheet: Worksheet, model: MfsFundingManifest, digest: str, numbers: CellNumbers) -> None:
     """Show the accepted assumptions and separate owner records."""
     home, pool = model.household, model.brokerage
     _rows(sheet, [
@@ -63,13 +72,13 @@ def _inputs(sheet: Worksheet, model: MfsFundingManifest, digest: str) -> None:
         ('Opening loss ownership', 'Verified', 'Verified'),
         ('NIIT provenance of federal opening loss',
          *('Confirmed' if owner.opening_losses.federal else 'No opening loss' for owner in model.owners)),
-    ], literal=True)
+    ], numbers, literal=True)
     sheet.merge_cells('B2:D2')
     for address in ('B3', 'B20', 'C20'):
         sheet[address].number_format = '0'
 
 
-def _returns(sheet: Worksheet, selected: MfsCashTrial) -> None:
+def _returns(sheet: Worksheet, selected: MfsCashTrial, numbers: CellNumbers) -> None:
     """Expose the selected per-owner Python tax components and worksheet totals."""
     owner_audit = []
     for column, obligation in zip('BC', selected.obligations, strict=True):
@@ -90,14 +99,14 @@ def _returns(sheet: Worksheet, selected: MfsCashTrial) -> None:
               'Federal AMT due', 'Net investment income tax', 'Federal income tax', 'California income tax',
               'Social Security', 'Medicare', 'Additional Medicare Tax', 'California SDI', 'Employee payroll and SDI',
               'Total obligations', 'Closing federal capital loss', 'Closing California capital loss')
-    _rows(sheet, [('Two separate returns',), ('Selected household draw', "='MFS Diagnostic'!B7"), ()])
-    _rows(sheet, zip(labels, *owner_audit, strict=True))
+    _rows(sheet, [('Two separate returns',), ('Selected household draw', "='MFS Diagnostic'!B7"), ()], numbers)
+    _rows(sheet, zip(labels, *owner_audit, strict=True), numbers)
     for row in sheet.iter_rows(min_row=14, max_row=26, min_col=2, max_col=3):
         for cell in row:
             cell.number_format = MARGIN
 
 
-def _funding(sheet: Worksheet, selected: MfsCashTrial) -> None:
+def _funding(sheet: Worksheet, selected: MfsCashTrial, numbers: CellNumbers) -> None:
     """Reconcile gross cash and priced obligations for the selected draw."""
     inputs, returns = "'MFS Inputs'!", "'MFS Returns'!"
     _rows(sheet, [
@@ -112,13 +121,14 @@ def _funding(sheet: Worksheet, selected: MfsCashTrial) -> None:
         ('Closing federal brokerage basis', f'={inputs}B11-SUM({returns}B8:C8)'),
         ('Closing California brokerage basis', f'={inputs}B12-SUM({returns}B9:C9)'), ('Draw limit', f'={inputs}B14'),
         ('Tax amounts are before return-form rounding.',),
-    ])
+    ], numbers)
     sheet.merge_cells('B3:D3')
     for row in range(9, 15):
         sheet[f'B{row}'].number_format = MARGIN
 
 
-def _audit(sheet: Worksheet, selected: MfsCashTrial, previous: MfsCashTrial | None) -> None:
+def _audit(sheet: Worksheet, selected: MfsCashTrial, previous: MfsCashTrial | None,
+           numbers: CellNumbers) -> None:
     """Compare live sheet sums with the exact Python quote and draw witness."""
     funding, returns = "'MFS Diagnostic'!", "'MFS Returns'!"
     a, b = selected.obligations
@@ -137,21 +147,24 @@ def _audit(sheet: Worksheet, selected: MfsCashTrial, previous: MfsCashTrial | No
         ('Closing California loss for first owner', f'={returns}B28', a.closing_losses.california),
         ('Closing California loss for second owner', f'={returns}C28', b.closing_losses.california),
     )
-    _rows(sheet, [('Reconcile the decision',), ('Check', 'Worksheet', 'Python quote', 'Result')])
+    _rows(sheet, [('Reconcile the decision',), ('Check', 'Worksheet', 'Python quote', 'Result')], numbers)
     _rows(sheet, [(*item, f'=IF(ABS(B{row}-C{row})<=MAX(0.000001,ABS(C{row})*1E-14),"Matches","Review")')
-                  for row, item in enumerate(checks, 3)])
+                  for row, item in enumerate(checks, 3)], numbers)
     _rows(sheet, [(), ('Draw test',), ('Smaller draw tested', previous.brokerage_draw if previous else 'None'),
                   ('Margin at smaller draw', previous.cash_margin if previous else None), (
         'Draw decision check',
         f'=IF(IF({funding}B5="Covered",AND(C9>=0,OR({funding}B7=0,AND(ISNUMBER(B20),B20<0,B19={funding}B7-1))),'
         f'AND(C9<0,{funding}B7={funding}B18)),"Pass","Review")',
-    )])
+    )], numbers)
     for address in ('B9', 'C9', 'B20'):
         sheet[address].number_format = MARGIN
 
 
-def write_mfs_workbook(source: bytes, destination: Path) -> None:
-    """Price one fictional manifest and write a new protected XLSX snapshot."""
+def write_mfs_workbook(source: bytes, destination: Path) -> CellNumbers:
+    """Price one fictional manifest, write a new protected XLSX snapshot and return its cell-rule count.
+
+    A subnormal amount is refused, naming its cell, before the workbook is saved.
+    """
     if destination.suffix.lower() != '.xlsx':
         raise ValueError('Use a new .xlsx output path.')
     model = parse_manifest(source)
@@ -167,10 +180,11 @@ def write_mfs_workbook(source: bytes, destination: Path) -> None:
         book.calculation.calcMode = 'auto'
         book.security.lockStructure = True
         book.defined_names.add(DefinedName('_MFS_DIAGNOSTIC_V1', attr_text="'MFS Diagnostic'!$B$2"))
-        _inputs(inputs, model, sha256(source).hexdigest())
-        _returns(returns, selected)
-        _funding(funding, selected)
-        _audit(audit, selected, previous)
+        numbers = CellNumbers()
+        _inputs(inputs, model, sha256(source).hexdigest(), numbers)
+        _returns(returns, selected, numbers)
+        _funding(funding, selected, numbers)
+        _audit(audit, selected, previous, numbers)
     for sheet, headers in ((funding, (1, 5)), (inputs, (1, 19)), (returns, (1, 4)), (audit, (1, 2, 18))):
         sheet.protection.sheet = True
         sheet.sheet_view.showGridLines = False
@@ -189,6 +203,7 @@ def write_mfs_workbook(source: bytes, destination: Path) -> None:
         temporary = Path(folder) / 'diagnostic.xlsx'
         book.save(temporary)
         link(temporary, destination)
+    return numbers
 
 
 if __name__ == '__main__':
@@ -197,10 +212,11 @@ if __name__ == '__main__':
     parser.add_argument('output', type=Path)
     options = parser.parse_args()
     try:
-        write_mfs_workbook(read_manifest(options.manifest), options.output)
+        numbers = write_mfs_workbook(read_manifest(options.manifest), options.output)
     except OSError:
         sys.exit('Use a readable fictional manifest and a new output path.')
     except (ManifestError, UnsupportedMfsCase) as error:
         sys.exit(f'{error.reason}: {error}')
     except ValueError as error:
         sys.exit(str(error))
+    print(numbers.report(), flush=True)

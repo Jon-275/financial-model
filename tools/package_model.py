@@ -3,6 +3,7 @@ import re, sys, zipfile
 from copy import deepcopy
 from pathlib import Path
 from lxml import etree as E
+from cell_numbers import CellNumbers
 from dashboard import SHEET as REPORT_DATA
 from dashboard_package import install_dashboard
 import risk_cleanup
@@ -48,6 +49,17 @@ def pack(tree): return E.tostring(tree,encoding='UTF-8',xml_declaration=True,sta
 def shared_strings(archive):
     part = 'xl/sharedStrings.xml'
     return [''.join(item.itertext()) for item in read(archive, part)] if part in archive.namelist() else []
+
+
+def numeric_text(numbers: CellNumbers, where: str, text: str) -> str:
+    """The ``<v>`` text to write for the authored number ``text`` in the cell ``where``.
+
+    The authored text is kept, except that -0 is written as 0 (named in ``numbers``) and a
+    subnormal value is refused, naming the cell (``cell_numbers``).
+    """
+    number = float(text)
+    written = numbers.cell(where, number)
+    return text if written is number else repr(written)
 
 
 def paths(z):
@@ -97,6 +109,7 @@ def main() -> None:
         active_fill, number_formats = report_layout.install_styles(style_root, style_ids)
         protection = WorksheetProtection(style_root)
         overlay = {}
+        numbers = CellNumbers()
         revised_sst = []
         if len(sys.argv)>5:
             with zipfile.ZipFile(sys.argv[5]) as revised:
@@ -194,7 +207,8 @@ def main() -> None:
                     dst.set('t','inlineStr'); E.SubElement(E.SubElement(dst,x('is')),x('t')).text=actual
                 else:
                     value=sc.findtext(x('v')); assert float(value)==val,(n,a,value,val)
-                    E.SubElement(dst,x('v')).text=value
+                    written=numeric_text(numbers,f'{n}!{a}',value)
+                    E.SubElement(dst,x('v')).text=written
             for r,row in rows.items():
                 row[:]=sorted(row,key=lambda c:column_index_from_string(coordinate_from_string(c.get('r'))[0])); row.attrib.pop('spans',None)
             data[:]=[rows[r] for r in sorted(rows)]
@@ -265,6 +279,7 @@ def main() -> None:
             for p in src.namelist():
                 if p not in skip: out.writestr(p,changes.pop(p) if p in changes else src.read(p))
             for p,content in changes.items(): out.writestr(p,content)
+    print(numbers.report(),flush=True)
     print(target)
 
 if __name__=='__main__': main()

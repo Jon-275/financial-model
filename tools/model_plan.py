@@ -823,8 +823,9 @@ def main() -> None:
         state_tax_table.require(cells)
     if plan_digest(options.source) != template_sha256:
         raise ValueError('The workbook template changed while the plan was compiling.')
-    write_plan(options.output, {'order': order, 'cells': cells, 'styles': styles, 'shared': shared,
-                                'native_names': getattr(m, 'native_names', {})}, template_sha256)
+    numbers = write_plan(options.output, {'order': order, 'cells': cells, 'styles': styles, 'shared': shared,
+                                          'native_names': getattr(m, 'native_names', {})}, template_sha256)
+    print(numbers.report(), flush=True)
     print('Authored cells by module:',{s:len(c) for s,c in cells.items()})
 
 if __name__=='__main__': main()

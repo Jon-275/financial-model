@@ -11,11 +11,11 @@
     "sheets": 34
   },
   "build": {
-    "sheet_xml_bytes": 153740000,
-    "formula_cells": 1648394,
+    "sheet_xml_bytes": 154550000,
+    "formula_cells": 1650688,
     "longest_formula": 6393,
     "long_formulas": 11637,
-    "formula_characters": 47535164,
+    "formula_characters": 48046755,
     "array_formulas": 0,
     "volatile_formulas": 2,
     "sheets": 34

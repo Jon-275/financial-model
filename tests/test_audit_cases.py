@@ -78,9 +78,15 @@ def case(*checks: dict[str, Any], age: int | None = 41) -> dict[str, Any]:
 
 def engine(**changes: Any) -> dict[str, Any]:
     """Build an engine receipt that matches the synthetic case: edge/pay sells with a yield in its first year."""
-    return {'first_failure_age': 41, 'years': 60, 'values_compared': 0, 'max_difference': 1e-8,
-            'first_yielding_sale_year': 2027, 'years_reconciled': 0, 'known_h2_years': 60, 'known_h2_values': 5760,
-            'h2_undone': {'values': 5760, 'values_differing': 0, 'max_difference': 1e-8}, **changes}
+    found = {'first_failure_age': 41, 'years': 60, 'values_compared': 0, 'max_difference': 1e-8,
+             'first_yielding_sale_year': 2027, 'years_reconciled': 0, 'known_h2_years': 60, 'known_h2_values': 5760,
+             'h2_undone': {'values': 5760, 'values_differing': 0, 'max_difference': 1e-8},
+             'known_walk_values': 5760, 'known_walk_values_differing': 1313, 'known_walk_years_differing': 60,
+             'known_walk_max_difference': 2.6549, 'request_rule_ended_year': None, 'request_rule_ended_reason': None,
+             'unmeasured_values': 0, **changes}
+    # The walk's age is the age under the workbook's cent requests unless a case says otherwise.
+    found.setdefault('walk_first_failure_age', found['first_failure_age'])
+    return found
 
 
 def find(record: dict[str, Any], name: str, cell: str) -> dict[str, Any]:
@@ -480,6 +486,14 @@ class Outcome(TestCase):
                 ('failed', case(check()), 30750, engine(first_yielding_sale_year=2028)),
                 ('failed', case(check()), 30750, engine(years=59)),
                 ('failed', case(check()), 30750, engine(max_difference=0.01)),
+                # The walk's own age, what it moves and a request rule that ended are each held to their pins.
+                ('failed', case(check()), 30750, engine(walk_first_failure_age=42)),
+                ('failed', case(check()), 30750, engine(known_walk_values_differing=1312)),
+                ('failed', case(check()), 30750, engine(known_walk_years_differing=59)),
+                ('failed', case(check()), 30750, engine(known_walk_max_difference=2.66)),
+                ('failed', case(check()), 30750, engine(request_rule_ended_year=2040,
+                                                        request_rule_ended_reason='the search ended in Check')),
+                ('failed', case(check()), 30750, engine(known_h2_values=5664, unmeasured_values=95)),
                 # With H2 undone, every value of every year must agree: one beyond a cent, or a short count, fails.
                 ('failed', case(check()), 30750, engine(h2_undone={'values': 5760, 'values_differing': 1,
                                                                    'max_difference': 0.02})),
@@ -570,9 +584,11 @@ class EngineLegTests(TestCase):
         self.assertEqual(audit.compared_years(engine()),
                          'engine compared no year: its first plan year, 2027, sells from the brokerage account with a '
                          'yield; all 60 years (5760 values) are known H2 differences, not compared; with H2 undone 0 of '
-                         '5760 values differ by more than 0.01')
+                         "5760 values differ by more than 0.01; held to the engine under the workbook's cent requests; "
+                         'whole-dollar requests move 1313 of 5760 values by more than 0.01')
         self.assertEqual(audit.compared_years(engine(first_yielding_sale_year=None, years_reconciled=60, known_h2_years=0)),
-                         'engine compared all 60 years: no brokerage sale with a yield')
+                         "engine compared all 60 years: no brokerage sale with a yield; held to the engine under the "
+                         "workbook's cent requests; whole-dollar requests move 1313 of 5760 values by more than 0.01")
         self.assertEqual(sorted(name for name, (_, compared, _) in audit.H2_PREFIX.items() if compared == 0),
                          ['age/all', 'age/excess', 'edge/liquidate', 'edge/pay', 'other/large'])
 
@@ -581,6 +597,28 @@ class EngineLegTests(TestCase):
         named = precision_moves.summary()['stages']['S2']['households']['other_values_moved']
         self.assertIn('audit-other-large ledger.first_failure_age: 36 -> 37', named)
         self.assertEqual(audit.H2_ENGINE_AGE, {'other/large': 37})
+
+    def test_the_engine_ages_the_walk_moved_are_the_ones_the_s4_section_names(self) -> None:
+        """edge/oregon and other/oregon: the walk's first shortfall age, as stage S4a names it; 21 cases keep theirs."""
+        named = precision_moves.summary()['stages']['S4a']['households']['other_values_moved']
+        ages = [move for move in named if 'first_failure_age' in move]
+        self.assertEqual(ages, ['audit-edge-oregon ledger.first_failure_age: 66 -> None',
+                                'audit-other-oregon ledger.first_failure_age: 66 -> 67'])
+        self.assertEqual(audit.WALK_ENGINE_AGE, {'edge/oregon': None, 'other/oregon': 67})
+        self.assertEqual(audit.WALK_MOVES.keys(), audit.H2_PREFIX.keys())
+        self.assertEqual(sum(1 for values, _, _ in audit.WALK_MOVES.values() if values), 15)
+
+    def test_a_walk_age_is_judged_against_its_pin_and_the_summary_against_the_cent_age(self) -> None:
+        """The workbook's Summary age is held to the age under cent requests; the walk's age only to its pin."""
+        line = 'First shortfall at age 41 (2032).'
+        entry = {**case(check()), 'id': 'other/oregon'}
+        receipt = {**engine(walk_first_failure_age=67), 'first_yielding_sale_year': None, 'years_reconciled': 5,
+                   'known_h2_years': 0, 'known_h2_values': 0, 'values_compared': 5760, 'known_walk_values_differing': 85,
+                   'known_walk_years_differing': 5, 'known_walk_max_difference': 2609.4701}
+        cells = {entry['checks'][0]['cell']: 30750, audit.SUMMARY: line}
+        self.assertEqual(audit.judge(entry, cells, receipt).messages, ())
+        moved = audit.judge(entry, cells, {**receipt, 'walk_first_failure_age': 41})
+        self.assertEqual(moved.messages, ('engine first shortfall age with whole-dollar requests is 41, pinned 67',))
 
 
 class EngineReceiptConcurrency(TestCase):
@@ -626,14 +664,14 @@ class EngineReceiptConcurrency(TestCase):
 
         with patch.object(audit, 'load_state_runtime_scenario', lambda file: str(file)), \
                 patch.object(audit, 'NativeAnnualModel', Model), patch.object(audit, 'reconcile', figures), \
-                patch.object(h2_undone, 'undone', undone):
+                patch.object(h2_undone, 'undone', undone), patch.object(audit, 'priced_before_or1', lambda file: False):
             threads = [Thread(target=receipt, args=(name,)) for name in ('a', 'b')]
             for thread in threads:
                 thread.start()
             for thread in threads:
                 thread.join()
         names = [name for name, _ in events]
-        self.assertEqual(len(events), 6, events)
+        self.assertEqual(len(events), 8, events)
         self.assertEqual(names, sorted(names, key=names.index), f'the two receipts interleaved: {events}')
 
 
@@ -647,7 +685,8 @@ class BaseCase(TestCase):
         self.assertEqual(results[0].engine_years,
                          'engine compared 24 years before the first brokerage sale with a yield in 2051; 36 years '
                          '(3456 values) from it are known H2 differences, not compared; with H2 undone 0 of 5760 '
-                         'values differ by more than 0.01')
+                         "values differ by more than 0.01; held to the engine under the workbook's cent requests; "
+                         'whole-dollar requests move 335 of 5760 values by more than 0.01')
         self.assertEqual({result.messages for result in results[1:]}, {('LibreOffice Calc is not installed',)})
         self.assertEqual(audit.summary(results), 'reproduced 1 / fixed 0 / failed 0 / skipped 22')
         for required, code in (('1', 1), ('', 0)):

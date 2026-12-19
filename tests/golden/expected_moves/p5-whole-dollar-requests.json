@@ -1,0 +1,18 @@
+{
+  "unit": "P-5",
+  "base": "v1.7.0",
+  "follows": "h2-brokerage-income.json",
+  "reviewer": "council review of the CP2 pull request for P-5 (stage S4)",
+  "reason": "Each year's draw is the first paying whole dollar of the total draw (owner rulings of 2026-12-16, round 3), chosen by the interval walk. The Example plan's base-plan real ending and the cent-level digest of its 2,000 market outcomes move again after H2; no trial starts or stops failing (996 and 999 of 1,000 still succeed). Each figure is counted in the stage S4a and S4b sections of golden/precision_moves; S4c moves nothing.",
+  "moves": [
+    {"case": "texas-example", "path": "base", "years": [null], "field": "real_end",
+     "old": ["0x1.de004b054ee85p+20"], "new": ["0x1.de004a2a2500cp+20"],
+     "derivation": "$1,957,892.69 after H2; stages S4a and S4b move it 5.4 cents to $1,957,892.64."},
+    {"case": "texas-example", "path": "base", "years": [null], "field": "outcomes_sha256",
+     "old": ["95d11021a9651160611b5c57fafa2282051e28fb7041be275509fe5235bca677"],
+     "new": ["51831c6b1780a6491a60e10382ce9a3784ed3a3dbe672a520279a978f61d9657"],
+     "derivation": "S4a gives 766293293734ca09bb6062a5a4cb445019df6a2cac6ecffae39b6741f468a4d0; S4b the new value."}
+  ],
+  "counts": {"texas-example": 2},
+  "audit_checks": []
+}
