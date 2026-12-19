@@ -50,6 +50,7 @@ import package_model
 import risk_workbook
 from author_model import author
 from cell_numbers import SMALLEST_NORMAL, CellNumbers, SubnormalValue, is_negative_zero, is_subnormal
+from ledger_fields import ref
 from risk_engine import annual
 from workbook_plan import read_plan, write_plan
 from xlsx_values import X, sheet_parts, write_values
@@ -277,12 +278,12 @@ class Reconcile(TestCase):
 
     @staticmethod
     def rows(value: float) -> dict[str, dict[str, float]]:
-        """One year's audited rows, every value 0 but ``Healthcare!T``."""
+        """One year's audited rows, every value 0 but the field ``healthcare.healthcare_status``."""
         return {'Projection': {'V': 0.0, 'AC': 0.0, 'AF': 0.0}, 'Cash_Flow': {'V': 0.0},
                 'Healthcare': {'T': value}, 'Roth_Access': {}}
 
     def receipt(self, saved: float, held: float, shown: float) -> dict[str, object]:
-        """``held_to_workbook`` on one year whose ``Healthcare!T`` is each side's value."""
+        """``held_to_workbook`` on one year whose ``healthcare.healthcare_status`` is each side's value."""
         workbook = self.rows(saved)
         source = SimpleNamespace(year=2027, row=6, projection=workbook['Projection'], cash=workbook['Cash_Flow'],
                                  health=workbook['Healthcare'], roth=workbook['Roth_Access'])
@@ -291,10 +292,11 @@ class Reconcile(TestCase):
 
     def test_a_subnormal_compared_value_is_refused_by_side_and_cell(self) -> None:
         self.assertEqual(self.receipt(1.0, 1.0, 1.0)['values_compared'], 5)
+        cell = re.escape(ref('healthcare.healthcare_status', 6).replace('$', ''))
         for values, side in (((TINY, 1.0, 1.0), "The workbook's saved"),
                              ((1.0, -TINY, 1.0), "The run under the workbook's own requests"),
                              ((1.0, 1.0, LARGEST_SUBNORMAL), 'The results shown')):
-            with self.assertRaisesRegex(SubnormalValue, rf'^{side} Healthcare!T6 holds the subnormal number '):
+            with self.assertRaisesRegex(SubnormalValue, rf'^{side} {cell} holds the subnormal number '):
                 self.receipt(*values)
 
 
