@@ -10,9 +10,13 @@ Invariants checked here (design CP2 part 3, section 2):
 - the legal set: ``M`` exact, whole dollars of the total draw, both cents at a jump, every
   exhaustion point exact (``LegalSetTests``);
 - I1 and I2 by hand (the $75,000 tiered check with its intermediate balances, the quadratic
-  $50/$150/$100 check, a one-dollar tangency) and on small constructed domains against the
-  test-side legal set, every request priced (``SmallDomainTests``);
-- I4: a missed knot, a piece that does not advance and the step budget each end in review;
+  $50/$150/$100 check, a one-dollar tangency), I11 (a declared jump the margin does not take
+  lists no cents), I12 (a root that rounds just below paying on a rising piece is a near
+  tie) and I13 (a knot within a rounding error of a whole cent is on that cent, W3), and on
+  small constructed domains against the test-side legal set, every request priced
+  (``SmallDomainTests``);
+- I4: a missed knot, a piece that does not advance, a next legal request that does not
+  advance (``NoProgress``) and the step budget each end in review;
   nothing under ``tools`` searches cents or bisects (``ReviewTests``, ``IsolationTests``);
 - the walk equals the whole-dollar enumerator (``jump_inventory.legal_answer``) on every
   recorded year at its own opening state, and the end-state households hold I1, I2 and I7
@@ -23,7 +27,10 @@ Invariants checked here (design CP2 part 3, section 2):
 - planted defects, each red: no -1e-9 rule, floor for ceiling, one quadratic root, a
   dropped jump, an exhaustion point rounded to the dollar, no Roth layers, a dropped kink,
   a margin assumed to rise, Roth layer ends built wrong in ``allocation``, the latest of
-  equal margins, no move-down check, one dollar late, and a fallback on review. Not planted:
+  equal margins, no move-down check, one dollar late, a fallback on review, a rising root read
+  as a closed window (W1), a declared jump given cents where the margin does not jump (W2) and
+  a knot read on a cent only when its double is the cent exactly (W3).
+  Not planted:
   a skipped stair, because no staircase is built (each California step is its own jump).
 
 All data is fictional.
@@ -38,7 +45,7 @@ import statistics
 from collections import Counter
 from contextlib import ExitStack
 from dataclasses import replace
-from math import floor
+from math import floor, inf, nextafter
 from pathlib import Path
 from typing import Any
 from unittest import SkipTest, TestCase, TestResult, mock
@@ -48,11 +55,13 @@ import python_baseline
 import python_baseline_model
 import schedule_cases
 import walk_synthetic as synthetic
+from reference import legal_requests
 from risk_engine import annual, funding, funding_direct, schedule
 from risk_engine.annual import YearNeedsReview, YearResult
 from risk_engine.funding import solve_funding_counted
 from risk_engine.funding_direct import (
-    DrawAboveCentLimit, Legal, WalkNeedsReview, edge_pair, legal_below, next_legal_request, pays, reprice_threshold,
+    DrawAboveCentLimit, Legal, WalkNeedsReview, cent_of, edge_pair, legal_below, next_legal_request, pays,
+    reprice_threshold,
 )
 from walk_synthetic import Margin, reference, walked, with_capacity
 
@@ -70,7 +79,8 @@ KEPT = {'controls': ('tx-single', 'ca-joint', 'or-joint', 'mo-joint', 'ks-joint'
                   ('v3-61', 'f0c936a9d5b2ba4ff6ce13cabd824fbdf6ab59f9afe23b4949fc0435b41bb2bf'),
                   ('v3-6104', 'a23ce8bc44a4526a91e971527f89645d309303533d3418459a347745c754b35e'),
                   ('v4-6916', '9cc85463358abb1808db2165dbac6add1ccc5ebdb62301455945aa7363400e7d'),
-                  ('v4-8425', '344048eaab6ae7479282555d233ee793a67d5f072f2ec69b2f893378115be493'))}
+                  ('v4-8425', '344048eaab6ae7479282555d233ee793a67d5f072f2ec69b2f893378115be493'),
+                  ('v4-10405', 'a957a5afe4caf86e01a5ce46aaad88f02e4965a411880d717055bb628659c663'))}
 # Quotes (local and plain) per year that draws, by household: median and largest. Pinned; they may only fall.
 QUOTES = {'tx-single': (5, 5), 'ca-joint': (5, 6), 'or-joint': (4, 4), 'mo-joint': (5, 5), 'ks-joint': (5.5, 6)}
 
@@ -119,9 +129,52 @@ def dipping() -> Margin:
     return Margin(knots=(), pieces=((-10.0, -0.2, 0.001),), owners=(), jumps=(), cash=with_capacity(300.0))
 
 
+def rounded_root() -> Margin:
+    """W1 (seed v1-463): the root on a Roth layer end at $9,135,229.286852082, where the margin rounds to -1.86e-9.
+
+    The layer end fails by under a unit in the last place of the draw; $9,135,230 pays by $0.71.
+    The piece rises, so the window is open: the walk prices the next legal request.
+    """
+    end, capacity = 9_135_229.286852082, 9_135_500.0
+    return Margin(knots=(), pieces=((-end - 1.1641532182693481e-09, 1.0, 0.0),), owners=(), jumps=(),
+                  cash=with_capacity(capacity, roth=1_000.0, mandatory=9_134_000.0),
+                  access=(end - (capacity - 1_000.0), capacity - end))
+
+
+def flat_jump() -> Margin:
+    """W2 (seed v2-54): a rule declared a jump at $1,000.004 whose step leaves the margin continuous.
+
+    The margin is the draw less $1,000.005 on both sides: $1,000.01 pays by half a cent but is
+    no request, since the margin does not jump there; $1,001 is the first legal request that pays.
+    """
+    return Margin(knots=(1_000.004,), pieces=((-1_000.005, 1.0, 0.0), (-1_000.005, 1.0, 0.0)), owners=('right',),
+                  jumps=(True,), cash=with_capacity(3_000.0))
+
+
 def cliff() -> Margin:
     """A margin that pays from $1,000.40 until a credit is lost at $1,000.505, then not until $2,000."""
     return Margin(knots=(1_000.505,), pieces=((-1_000.4, 1.0, 0.0), (-2_000.0, 1.0, 0.0)), owners=('right',),
+                  jumps=(True,), cash=with_capacity(3_000.0))
+
+
+def rounded_knot() -> Margin:
+    """W3 (seed v4-6916): a credit lost at exactly $1,000.00, owned by the right, reported two last places late.
+
+    The margin pays from $999.40 until the loss, so $999.99 pays by $0.59 and $1,000.00 fails.
+    The local quote puts the knot at $1,000.0000000000002, a rounding error past the cent, as
+    the Marketplace band step of v4-6916 ($27,442.00, reported $27,442.000000000007).
+    """
+    return Margin(knots=(1_000.0,), pieces=((-999.4, 1.0, 0.0), (-2_000.0, 1.0, 0.0)), owners=('right',),
+                  jumps=(True,), cash=with_capacity(3_000.0), reported=(nextafter(nextafter(1_000.0, inf), inf),))
+
+
+def cent_knot() -> Margin:
+    """A credit lost just after $1,000.29, owned by the left: the knot is the double nearest $1,000.29, a cent no double holds.
+
+    The margin pays from $1,000.20, so $1,000.28 pays but is no request; $1,000.29 is the last
+    cent before the jump and the first legal request that pays.
+    """
+    return Margin(knots=(1_000.29,), pieces=((-1_000.2, 1.0, 0.0), (-2_000.0, 1.0, 0.0)), owners=('left',),
                   jumps=(True,), cash=with_capacity(3_000.0))
 
 
@@ -182,10 +235,34 @@ class LegalSetTests(TestCase):
 
     def test_both_cents_at_a_jump_and_the_owner_on_a_cent(self) -> None:
         """Between cents: the cent below and the cent above. On a cent: the owning side's pair."""
-        self.assertEqual(edge_pair(1_000.004, True), (1_000.0, 1_000.01))
-        self.assertEqual(edge_pair(1_000.5, True), (1_000.5, 1_000.51))
-        self.assertEqual(edge_pair(1_000.5, False), (1_000.49, 1_000.5))
-        self.assertEqual(edge_pair(0.1 + 0.2, True), (0.3, 0.31))
+        self.assertEqual(edge_pair(1_000.004, True, None), (1_000.0, 1_000.01))
+        self.assertEqual(edge_pair(1_000.5, True, 100_050), (1_000.5, 1_000.51))
+        self.assertEqual(edge_pair(1_000.5, False, 100_050), (1_000.49, 1_000.5))
+        self.assertEqual(edge_pair(0.1 + 0.2, True, 30), (0.3, 0.31))
+
+    def test_a_knot_within_a_rounding_error_of_a_cent_is_on_the_cent(self) -> None:
+        """I13: within ``near`` of a whole cent the knot is on it, and the owner decides; farther off, the cents around it."""
+        late = nextafter(nextafter(27_442.0, inf), inf)
+        self.assertEqual(cent_of(late, 1e-6, 0.0, 30_000.0), 2_744_200)
+        self.assertEqual(edge_pair(late, False, cent_of(late, 1e-6, 0.0, 30_000.0)), (27_441.99, 27_442.0))
+        self.assertEqual(edge_pair(late, True, cent_of(late, 1e-6, 0.0, 30_000.0)), (27_442.0, 27_442.01))
+        self.assertEqual(edge_pair(late, False, cent_of(late, 0.0, 0.0, 30_000.0)), (27_442.0, 27_442.01))
+        self.assertEqual(edge_pair(1_000.29, True, cent_of(1_000.29, 1e-6, 0.0, 3_000.0)), (1_000.29, 1_000.3))
+        self.assertEqual(edge_pair(1_000.29, False, cent_of(1_000.29, 1e-6, 0.0, 3_000.0)), (1_000.28, 1_000.29))
+        self.assertEqual(edge_pair(1_000.29, True, cent_of(1_000.29, 0.0, 0.0, 3_000.0)), (1_000.28, 1_000.29))
+        self.assertIsNone(cent_of(1_000.004, 1e-6, 0.0, 3_000.0))
+        self.assertEqual(edge_pair(1_000.004, False, cent_of(1_000.004, 1e-6, 0.0, 3_000.0)), (1_000.0, 1_000.01))
+        self.assertEqual(edge_pair(1_000.0000011, False, cent_of(1_000.0000011, 1e-6, 0.0, 3_000.0)),
+                         (1_000.0, 1_000.01))
+
+    def test_a_cent_outside_the_draw_range_is_not_the_knot_s_cent(self) -> None:
+        """I13 bounded: a cent above capacity or below the forced distribution is no cent the knot can sit on."""
+        below_cap = nextafter(1_000.0, 0.0)
+        self.assertEqual(cent_of(below_cap, 1e-6, 0.0, 1_000.0), 100_000)
+        self.assertIsNone(cent_of(below_cap, 1e-6, 0.0, below_cap))
+        self.assertEqual(edge_pair(below_cap, False, cent_of(below_cap, 1e-6, 0.0, below_cap)), (999.99, 1_000.0))
+        self.assertIsNone(cent_of(500.0001, 1.2e-4, 500.00005, 3_000.0))
+        self.assertEqual(cent_of(500.0001, 1.2e-4, 500.0, 3_000.0), 50_000)
 
     def test_the_paying_rule_is_minus_one_billionth_inclusive(self) -> None:
         """-1e-9 pays; the next double below it does not."""
@@ -198,6 +275,51 @@ class LegalSetTests(TestCase):
         self.assertEqual(reprice_threshold(2.0 ** 30 - 1), 1e-6)
         self.assertEqual(reprice_threshold(2.0 ** 30), 8 * 2.0 ** -22)
         self.assertEqual(reprice_threshold(1e12), 8 * 2.0 ** -13)
+
+    def test_the_walk_and_the_enumerator_judge_a_real_jump_by_one_threshold(self) -> None:
+        """I11's threshold is the walk's ``reprice_threshold``; the test side restates it and must agree at every scale.
+
+        Scales from $1 to $3.3e13 (above the $1e12 input cap) and both sides of 2**30, and every
+        recorded year's own scale.
+        """
+        scales = [2.0 ** k for k in range(0, 46)] + [2.0 ** 30 - 1, 1.07e9, 1e10, 1e12, 3.3e13]
+        for scale in scales:
+            self.assertEqual(legal_requests.jump_threshold(scale), reprice_threshold(scale), scale)
+        years = 0
+        for name in schedule_cases.names():
+            for facts in schedule_cases.year_facts(name):
+                self.assertEqual(jump_inventory.jump_threshold(facts),
+                                 reprice_threshold(funding_direct.year_scale(facts)), name)
+                years += 1
+                if years == 1:
+                    for spending in (1.07e9, 1e10, 1e12, 3.3e13):
+                        large = replace(facts, cash=replace(facts.cash, required_spending=spending))
+                        self.assertEqual(jump_inventory.jump_threshold(large), reprice_threshold(spending), spending)
+        self.assertGreater(years, 0)
+
+    def test_a_small_jump_at_a_large_scale_gives_cents_on_both_sides(self) -> None:
+        """At a scale of $1e10 a $0.00003 credit loss at $1,000.503 is a real jump (about 31 last places): $1,000.50 funds.
+
+        The threshold is 7.6e-6 there. The walk lists $1,000.50 and $1,000.51 and funds the paying
+        $1,000.50; the reference, judging by the same threshold, agrees. With 64 last places on
+        the test side (6.1e-5) the reference would fund $1,001.
+        """
+        margin = Margin(knots=(1_000.503,), pieces=((-1.000498, 0.001, 0.0), (-1.000498 - 3e-5, 0.001, 0.0)),
+                        owners=('right',), jumps=(True,),
+                        cash=replace(with_capacity(3_000.0), required_spending=1e10, cash_income=-1.0))
+        self.assertEqual(funding_direct.year_scale(synthetic.facts(margin)), 1e10)
+        with synthetic.patched():
+            found = funding_direct.walk(synthetic.facts(margin), False)
+        self.assertEqual((float(found.draw), found.funded, found.counters.edges), (1_000.5, True, 1))
+        self.assertEqual(reference(margin), (1_000.5, True))
+        SEEN['synthetic'] += 1
+        # A $0.000005 loss is under 8 last places (7.6e-6) though over a millionth: no jump on either side, $1,001.
+        small = replace(margin, pieces=((-1.000498, 0.001, 0.0), (-1.000498 - 5e-6, 0.001, 0.0)))
+        with synthetic.patched():
+            found = funding_direct.walk(synthetic.facts(small), False)
+        self.assertEqual((float(found.draw), found.funded, found.counters.flat_jumps), (1_001.0, True, 1))
+        self.assertEqual(reference(small), (1_001.0, True))
+        SEEN['synthetic'] += 1
 
     def test_the_threshold_follows_the_years_largest_amount(self) -> None:
         """A year of $100,000 capacity and $3.3e13 of spending: its margins are no more exact than the spending."""
@@ -262,6 +384,80 @@ class HandPricedTests(TestCase):
         self.assertEqual(reference(margin), (1_000.5, True))
         SEEN['synthetic'] += 1
 
+    def test_a_jump_reported_a_rounding_error_past_a_cent_lists_the_cent_before_it(self) -> None:
+        """W3 (I13): the knot on $1,000.00 is reported two last places late; the walk prices the cent and funds $999.99."""
+        margin = rounded_knot()
+        self.assertEqual((pays(margin.value(999.99)), pays(margin.value(1_000.0))), (True, False))
+        with synthetic.patched():
+            found = funding_direct.walk(synthetic.facts(margin), False)
+        self.assertEqual((float(found.draw), found.funded), (999.99, True))
+        self.assertEqual((found.counters.edges, found.counters.edges_on_a_cent), (1, 1))
+        self.assertIn(1_000.0, found.points)
+        self.assertNotIn(1_000.01, found.points)
+        self.assertEqual(reference(margin), (999.99, True))
+        # A paying exhaustion point at $999.995, between the cent before the jump and the cent on it: the
+        # jump is judged before that point is taken, so $999.99 comes first.
+        exhausted = replace(margin, cash=with_capacity(3_000.0, taxable=999.995))
+        self.assertEqual((walked(exhausted), reference(exhausted)), ((999.99, True), (999.99, True)))
+        # Reported two last places early: the knot's own double is on the left, the cent on the right. The cent is
+        # priced, not the knot, so the right side owns it and $999.99 funds again.
+        early = replace(margin, reported=(nextafter(nextafter(1_000.0, 0.0), 0.0),))
+        self.assertEqual((walked(early), reference(early)), ((999.99, True), (999.99, True)))
+        SEEN['synthetic'] += 3
+
+    def test_a_jump_on_a_cent_no_double_holds_is_on_that_cent(self) -> None:
+        """I13: a left-owned knot at the double nearest $1,000.29: the cents are $1,000.29 and $1,000.30; $1,000.29 funds."""
+        margin = cent_knot()
+        with synthetic.patched():
+            found = funding_direct.walk(synthetic.facts(margin), False)
+        self.assertEqual((float(found.draw), found.funded), (1_000.29, True))
+        self.assertEqual((found.counters.edges, found.counters.edges_on_a_cent), (1, 1))
+        self.assertEqual(reference(margin), (1_000.29, True))
+        SEEN['synthetic'] += 1
+
+    def test_a_knot_near_a_cent_outside_the_range_prices_no_draw_outside_it(self) -> None:
+        """I13 bounded: a cent within ``near`` of a knot but above capacity or below M is never priced.
+
+        A jump at a capacity one last place below $1,000.00 is within ``near`` of that cent; the
+        cent is above capacity, which has no account split (``allocation.local_draws`` refuses it),
+        so it cannot decide the knot's owner. The knot is read between cents and capacity funds:
+        a jump at capacity owned by the right makes capacity itself a paying request the piece
+        does not predict (also when capacity is on the cent, $1,000.00), where the walk had gone to
+        review (MissedKnot, "the listed request pays and the walk passed it").
+        Likewise a knot $0.0001 past a cent that lies below a forced distribution of $500.00005
+        (spending of $1e11 makes ``near`` about $0.00012): $500.01 funds, and $500.00 is not priced.
+        """
+        capped = Margin(knots=(nextafter(1_000.0, 0.0),), pieces=((-5.0, 0.0, 0.0), (10.0, 0.0, 0.0)),
+                        owners=('right',), jumps=(True,), cash=with_capacity(nextafter(1_000.0, 0.0)))
+        # Spending of $1e11 sets the year's scale, so ``near`` is about $0.00012.
+        floored = Margin(knots=(500.0001,), pieces=((-5.0, 0.0, 0.0), (10.0, 0.0, 0.0)), owners=('right',),
+                         jumps=(True,), cash=replace(with_capacity(3_000.0, mandatory=500.00005), required_spending=1e11))
+        self.assertGreater(reprice_threshold(1e11), 1e-4)
+        # Capacity on the cent itself, the jump at capacity owned by the right: capacity is the first paying request.
+        on_cent = Margin(knots=(1_000.0,), pieces=((-5.0, 0.0, 0.0), (10.0, 0.0, 0.0)), owners=('right',),
+                         jumps=(True,), cash=with_capacity(1_000.0))
+        for margin, expected in ((capped, (nextafter(1_000.0, 0.0), True)), (floored, (500.01, True)),
+                                 (on_cent, (1_000.0, True))):
+            allocation = margin.allocation
+            outside: list[float] = []
+            original = synthetic.cash
+
+            def bounded(year: Any, draw: float, convert: bool) -> Any:
+                """Price a draw inside the range; a draw outside it is refused, as the engine's split refuses one."""
+                if not allocation.mandatory <= draw <= allocation.capacity:
+                    outside.append(draw)
+                    raise ValueError('A draw outside the range has no account split.')
+                return original(year, draw, convert)
+            with self.subTest(capacity=allocation.capacity), mock.patch.object(synthetic, 'cash', bounded):
+                self.assertEqual((walked(margin), reference(margin)), (expected, expected))
+                self.assertEqual(outside, [])
+        # The same step at capacity with no declared jump is a rule the schedules left out: review, never funded.
+        undeclared = replace(on_cent, jumps=(False,))
+        with self.assertRaises(WalkNeedsReview) as review, synthetic.patched():
+            funding_direct.walk(synthetic.facts(undeclared), False)
+        self.assertEqual(review.exception.rule, 'MissedKnot')
+        SEEN['synthetic'] += 3
+
     def test_an_exhaustion_point_with_cents_is_taken_exactly(self) -> None:
         """The brokerage account ends at $1,234.56 and pays there; the walk takes $1,234.56, not $1,235."""
         margin = Margin(knots=(1_234.56,), pieces=((-1_234.56, 1.0, 0.0), (-1_000.0, 1.0, 0.0)), owners=('right',),
@@ -280,6 +476,27 @@ class HandPricedTests(TestCase):
         """Flat at -$10: Unfunded at $0, the earliest of the equal best failed margins."""
         self.assertEqual(walked(flat()), (0.0, False))
         self.assertEqual(reference(flat()), (0.0, False))
+        SEEN['synthetic'] += 1
+
+    def test_a_root_that_rounds_below_paying_on_a_rising_piece_is_a_near_tie(self) -> None:
+        """W1 (I12): the layer end fails by -1.86e-9 on a rising piece; the walk funds $9,135,230, not review."""
+        margin = rounded_root()
+        self.assertFalse(pays(margin.value(9_135_229.286852082)))
+        with synthetic.patched():
+            found = funding_direct.walk(synthetic.facts(margin), False, margin.access)
+        self.assertEqual((float(found.draw), found.funded, float(found.lower)), (9_135_230.0, True, 9_135_229.286852082))
+        self.assertEqual((found.counters.near_ties, found.counters.between_dollars), (1, 0))
+        self.assertEqual(reference(margin), (9_135_230.0, True))
+        SEEN['synthetic'] += 1
+
+    def test_a_declared_jump_where_the_margin_does_not_jump_lists_no_cents(self) -> None:
+        """W2 (I11): no cents at a rule step the margin does not take; $1,001, not the paying cent $1,000.01."""
+        margin = flat_jump()
+        with synthetic.patched():
+            found = funding_direct.walk(synthetic.facts(margin), False)
+        self.assertEqual((float(found.draw), found.funded), (1_001.0, True))
+        self.assertEqual((found.counters.edges, found.counters.flat_jumps, found.points), (0, 1, (0.0, 3_000.0)))
+        self.assertEqual(reference(margin), (1_001.0, True))
         SEEN['synthetic'] += 1
 
     def test_a_roth_layer_end_is_a_legal_request(self) -> None:
@@ -406,6 +623,14 @@ def planted(name: str) -> ExitStack:
                 return replace(found, draw=float(found.draw) + 1, lower=found.draw)
             return found
         stack.enter_context(mock.patch.object(funding_direct._Pass, 'found', late))
+    elif name == 'a rising root read as a closed window':
+        stack.enter_context(mock.patch.object(funding_direct._Pass, 'rising', staticmethod(lambda r, pos, piece: False)))
+    elif name == 'a flat jump given cents':
+        stack.enter_context(mock.patch.object(funding_direct._Pass, 'jumps', lambda self, end, pos, piece, after: True))
+    elif name == 'a knot read on a cent only when exact':
+        original_cent = funding_direct.cent_of
+        stack.enter_context(mock.patch.object(funding_direct, 'cent_of',
+                                              lambda at, near, low, high: original_cent(at, 0.0, low, high)))
     elif name == 'a fallback on review':
         original_walk = funding.walk
 
@@ -424,7 +649,8 @@ def planted(name: str) -> ExitStack:
 PLANTED = ('no -1e-9 rule', 'floor for ceiling', 'one quadratic root', 'a dropped jump',
            'an exhaustion point rounded to the dollar', 'no Roth layers', 'a dropped kink', 'a margin assumed to rise',
            'Roth layer ends built wrong in allocation', 'the latest of equal margins', 'no move-down check',
-           'one dollar late', 'a fallback on review')
+           'one dollar late', 'a fallback on review', 'a rising root read as a closed window', 'a flat jump given cents',
+           'a knot read on a cent only when exact')
 # The named tests a planted defect must turn red, beside the domains every plant runs on.
 REDDENS = {
     'no move-down check': ('ReviewTests', 'test_a_move_down_is_bounded_to_one_step_and_a_millionth'),
@@ -439,6 +665,7 @@ class PlantedDefectTests(TestCase):
     def test_each_planted_defect_is_red(self) -> None:
         """Run every constructed and hand-priced domain with the defect in place; at least one answer must differ."""
         margins = [*constructed(), tiered(), quadratic(), quadratic(26.0), cliff(), flat(), kinked(), dipping(),
+                   rounded_root(), flat_jump(), rounded_knot(), cent_knot(),
                    Margin(knots=(), pieces=((-100.0 - 5e-10, 1.0, 0.0),), owners=(), jumps=(), cash=with_capacity(300.0)),
                    Margin(knots=(), pieces=((-1_500.2, 1.0, 0.0),), owners=(), jumps=(),
                           cash=with_capacity(3_000.0, roth=2_000.0), access=(500.25, 1_499.75))]
@@ -480,6 +707,30 @@ class ReviewTests(TestCase):
                 funding_direct.walk(synthetic.facts(margin), False)
         self.assertEqual(review.exception.rule, 'MissedKnot')
 
+    def test_a_next_request_that_does_not_advance_needs_review(self) -> None:
+        """I4: when the legal request after a failing near tie is that request again, the pass ends in NoProgress review.
+
+        ``ceil`` is planted as ``floor`` on the W1 margin, so the next legal request after
+        $9,135,229 is $9,135,229 itself. The lookup is counted and stopped after 1,000 calls,
+        so a walk without the guard fails here instead of looping.
+        """
+        margin = rounded_root()
+        calls = Counter[str]()
+        original = funding_direct.next_legal_request
+
+        def counted(*arguments: Any, **options: Any) -> Any:
+            """Look up the next legal request, at most 1,000 times."""
+            calls['next'] += 1
+            if calls['next'] > 1_000:
+                raise AssertionError('the walk looped: 1,000 lookups of the next legal request')
+            return original(*arguments, **options)
+        with mock.patch.object(funding_direct, 'ceil', floor), \
+                mock.patch.object(funding_direct, 'next_legal_request', counted), synthetic.patched():
+            with self.assertRaises(WalkNeedsReview) as review:
+                funding_direct.walk(synthetic.facts(margin), False, margin.access)
+        self.assertEqual(review.exception.rule, 'NoProgress')
+        self.assertIn('the legal request after 9135229.0 is 9135229.0', str(review.exception))
+
     def test_the_step_budget_ends_in_review(self) -> None:
         """More than 600 local quotes in one pass stop it."""
         knots = tuple(float(k) for k in range(1, 700))
@@ -506,6 +757,42 @@ class ReviewTests(TestCase):
         self.assertEqual(len(review.exception.written), 4)
         self.assertEqual(review.exception.year, review.exception.written[-1].year + 1)
         self.assertEqual(calls['walks'], 5)
+
+    def test_the_python_run_publishes_nothing_and_says_so(self) -> None:
+        """A review year stops ``run_risk`` before any output; the message names the year and claims no written year.
+
+        The years before the review year are held on the exception only; showing them is the
+        workbook's base-plan runner (unit K-6). A market report built from a partial base would
+        be shown as current, so the Python run writes nothing (AGENTS.md: only successful,
+        fresh results appear as current).
+        """
+        import contextlib
+        import io
+        from tempfile import TemporaryDirectory
+
+        import run_risk
+        original, calls = funding.walk, Counter()
+
+        def failing(facts: object, convert: bool, access: tuple[float, ...] = (), **options: object) -> object:
+            """Send the fifth walked year to review."""
+            calls['walks'] += 1
+            if calls['walks'] == 5:
+                raise WalkNeedsReview('Planted', 1, convert, 'a planted review')
+            return original(facts, convert, access, **options)
+        with TemporaryDirectory(prefix='review-run-') as directory:
+            output = Path(directory) / 'report.json'
+            shown = io.StringIO()
+            with mock.patch.object(funding, 'walk', failing), contextlib.redirect_stderr(shown), \
+                    self.assertRaises(SystemExit) as stopped:
+                run_risk.main([str(python_baseline.WORKBOOK), '--output', str(output), '--cached', '--trials', '1'])
+            self.assertFalse(output.exists())
+        message = shown.getvalue()
+        self.assertEqual(stopped.exception.code, 1)
+        self.assertIn('Risk analysis stopped. ', message)
+        self.assertRegex(message, r'Risk analysis stopped\. \d{4} needs review: NeedsReview Planted')
+        self.assertNotIn('written', message)
+        self.assertNotIn('withheld', message)
+        self.assertIn('No year of this run is shown or saved.', message)
 
     def test_a_paying_candidate_off_its_prediction_needs_review(self) -> None:
         """A plain margin $1.50 above the piece's prediction: the paying candidate is checked too, never moved down silently.
@@ -724,17 +1011,49 @@ class RecordedYearTests(TestCase):
 QUOTES_BY_STATE = {'California forecast': (80, 6, 52), 'Kansas shared': (39, 7, 17), 'Missouri': (98, 5, 41),
                    'Oregon': (180, 4, 31), 'no tax': (766, 4, 26)}
 # The walk's counters added up over every recorded year (base plans), and over the 312 price paths of the 52 households.
-BASE_COUNTERS = {'local_quotes': 3_523, 'plain_quotes': 3_696, 'pieces': 3_523, 'near_ties': 0, 'moves_down': 0,
-                 'between_dollars': 0, 'edges': 897, 'edges_on_a_cent': 11, 'constant_tax': 0,
+# A jump at capacity lists its cents (PR 476): audit-control-smaller 2027 meets the Oregon exemption cutoff at its
+# $750 capacity, adding one edge on a cent and one plain quote to the base plans, and three edges on a cent and one
+# plain quote over its price paths. No request or status moves.
+BASE_BEFORE = {'local_quotes': 3_523, 'plain_quotes': 3_697, 'pieces': 3_523, 'near_ties': 0, 'moves_down': 0,
+               'between_dollars': 0, 'edges': 898, 'edges_on_a_cent': 12, 'constant_tax': 0,
+               'paid_inside_the_allowance': 0, 'staircase_runs': 0, 'bisection_steps': 0, 'cent_searches': 0}
+PATH_BEFORE = {'local_quotes': 25_429, 'plain_quotes': 23_389, 'pieces': 25_429, 'near_ties': 0, 'moves_down': 0,
+               'between_dollars': 0, 'edges': 5_790, 'edges_on_a_cent': 58, 'constant_tax': 0,
+               'paid_inside_the_allowance': 1, 'staircase_runs': 0, 'bisection_steps': 0, 'cent_searches': 0}
+STRESS_BEFORE = {'local_quotes': 995, 'plain_quotes': 3_121, 'pieces': 995, 'near_ties': 0, 'moves_down': 0,
+                 'between_dollars': 0, 'edges': 0, 'edges_on_a_cent': 0, 'constant_tax': 0,
                  'paid_inside_the_allowance': 0, 'staircase_runs': 0, 'bisection_steps': 0, 'cent_searches': 0}
-# OR-1 (the Oregon Department of Revenue basis) moved the Oregon price paths' requests: local quotes and pieces
-# 25,429 -> 25,430 and plain quotes 23,388 -> 23,390; every other counter is unchanged.
-PATH_COUNTERS = {'local_quotes': 25_430, 'plain_quotes': 23_390, 'pieces': 25_430, 'near_ties': 0, 'moves_down': 0,
-                 'between_dollars': 0, 'edges': 5_787, 'edges_on_a_cent': 55, 'constant_tax': 0,
-                 'paid_inside_the_allowance': 1, 'staircase_runs': 0, 'bisection_steps': 0, 'cent_searches': 0}
-STRESS_COUNTERS = {'local_quotes': 995, 'plain_quotes': 3_121, 'pieces': 995, 'near_ties': 0, 'moves_down': 0,
-                   'between_dollars': 0, 'edges': 0, 'edges_on_a_cent': 0, 'constant_tax': 0,
-                   'paid_inside_the_allowance': 0, 'staircase_runs': 0, 'bisection_steps': 0, 'cent_searches': 0}
+# Counted move (fix/cp2-walk-w1-w2, I11 real jumps only). Every declared jump the walk met was listed as an edge
+# before, so the new declared_jumps equal the old edges. Each is now a jump of the margin (edges), a flat jump
+# (no cents), or never judged: the end of the piece where the walk funds below the cents it could list. The on-cent
+# ownership check reads the plain margin the local quote at the end already priced, so each old edge on a cent saves
+# one plain quote. No request, status, local quote or quote maximum moves (CounterTests, RecordedYearTests).
+BASE_MOVE = {'plain_quotes': -12, 'edges': -276, 'edges_on_a_cent': -3, 'declared_jumps': 898, 'flat_jumps': 219}
+PATH_MOVE = {'plain_quotes': -58, 'edges': -1_859, 'edges_on_a_cent': -7, 'declared_jumps': 5_790, 'flat_jumps': 1_541}
+STRESS_MOVE = {'declared_jumps': 0, 'flat_jumps': 0}
+# Declared jumps never judged (declared_jumps - edges - flat_jumps): 57 in the base plans, 318 over the price paths.
+NEVER_JUDGED = {'base': 57, 'paths': 318, 'stress': 0}
+
+
+def moved(before: dict[str, int], move: dict[str, int]) -> dict[str, int]:
+    """Return a pinned counter set after a counted move: each field's old value plus its move, in field order."""
+    names = tuple(funding_direct.Counters.__dataclass_fields__)
+    if set(before) - set(names) or set(move) - set(names) or set(names) - set(before) - set(move):
+        raise ValueError(f'the counters are {names}, the pins name {sorted(set(before) | set(move))}')
+    return {name: before.get(name, 0) + move.get(name, 0) for name in names}
+
+
+BASE_COUNTERS = moved(BASE_BEFORE, BASE_MOVE)
+# OR-1 (the Oregon Department of Revenue basis) moved the Oregon price paths' requests, a counted move on top:
+# one local quote, one piece and two plain quotes more; no edge, jump or allowance count moves.
+PATH_OR1_MOVE = {'local_quotes': 1, 'plain_quotes': 2, 'pieces': 1}
+PATH_COUNTERS = moved(moved(PATH_BEFORE, PATH_MOVE), PATH_OR1_MOVE)
+STRESS_COUNTERS = moved(STRESS_BEFORE, STRESS_MOVE)
+
+
+def never_judged(counters: dict[str, int]) -> int:
+    """Return the declared jumps a population met that the walk never judged."""
+    return counters['declared_jumps'] - counters['edges'] - counters['flat_jumps']
 # Each price-path year posted Funded with a margin in [-1e-9, 0), by household, path and year.
 PATHS_INSIDE_THE_ALLOWANCE = ('x-or-single-loss-late-open 5%.2033',)
 
@@ -767,7 +1086,9 @@ class CounterTests(TestCase):
         print('quotes per drawing or Unfunded year by state, every recorded year: ' + '; '.join(
             f'{state} {years} years, median {median}, max {largest}' for state, (years, median, largest)
             in sorted(found.items())))
+        print(f'declared jumps never judged over every recorded year: {never_judged(vars(total))}')
         self.assertEqual(vars(total), BASE_COUNTERS)
+        self.assertEqual((total.declared_jumps, never_judged(vars(total))), (BASE_BEFORE['edges'], NEVER_JUDGED['base']))
         self.assertEqual(set(found), set(QUOTES_BY_STATE))
         for state, (years, median, largest) in found.items():
             pinned = QUOTES_BY_STATE[state]
@@ -811,7 +1132,9 @@ class MarketPathTests(TestCase):
                             self.assertTrue(-1e-9 <= margin < 0, (name, label, row.year, margin))
                             inside.append(f'{name} {label}.{row.year}')
         print(f'\nwalk counters over the 312 price paths: {vars(total)}; inside the allowance: {inside}')
+        print(f'declared jumps never judged over the 312 price paths: {never_judged(vars(total))}')
         self.assertEqual(vars(total), PATH_COUNTERS)
+        self.assertEqual((total.declared_jumps, never_judged(vars(total))), (PATH_BEFORE['edges'], NEVER_JUDGED['paths']))
         self.assertEqual(tuple(inside), PATHS_INSIDE_THE_ALLOWANCE)
         self.assertEqual(tuple(precision_moves.FIRST_MOVE_CAUSES), ('x-or-single-loss-late-open 5%.2033 draws',))
         stress = funding_direct.Counters()
@@ -819,6 +1142,7 @@ class MarketPathTests(TestCase):
             stress.add(path.walk)
         print(f'walk counters over the 33 stress codes: {vars(stress)}')
         self.assertEqual(vars(stress), STRESS_COUNTERS)
+        self.assertEqual(never_judged(vars(stress)), NEVER_JUDGED['stress'])
 
 
 def oregon_year(name: str, capacity: float) -> schedule_cases.Year:
@@ -857,6 +1181,33 @@ class GateControlTests(TestCase):
                     self.assertTrue(pays(funding.quote_cash(facts, 750.0, facts.conversion).margin))
                     if capacity > 750:
                         self.assertFalse(pays(funding.quote_cash(facts, 751.0, facts.conversion).margin))
+
+    def test_a_jump_at_capacity_lists_its_paying_cent(self) -> None:
+        """An Oregon cap tier at capacity: $50,749.99 pays, $50,749 and $50,750 fail; the walk takes the cent.
+
+        audit-other-oregon 2027 with only a $50,750 traditional account, whose end is the
+        right-owned Oregon cap tier at $50,750 of draw (the margin drops about $153 there).
+        Required spending is set so the cent below the tier pays by $0.003. Both cents beside
+        a jump are legal (rule 3), so the answer is Funded at $50,749.99; with the spending
+        $0.004 higher nothing pays and the best failed request is that cent, not capacity.
+        """
+        source = schedule_cases.years('audit-other-oregon')[0]
+        capacity = 50_750.0
+        cash = replace(source.cash, taxable_available=0.0, roth_available=0.0, traditional_available=capacity,
+                       opening_traditional=max(source.cash.opening_traditional, capacity), roth_access=(),
+                       requested_conversion=0.0, conversion_allowed=False, headroom=0.0)
+        cent = float(funding.quote_cash(funding.quote_facts(source.tax, source.income, cash), 50_749.99, False).margin)
+        for extra, expected in ((0.003, (50_749.99, 50_749.0, 'Funded')), (-0.001, (50_749.99, 0.0, 'Unfunded'))):
+            with self.subTest(extra=extra):
+                short = replace(cash, required_spending=float(cash.required_spending) + cent - extra)
+                facts = funding.quote_facts(source.tax, source.income, short)
+                self.assertEqual(facts.allocation.capacity, capacity)
+                self.assertFalse(pays(funding.quote_cash(facts, 50_749.0, False).margin))
+                self.assertLess(float(funding.quote_cash(facts, capacity, False).margin), -150)
+                result = funding.solve_funding(source.tax, source.income, short)
+                self.assertEqual((float(result.requested_draw), float(result.lower_draw), result.status), expected)
+                answer = jump_inventory.legal_answer(source.tax, source.income, short, access=())
+                self.assertEqual((answer.draw, answer.funded), (expected[0], expected[2] == 'Funded'))
 
     def test_the_full_one_million_dollar_sale(self) -> None:
         """audit-other-large 2027 sells its whole $1,000,000 at cost: $1,000,000 funds at margin 0, $999,999 fails.

@@ -311,8 +311,14 @@ def current_fixture_digest() -> str:
         return fixture_digest(folder)
 
 
-def verify(found: Mapping[str, Any], *, fixture: Callable[[], str] = current_fixture_digest) -> list[str]:
-    """What is wrong with a receipt for this commit; an empty list when nothing is."""
+def verify(found: Mapping[str, Any], *, fixture: Callable[[], str] | None = None) -> list[str]:
+    """What is wrong with a receipt for this commit; an empty list when nothing is.
+
+    ``fixture`` gives the digest the receipt must name; by default ``current_fixture_digest``,
+    looked up when ``verify`` runs, so that a test can replace it.
+    """
+    if fixture is None:
+        fixture = current_fixture_digest
     problems: list[str] = []
     if found.get('host') != EXCEL:
         problems.append(f'The receipt is from {found.get("host")}, not {EXCEL}.')

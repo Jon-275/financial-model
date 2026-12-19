@@ -4,8 +4,9 @@
 between knots, each knot owned by the piece on one side and declared a jump or a kink.
 ``patched(margin)`` puts it in place of the plain and local quotes the walk reads, so the walk
 runs on it as on a year; ``reference(margin)`` answers the same year with the test-side legal
-set (``reference/legal_requests``): every legal request priced in order, no walk. All amounts
-are fictional.
+set (``reference/legal_requests``): every legal request priced in order, no walk. A knot
+declared a jump whose two pieces meet lists no cents there (a rule step that leaves the margin
+continuous). All amounts are fictional.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 from unittest import mock
 
-from reference.legal_requests import Edge, exhaustion_points, first_legal, legal_set
+from reference.legal_requests import Edge, exhaustion_points, first_legal, jump_threshold, legal_set
 from risk_engine import funding_direct
 from risk_engine.allocation import AllocationFacts, allocation_facts
 from risk_engine.funding import FundingInputs
@@ -37,7 +38,9 @@ class Margin:
     ``pieces[i]`` holds ``(a, b, c)`` on the stretch after ``knots[i - 1]``. ``owners[i]`` is
     ``'left'`` or ``'right'``: the piece that owns ``knots[i]`` itself. ``jumps[i]`` says the
     knot is declared a jump. The year's accounts are ``cash`` (brokerage, traditional and Roth
-    access, the forced distribution) and ``access`` its Roth layers.
+    access, the forced distribution) and ``access`` its Roth layers. ``reported`` holds the knots
+    as the local quote reports them when a rounding error puts them off the true ones (W3, seed
+    v4-6916); empty, the local quote reports the true knots.
     """
 
     knots: tuple[float, ...]
@@ -46,6 +49,7 @@ class Margin:
     jumps: tuple[bool, ...]
     cash: FundingInputs
     access: tuple[float, ...] = ()
+    reported: tuple[float, ...] = ()
 
     @property
     def allocation(self) -> AllocationFacts:
@@ -94,7 +98,9 @@ def facts(margin: Margin) -> Any:
 
 def local(year: Any, pos: float, convert: bool, side: int = 1) -> LocalQuote:
     """Describe the margin just after ``pos``: the piece, the distance to the next knot and that knot's kind."""
-    margin: Margin = year.margin
+    true: Margin = year.margin
+    # The local quote sees the knots where it reports them; the plain quote keeps the true ones.
+    margin = replace(true, knots=true.reported) if true.reported else true
     index = margin.index(pos + T0)
     a, b, c = margin.pieces[index]
     piece = (a + b * pos + c * pos * pos, b + 2 * c * pos, c)
@@ -104,7 +110,7 @@ def local(year: Any, pos: float, convert: bool, side: int = 1) -> LocalQuote:
                         in zip(margin.knots, margin.jumps, margin.owners) if knot == margin.knots[index])
     else:
         distance, changes = BIG, ()
-    return LocalQuote(margin.value(pos), piece, distance, changes, c != 0.0)
+    return LocalQuote(true.value(pos), piece, distance, changes, c != 0.0)
 
 
 def cash(year: Any, draw: float, convert: bool) -> _Cash:
@@ -136,8 +142,14 @@ def reference(margin: Margin) -> tuple[float, bool]:
     points = list(exhaustion_points(taxable=cash.taxable_available, traditional=cash.traditional_available,
                                     roth=cash.roth_available, mandatory=cash.mandatory, headroom=cash.headroom,
                                     order=cash.order, access=margin.access))
-    edges = [Edge(knot, owner, 'Synthetic') for knot, owner, jump in zip(margin.knots, margin.owners, margin.jumps)
-             if jump and allocation.mandatory < knot < allocation.capacity]
+    # Only a real jump gives cents: the pieces either side differ at the knot by more than I11's threshold
+    # (a millionth, or 8 last places of the year's scale).
+    scale = max(allocation.capacity, abs(cash.cash_income), abs(cash.required_spending))
+    threshold = jump_threshold(scale)
+    edges = [Edge(knot, owner, 'Synthetic') for number, (knot, owner, jump)
+             in enumerate(zip(margin.knots, margin.owners, margin.jumps))
+             if jump and allocation.mandatory < knot < allocation.capacity
+             and abs(margin.value(knot, number + 1) - margin.value(knot, number)) > threshold]
     legal = legal_set(mandatory=allocation.mandatory, capacity=allocation.capacity, exhaustion=points, jumps=edges)
     draw, _, pays = first_legal(margin.value, legal)
     return draw, pays

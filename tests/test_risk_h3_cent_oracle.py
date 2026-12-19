@@ -82,8 +82,18 @@ LARGE = 400_000.0
 REPORT: list[str] = []
 
 
+# The side-before reads (E3) when the module starts, so its own are printed.
+SIDE_START: Counter[str] = Counter()
+
+
+def setUpModule() -> None:
+    """Note the side-before reads made before this module runs."""
+    SIDE_START.update(inventory.SIDE_BEFORE)
+
+
 def tearDownModule() -> None:
     """Print what was compared."""
+    REPORT.append(inventory.side_before_line(SIDE_START))
     print('\ncent oracle: ' + '; '.join(REPORT))
 
 

@@ -121,6 +121,23 @@
     "dividends": "0x1.51eb851eb851fp+1",
     "spending": "0x1.d4d70a3d70a3dp+7"
    }
+  },
+  {
+   "name": "v4-10405",
+   "class": "E3 the whole-dollar enumerator stops on a draw it halves to within T0 before a knot, where the local quote cannot read the state measure on the piece after it",
+   "found": "2026-12-18, H3-2 generator v4, seed 10405 of the second 10,000-seed batch (seeds 10,000 to 19,999): x-mo-joint-survivor-sales 2027 with a yield, aimed at an exhaustion point; judging the Missouri owner-share crossing at the brokerage exhaustion point $2,600,000.00, the enumerator halves to $2,599,999.999998999, where the owner share's denominator rises from zero just past the position, and the local quote needs review; the walk funds $3,200,001",
+   "recipe": {
+    "seed": 10405,
+    "base": "x-mo-joint-survivor-sales 2027",
+    "target": "exhaustion",
+    "yielding": true,
+    "small": false,
+    "taxable": "0x1.3d62000000000p+21",
+    "traditional": "0x1.24f8000000000p+19",
+    "interest": "0x1.e202000000000p+16",
+    "dividends": "0x1.a7c28f5c28f5cp+6",
+    "spending": "0x1.4a29ef851eb85p+21"
+   }
   }
  ]
 }

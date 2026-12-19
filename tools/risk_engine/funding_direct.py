@@ -7,7 +7,12 @@ zero-discretionary request.
 Legal requests ``L`` (``next_legal_request`` and ``legal_below`` are the only code that builds them):
     1. ``M`` at its exact amount;
     2. whole dollars of the total draw in ``(M, C]``;
-    3. at every jump of the margin the walk meets, both adjacent whole cents of the total draw;
+    3. at every jump of the margin the walk meets, both adjacent whole cents of the total draw. A
+       jump is a piece end where the schedules declare a jump rule and the margin itself jumps:
+       the value just after the end (the next piece's start, or the plain margin at capacity)
+       differs from the ending piece's prediction by more than the reprice threshold. A declared
+       rule whose step leaves the margin continuous (a cap that does not bind, an owner share
+       whose tax effect cancels) lists no cents (``flat_jumps``);
     4. every exhaustion point at its exact amount: brokerage, traditional, each Roth access
        layer, the Roth account and capacity (``allocation.exhaustion``).
 
@@ -15,7 +20,9 @@ States of one pass: ``zero`` (``M`` priced), ``on_piece`` (a local quote describ
 margin up to the next rule change), ``candidate_priced`` (the first legal request at or above
 the predicted root is priced with the plain quote), ``moved_down`` (the legal request below
 it paid too; at most once), ``exhausted`` (capacity reached). A pass ends in exactly one of
-``Funded(r)``, ``Unfunded(best_failed)`` or ``WalkNeedsReview(rule, piece, pass)``.
+``Funded(r)``, ``Unfunded(best_failed)`` or ``WalkNeedsReview(rule, piece, pass)``. At
+``exhausted`` every listed request is priced; one that pays is review (``MissedKnot``), except
+capacity past a real jump at capacity, which the last piece does not predict: it funds there.
 
 Invariants (``test_risk_funding_direct`` holds each one):
     I1 Funded: ``r`` is the smallest member of ``L`` whose plain ``quote_cash`` margin is at
@@ -23,6 +30,24 @@ Invariants (``test_risk_funding_direct`` holds each one):
     I2 Unfunded: no member of ``L`` pays; ``best_failed`` is the earliest member with the
        largest plain margin. A paying window that holds no legal request is counted
        (``between_dollars``).
+    I11 Real jumps only: the cents beside a piece end are listed only where the margin jumps
+       there by more than ``reprice_threshold`` of the year's scale (item 3 of ``L``); a
+       declared rule step that leaves the margin continuous is counted (``flat_jumps``) and
+       lists nothing. This threshold defines a real jump; the test side restates it
+       (``reference/legal_requests.jump_threshold``) and is held equal to it.
+    I12 A rising root is not a closed window: a candidate that fails where its piece also
+       predicts a failing margin closes the paying window only where the piece does not rise
+       at it (past a falling root). On a rising piece the candidate sits on the root and its
+       margin rounds just below the paying line: a near tie (``near_ties``), and the walk
+       prices the next legal request.
+    I13 A knot on a cent is on the cent: a jump's knot within ``near`` (the reprice threshold,
+       as a distance) of a whole cent ``k / 100`` is on that cent, whatever its double; the
+       cent is priced and the side whose prediction it matches owns it, so the two listed
+       cents are the last cent before the jump and the first after it. A knot farther from
+       every cent lies between the two cents around it, and so does a knot whose cent lies
+       outside the draw range (above capacity or below ``M``): that cent is never priced.
+       (W3: the Marketplace band step on $27,442.00 arrived at $27,442.000000000007 and the
+       walk listed $27,442.00/.01, passing the paying $27,441.99.)
     I4 Needs review, never a fallback: a repriced margin more than ``reprice_threshold``
        from the predicted one (a failing candidate, a paying candidate, or a best-failed
        candidate inside its piece), a request below the chosen one that pays by more than
@@ -107,7 +132,11 @@ class Counters:
     ``staircase_runs`` counts California staircase runs solved as one progression; it stays 0
     while the walk crosses each step as its own jump (no staircase acceleration is built).
     ``paid_inside_the_allowance`` is 1 when the posted request paid with a margin in
-    ``[-1e-9, 0)``; the settlement sets it.
+    ``[-1e-9, 0)``; the settlement sets it. ``declared_jumps`` counts the piece ends the walk
+    meets where a declared jump rule changes (at or before capacity); each is judged a jump of the
+    margin (``edges``), or ``flat_jumps`` when the margin does not jump there and no cents are
+    listed, or is never judged: the end of the piece where the walk funds below the cents it
+    could list. So ``declared_jumps - edges - flat_jumps`` is the count never judged.
     """
 
     def add(self, other: Counters) -> None:
@@ -120,6 +149,8 @@ class Counters:
         self.between_dollars += other.between_dollars
         self.edges += other.edges
         self.edges_on_a_cent += other.edges_on_a_cent
+        self.declared_jumps += other.declared_jumps
+        self.flat_jumps += other.flat_jumps
         self.constant_tax += other.constant_tax
         self.paid_inside_the_allowance += other.paid_inside_the_allowance
         self.staircase_runs += other.staircase_runs
@@ -134,6 +165,8 @@ class Counters:
     between_dollars: int = 0
     edges: int = 0
     edges_on_a_cent: int = 0
+    declared_jumps: int = 0
+    flat_jumps: int = 0
     constant_tax: int = 0
     paid_inside_the_allowance: int = 0
     staircase_runs: int = 0
@@ -228,13 +261,32 @@ def legal_below(r: float, legal: Legal) -> float | None:
     return found
 
 
-def edge_pair(at: float, left_owns: bool) -> tuple[float, float]:
-    """Return the two whole cents either side of a jump at ``at``; on a cent, the side that owns it decides."""
+def cent_of(at: float, near: float, low: float, high: float) -> int | None:
+    """Return the whole cent (in hundredths) a knot sits on: the nearest one, if the knot is within ``near`` of it exactly.
+
+    A knot the rules put on a whole cent can arrive a rounding error off it (the local quote's
+    distance is a difference of doubles), and most cents have no double at all, so the test is
+    against the exact cent ``k / 100``, not the double. A cent whose double lies outside the draw
+    range ``[low, high]`` (the forced distribution and capacity) is no cent the knot can sit on:
+    it has no account split to price. ``None``: the knot lies between cents.
+    """
     hundredths = Fraction(at) * 100
-    below = floor(hundredths)
-    if hundredths != below:
+    cent = round(hundredths)
+    if not low <= cent / 100 <= high:
+        return None
+    return cent if abs(Fraction(at) - Fraction(cent, 100)) <= Fraction(near) else None
+
+
+def edge_pair(at: float, left_owns: bool, cent: int | None) -> tuple[float, float]:
+    """Return the two whole cents either side of a jump at ``at``.
+
+    ``cent`` is the whole cent the knot sits on (``cent_of``); there the owning side decides.
+    ``None``: the knot lies between cents, and the pair is the cents below and above it.
+    """
+    if cent is None:
+        below = floor(Fraction(at) * 100)
         return below / 100, (below + 1) / 100
-    return (below / 100, (below + 1) / 100) if left_owns else ((below - 1) / 100, below / 100)
+    return (cent / 100, (cent + 1) / 100) if left_owns else ((cent - 1) / 100, cent / 100)
 
 
 class _Pass:
@@ -255,6 +307,15 @@ class _Pass:
         self.trace: list[tuple[float, int, str]] | None = [] if keep_trace else None
         self.pieces: list[tuple[float, float, tuple[float, float, float]]] = []
         self.window_open = False
+        # A declared jump at the current piece's end, not yet judged: (end, piece start, piece).
+        self.pending: tuple[float, float, tuple[float, float, float]] | None = None
+        self.following: LocalQuote | None = None
+        # A real jump judged at capacity: capacity's own margin is then not the last piece's to predict.
+        self.jump_at_capacity = False
+
+    def cent(self, at: float) -> int | None:
+        """Return the whole cent inside the draw range a knot at ``at`` sits on, within ``near`` (I13), or ``None``."""
+        return cent_of(at, self.near, self.mandatory, self.capacity)
 
     def review(self, rule: str, detail: str) -> WalkNeedsReview:
         """Return the review that ends this pass."""
@@ -322,23 +383,78 @@ class _Pass:
             return v + s * t + q * t * t
         return None
 
+    @staticmethod
+    def rising(r: float, pos: float, piece: tuple[float, float, float]) -> bool:
+        """Say whether the piece's margin rises at ``r``: its slope there is above zero."""
+        _, s, q = piece
+        return s + 2 * q * (r - pos) > 0
+
+    @staticmethod
+    def at_end(end: float, pos: float, piece: tuple[float, float, float]) -> float:
+        """Return the piece's prediction at its own end: the margin's value just before ``end``."""
+        v, s, q = piece
+        t = end - pos
+        return v + s * t + q * t * t
+
+    def jumps(self, end: float, pos: float, piece: tuple[float, float, float], after: LocalQuote | None) -> bool:
+        """Say whether the margin jumps at a declared jump's piece end.
+
+        The value just after the end is the next piece's start, or at capacity the plain margin
+        there; it jumps when it differs from the ending piece's prediction by more than the
+        reprice threshold.
+        """
+        right = after.piece[0] if after is not None else self.margin_at(end, 'edge')
+        return abs(right - self.at_end(end, pos, piece)) > self.threshold
+
+    def settle(self) -> None:
+        """Judge the declared jump at the current piece's end, once: list its cents only if the margin jumps there.
+
+        The local quote at the end is kept for the next piece, so judging costs a quote only
+        when the walk funds inside the piece at or past the lower cent the jump could list.
+        """
+        if self.pending is None:
+            return
+        end, pos, piece = self.pending
+        self.pending = None
+        self.following = self.local(end) if end < self.capacity else None
+        if self.jumps(end, pos, piece, self.following):
+            self.edges(end, piece, pos)
+        else:
+            self.counters.flat_jumps += 1
+
+    def next_request(self, x: float) -> float | None:
+        """Return the first legal request at or above ``x``, judging a pending jump first if its cents could come first."""
+        r = next_legal_request(x, self.legal)
+        if self.pending is not None and r is not None:
+            at = self.pending[0]
+            if r >= edge_pair(at, False, self.cent(at))[0]:
+                self.settle()
+                r = next_legal_request(x, self.legal)
+        return r
+
     def check(self, r: float, margin: float, predicted: float | None) -> None:
         """Send the pass to review when a repriced margin is more than the threshold from its prediction."""
         if predicted is not None and abs(margin - predicted) > self.threshold:
             raise self.review('MissedKnot', f'{r!r} reprices to {margin!r}, predicted {predicted!r}')
 
     def edges(self, end: float, piece: tuple[float, float, float], pos: float) -> None:
-        """List the two whole cents either side of a jump at ``end``; on a cent, price it to see which side owns it."""
-        hundredths = Fraction(end) * 100
+        """List the two whole cents either side of a jump at ``end``; on a cent, price it to see which side owns it (I13).
+
+        A knot within ``near`` of a whole cent is on that cent: the cent's plain margin is held to
+        the ending piece's prediction at the cent, and the side it falls on owns it. A cent outside
+        the draw range is never priced; the knot is then read between cents.
+        """
         left_owns = True
-        if hundredths == floor(hundredths):
-            v, s, q = piece
-            t = end - pos
-            left_owns = abs(self.margin_at(end, 'edge') - (v + s * t + q * t * t)) <= self.threshold
+        cent = self.cent(end)
+        if cent is not None:
+            at = cent / 100
+            left_owns = abs(self.margin_at(at, 'edge') - self.at_end(at, pos, piece)) <= self.threshold
             self.counters.edges_on_a_cent += 1
-        for cent in edge_pair(end, left_owns):
-            self.legal.add(cent)
+        for listed in edge_pair(end, left_owns, cent):
+            self.legal.add(listed)
         self.counters.edges += 1
+        if end >= self.capacity:
+            self.jump_at_capacity = True
 
     def first_paying(self, pos: float, end: float, piece: tuple[float, float, float]) -> Selection | None:
         """Return the first paying legal request in ``(pos, end]``, as the piece predicts and the plain quote confirms."""
@@ -351,7 +467,7 @@ class _Pass:
             return None
         # A legal request within ``near`` of the piece's start sits on the knot: it is priced, never predicted.
         start = pos + t0 if t0 > 0 else pos - self.near
-        r = next_legal_request(start, self.legal)
+        r = self.next_request(start)
         if r is None or r > end + self.near:
             self.window_open = True
             return None
@@ -362,13 +478,17 @@ class _Pass:
                 self.check(r, margin, predicted)
                 return self.found(r)
             if predicted is not None:
-                if not pays(predicted):
+                if not pays(predicted) and not self.rising(r, pos, piece):
                     # The predicted window closed before this request: it held no legal request.
                     self.counters.between_dollars += 1
                     return None
+                # A paying prediction, or a rising piece whose root rounds just past this request.
                 self.check(r, margin, predicted)
                 self.counters.near_ties += 1
-            r = next_legal_request(nextafter(r, inf), self.legal)
+            after = self.next_request(nextafter(r, inf))
+            if after is not None and not after > r:
+                raise self.review('NoProgress', f'the legal request after {r!r} is {after!r}')
+            r = after
         return None
 
     def best_failed(self) -> tuple[float, float]:
@@ -422,17 +542,24 @@ class _Pass:
             if self.window_open and here.piece[0] < PAYING:
                 self.counters.between_dollars += 1
             self.window_open = False
-            if end < self.capacity and any(change.jump for change in here.changes):
-                self.edges(end, here.piece, pos)
+            self.following = None
+            # A jump at capacity counts too: the cent below it is a legal request inside the range.
+            if pos + here.distance <= self.capacity and any(change.jump for change in here.changes):
+                self.pending = (end, pos, here.piece)
+                self.counters.declared_jumps += 1
             self.pieces.append((pos, end, here.piece))
             found = self.first_paying(pos, end, here.piece)
             if found is not None:
                 return found
+            self.settle()
             if end >= self.capacity:
                 break
-            pos, here = end, self.local(end)
+            pos, here = end, self.following if self.following is not None else self.local(end)
         for point in self.legal.points:
             if pays(self.margin_at(point, 'listed')):
+                if point == self.capacity and self.jump_at_capacity:
+                    # Past a real jump at capacity, capacity is the first paying request (no listed point below pays).
+                    return self.found(point)
                 raise self.review('MissedKnot', f'the listed request {point!r} pays and the walk passed it')
         best, _ = self.best_failed()
         return self.selected(best, self.mandatory, False)
