@@ -97,7 +97,7 @@ class StateTaxTableLayoutTests(TestCase):
         self.assertEqual(len(names), len(set(names)))
         self.assertEqual(names[:3], ['Policy version', 'First priced year (0 = every year)', 'Bracket floor 1'])
         self.assertEqual(names[names.index('Published amounts in use (0 = 2025 baseline)') + 1], 'State name')
-        self.assertEqual(names[-2:], ['Report tax tables, Annual Detail', table.GUARD])
+        self.assertEqual(names[-3:], ['Report tax tables, Annual Detail', table.GUARD, table.CHART_ROUNDED])
         for first, last in (('Bracket floor 1', 'Bracket rate 10'),
                             ('Federal tax subtraction tier floor 1', 'Federal tax subtraction cap, Single 6')):
             self.assertEqual(names.index(last) - names.index(first), 19 if 'Bracket' in first else 17)

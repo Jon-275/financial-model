@@ -10,6 +10,9 @@ from the values after H2 to the values after S4.
 `oregon-dor-basis.json` (unit OR-1) lists the 750 figures the Oregon Department of Revenue
 basis moves in the two Oregon baselines, 375 each in `or-joint` and `or-single`; no other
 case moves.
+`oregon-dor-chart.json` (unit OR-2) follows it: the whole-dollar chart bases move 666 of
+those figures again (329 in `or-joint`, 337 in `or-single`), from the values after OR-1 to
+the values after OR-2; the other 84 keep OR-1's values, and no other figure moves.
 
 ## Format
 

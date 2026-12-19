@@ -13,7 +13,9 @@ Brackets, deductions, caps and the credit start from the Department of Revenue's
 2026 figures (OR-ESTIMATE 2026 p.3) and are indexed by the workbook's own tax index for the
 year (1 in 2026), rounded as the statute rounds them after adding one billionth of a dollar
 (``INDEX_GUARD``), in the order the Python twin rounds. The age additions, AGI tiers and
-limits, and the top break are fixed by statute.
+limits, and the top break are fixed by statute. The chart's bases are whole dollars, each
+band's tax rounded to the nearest dollar on the year's floors (unit OR-2), as the Department
+of Revenue prints them.
 
 Left out, because each needs an answer only an Oregon filer gives:
 
@@ -31,8 +33,8 @@ from collections.abc import Callable
 
 from risk_engine.oregon_indexed_forecast import _SINGLE_TOP
 from risk_engine.oregon_shared_quote import (
-    AGE, CAP_STEPS, CAP_TIERS, EXEMPTION_CREDIT, EXEMPTION_LIMIT, FIRST_YEAR, INDEX_GUARD, JOINT_AGE_ADDITION,
-    JOINT_DEDUCTION, LOWER_RATE, SINGLE_AGE_ADDITION, SINGLE_DEDUCTION, SINGLE_FLOORS, STEPS,
+    AGE, CAP_STEPS, CAP_TIERS, CHART_RATES, EXEMPTION_CREDIT, EXEMPTION_LIMIT, FIRST_YEAR, INDEX_GUARD,
+    JOINT_AGE_ADDITION, JOINT_DEDUCTION, LOWER_RATE, SINGLE_AGE_ADDITION, SINGLE_DEDUCTION, SINGLE_FLOORS, STEPS,
 )
 from state_policy import OREGON_SHARED_POLICY
 
@@ -66,6 +68,13 @@ def quote_fields(p: Callable[[str], str], single: str) -> dict[str, str]:
     taxable = p('AS')
     gross = f'{LOWER_RATE:g}*{taxable}' + ''.join(
         f'+{step:g}*MAX(0,{taxable}-{edge})' for step, edge in zip(STEPS, (lower, middle, top), strict=True))
+    # The chart's whole-dollar bases: above each floor, the rounding of the band below it, a half up
+    # after the guard (oregon_shared_quote.band_roundings), on the Single floors times the filers.
+    single = ('0', *(f'MIN(FLOOR({amount}*{scale}+{guard},50),{_SINGLE_TOP})' for amount in SINGLE_FLOORS),
+              f'{_SINGLE_TOP}')
+    for rate, low, high, edge in zip(CHART_RATES[:3], single[:3], single[1:], (lower, middle, top), strict=True):
+        band = f'{filers}*{rate!r}*({high}-{low})'
+        gross += f'+({taxable}>{edge})*(ROUNDDOWN({band}+{guard}+1/2,0)-{band})'
     credit = (f'IF({agi_federal}<={EXEMPTION_LIMIT}*{filers},'
               f'ROUNDDOWN({EXEMPTION_CREDIT}*{index}+{guard}+1/2,0)*{filers},0)')
     formulas = {

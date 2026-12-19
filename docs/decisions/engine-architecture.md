@@ -82,7 +82,7 @@ Code references are to the repository at the time of writing. Line numbers will 
 - How Excel writes and parses 17-digit text has not been measured. A value Excel saves on the owner's Mac may not match a LibreOffice-built file bit for bit.
 - Undo after a macro write was observed in Excel for Mac with the typed edit and the macro write on different sheets. The same-sheet case and Windows Excel were not tested.
 - The 30 s budget has no test, and no jump-heavy plan has been timed in VBA.
-- The saved v1.7.0 workbook's Oregon table still prices the Legislative Revenue Office figures. Since unit OR-1 the table the source writes and the Python engine price the Department of Revenue figures; the two table differences close when the release rebuilds the workbook. A third is open as well: the planner prices the joint chart's second base tax at 432.25, and the chart prints 432 (unit OR-2).
+- The saved v1.7.0 workbook's Oregon table still prices the Legislative Revenue Office figures. Since unit OR-1 the table the source writes and the Python engine price the Department of Revenue figures; the two table differences close when the release rebuilds the workbook. A third is open as well: the saved workbook prices the joint chart's second base tax at 432.25, and the chart prints 432. Since unit OR-2 the source table and the Python engine price 432 (row 407); the difference closes with the same rebuild.
 - Much of the engine was not ported in the spikes: state tax, Marketplace credit, stresses, policy indexing and path construction. [The full list is below](#not-yet-proven).
 
 ## Owner decisions
@@ -162,6 +162,36 @@ from the statutory base amounts at an assumed CPI:
     per filer, either way.
 
 This supersedes the A8 example requests of 722 and 53 dollars: on this basis they are 733 and 64.
+
+### Oregon chart bases (unit OR-2)
+
+The Department of Revenue prints its rate charts with whole-dollar bases. Since unit OR-2 the planner does the
+same: each band's tax on the year's floors is rounded to the nearest dollar, a half up after the 1e-9 guard, and
+the base at a floor is the base below it plus that band's rounded tax. In 2026 this gives 216 / 678 / 10,618
+Single and 432 / 1,357 / 21,237 Joint, the printed OR-ESTIMATE 2026 bases. The tax then steps at a floor by the
+rounding of the band below it (at most half a dollar a band), and the band below owns the floor (the chart's "not
+over"). `oregon_shared_quote.chart_bases` holds the rule; table row 407, "Chart band taxes rounded to the dollar on
+the indexed floors", switches it on in the workbook for Oregon only.
+
+The rule was read off the Department's own charts (step V0; sources in `tests/reference/law_verification.json`
+rows 35 to 38, held by `tests/test_oregon_dor_chart.py`). It reproduces 20 of the 26 figures printed on the
+OR-ESTIMATE 2024 and 2026 charts and the 2024 and 2025 OR-40 rate charts. No single rule fits all six charts, so
+by the lead's ruling of 2026-12-17 it is the closest-fitting rule, kept as a named planning assumption. Its misfit
+is counted and named: the six bases of the OR-ESTIMATE 2025 charts, which are printed to the nearest ten dollars
+on estimated floors (11,050 and 22,100; the final floors are 11,100 and 22,200). The rule's bases on those floors
+round to the printed tens. Rounding the exact cumulative tax once misses more: 18 figures half up, 15 half down,
+16 half even.
+
+Two named approximations of the return remain:
+
+- Form OR-40 prices taxable income under 50,000 from tax tables in bands of 100 dollars: the chart at the band's
+  midpoint, rounded to the dollar (every entry of the 2024 and 2025 tables, both columns, 502 rows each; printed
+  by the V0 command in `tests/oregon_chart_v0.py`). The planner prices every income from the chart, so its tax
+  differs from the table by at most half a band times the rate plus half a dollar, 50 x 8.75% + 0.50 = 4.875
+  dollars.
+- Form OR-40 restarts the 8.75% band at 50,000 with a whole-dollar tax there (4,073 Single in 2024). The planner
+  reads the band from its floor, so above 50,000 its tax differs by that one rounding, at most 0.50 (the printed tax
+  less the planner's: 2024 -0.375 Single and +0.25 Joint, 2025 +0.25 and +0.50; `tests/test_oregon_dor_chart.py`).
 
 ## What changes for users
 
@@ -799,8 +829,9 @@ S8 found these jumps on the real Python quote. The files are in `tools/risk_engi
 | Missouri | Chart tax, rounded at each bracket floor | `missouri_shared_quote.py:70` | Jumps go both ways: −0.43 to +0.87 dollars in the S8 base years. |
 | Missouri | Whole-percent owner share on a combined return | `missouri_tax.py:123` | 749 jumps in walked years, of −0.47 to −15.98 dollars in the base years. |
 | Missouri | Federal-tax deduction tiers | `missouri_tax.py:147` | 69 jumps in walked years. |
-| Oregon | Exemption-credit cutoff | `oregon_shared_quote.py:131` | A whole-dollar limit on federal AGI. The value at the limit belongs to the lower side. |
-| Oregon | Cap tiers of the federal-tax subtraction | `oregon_shared_quote.py:125` | Whole-dollar limits on federal AGI, doubled on a joint return. |
+| Oregon | Exemption-credit cutoff | `oregon_shared_quote.py:144` | A whole-dollar limit on federal AGI. The value at the limit belongs to the lower side. |
+| Oregon | Cap tiers of the federal-tax subtraction | `oregon_shared_quote.py:137` | Whole-dollar limits on federal AGI, doubled on a joint return. |
+| Oregon | Chart floors, since unit OR-2 | `oregon_shared_quote.py:141-143` | The chart's bases are whole dollars, so the tax steps at a floor by the rounding of the band below it, at most half a dollar. The value at the floor belongs to the lower band. In 2026: -0.25 and +0.25 at the joint 9,100 and 22,800 floors, -0.125 and -0.375 at the Single 4,550 and 11,400 floors, none at the top floor. |
 | Kansas | None found | | This rests on 8 base years and the forced tests built from them. The Kansas cases ran no market paths. |
 | Texas | None found in state tax. Florida was skipped as identical to Texas. | | |
 
@@ -1023,7 +1054,7 @@ States and invariants:
   only the staircase and the trace refuse it. California, Kansas and Missouri then equal the
   plain arithmetic by hex at every recorded request.
 - Oregon is not made exact. Its return, the workbook's formula (`tools/oregon_shared_quote.py`)
-  and the plain class (`oregon_shared_quote.py:129`) price the chart as the lower rate times
+  and the plain class (`oregon_shared_quote.py:141-143`, since unit OR-2 with each band's whole-dollar rounding added above its floor) price the chart as the lower rate times
   taxable income plus, for each higher band, the step times the amount above its edge. The
   schedule reads the same chart in the one form every state uses, `base + rate * (amount -
   floor)`, so Python Oregon now differs from the workbook's own formula by a few units in the
@@ -1808,7 +1839,7 @@ Each item is a gap a spike or the review named. None may be assumed closed.
 | The fast and `LongLong` generator forms | Timed (reported by the run; output not kept) | A word-by-word comparison of the `LongLong` form |
 | Workbook size and sheet count | Not measured | A build |
 | Oregon table differences | The owner chose the Department of Revenue figures. `Tax_Tables` still prices the Legislative Revenue Office figures: a joint standard deduction of 5,820 against 5,800, and an exemption credit of 263 against 260. `tests/reference/table_differences.json` lists both as expected and open. The Single standard deduction differs the same way, 2,910 against 2,900, and has no fixture. | The Oregon fix unit, which makes the table and the Oregon forecast price the Department of Revenue figures and then removes both entries. A fixture for the Single deduction. |
-| Oregon joint chart base tax | The planner derives the second joint base tax as 9,100 x 4.75% = 432.25. The Department of Revenue chart and the fixture say 432. The rounding switch `Tax_Tables!F308` is 0. The planner's Oregon tax is 0.25 too high for joint taxable income over 9,100 and not over 22,800. `tests/reference/table_differences.json` lists it as expected and open, the third such entry. | The fix, which is not yet modelled: the comparison handles only `F308` at 0 and fails if the switch is set. The unit that makes the planner price 432 must update the comparison and remove the entry. |
+| Oregon joint chart base tax | The saved workbook derives the second joint base tax as 9,100 x 4.75% = 432.25. The Department of Revenue chart and the fixture say 432. Its Oregon tax is 0.25 too high for joint taxable income over 9,100 and not over 22,800. `tests/reference/table_differences.json` lists it as expected and open, the third such entry. Since unit OR-2 the source table rounds each band's tax to the dollar (row 407) and prices 432; the comparison models row 407. | The release rebuild of the workbook, which then removes the entry. |
 | Oregon Single chart | The two publications differ by one dollar in the base tax at the third and fourth brackets: the Department of Revenue prints 678 and 10,618, the Legislative Revenue Office 679 and 10,619. The repository holds both pairs. The joint chart is the same in both. | A verification row and a fixture for the Department of Revenue pair, and one pair in the code |
 | Law with no 2027 document | The Social Security benefit amounts and the Oregon amounts are 2026 figures used for 2027. No 2027 document was found on December 15, 2026. | The 2027 documents, when published |
 | Oregon figures after both fixes | Hand-priced on the Department of Revenue basis, before M1: draws of 733 and 64 dollars | The values with the senior deduction in the quote, from the engine |

@@ -9,7 +9,8 @@ arithmetic, operation for operation, so the engine under ``undone()`` is stage S
 nothing else.
 
 Every Oregon pricer reads its indexed amounts through ``oregon_shared_quote.amounts`` (the
-quote, the schedules and the jump inventory), so one patch reaches all of them. The schedules
+quote, the schedules and the jump inventory), so one patch reaches all of them. The chart's
+whole-dollar bases of the later stage OR2 are put back with them (``or2_undone``). The schedules
 and the market keep priced results for reuse; ``undone()`` forgets them on entry and on exit,
 so nothing priced under one basis is read under the other.
 
@@ -25,6 +26,7 @@ from fractions import Fraction
 from math import floor
 from unittest import mock
 
+import or2_undone
 from risk_engine import market, oregon_shared_quote, state_schedules
 from risk_engine.oregon_indexed_forecast import (
     _BRACKET_BASE_CPI, _EXEMPTION_BASE_CPI, _FEDERAL_CAP_BASE_CPI, _SINGLE_LOWER, _SINGLE_MIDDLE, _SINGLE_TOP,
@@ -65,10 +67,13 @@ def forget() -> None:
 
 @contextmanager
 def undone() -> Iterator[None]:
-    """Run the engine with the Oregon amounts of stage S4: the engine before stage OR1."""
+    """Run the engine with the Oregon amounts and chart of stage S4: the engine before stage OR1.
+
+    Stage OR2 (whole-dollar chart bases) came after OR1, so it is put back too (``or2_undone``).
+    """
     forget()
     try:
-        with mock.patch.object(oregon_shared_quote, 'amounts', lro_amounts):
+        with mock.patch.object(oregon_shared_quote, 'amounts', lro_amounts), or2_undone.undone():
             yield
     finally:
         forget()

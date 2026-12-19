@@ -65,6 +65,18 @@ BELOW = replace(CASES[-2], tax_index=266.49999 / EXEMPTION_CREDIT)
 CASES = (*CASES[:-3], ABOVE, BELOW, CASES[-1])
 BOUNDARY_ROW = len(CASES) - 1
 CREDITS = {TIE_ROW: 267, BOUNDARY_ROW: 268, BOUNDARY_ROW + 1: 266}
+# Unit OR-2: a cent below, at and a cent above each indexed chart floor, where the tax steps by the rounding of the
+# band below (whole-dollar bases), in 2026 and in 2040 at 2.5%; ages 60, so no age addition and no subtraction.
+FLOOR_STEPS = (-0.01, 0.0, 0.01)
+FLOOR_CASES = tuple(
+    case(year, joint, (60, 60), floor_ * filers + deduction * filers + step)
+    for year in (2026, 2040)
+    for joint, filers in ((False, 1), (True, 2))
+    for deduction, floors in ((amounts((1 + INFLATION) ** (year - 2026)).single_deduction,
+                               amounts((1 + INFLATION) ** (year - 2026)).single_floors),)
+    for floor_ in floors
+    for step in FLOOR_STEPS)
+FIRST_FLOOR_ROW = len(CASES) + 2
 
 
 def quote_cells(rows: tuple[tuple[int, OregonYearFacts], ...]) -> dict[str, object]:
@@ -102,9 +114,9 @@ class OregonSharedQuoteCalcTests(TestCase):
     @skipUnless(SOFFICE, 'LibreOffice Calc is required to recalculate the Oregon quote')
     def setUpClass(cls) -> None:
         """Recalculate every case once, plus one row dated 2025."""
-        rows = tuple(enumerate(CASES, 2))
+        rows = tuple(enumerate((*CASES, *FLOOR_CASES), 2))
         cells = quote_cells(rows)
-        early = len(CASES) + 2
+        early = len(CASES) + len(FLOOR_CASES) + 2
         early_facts = (('F', 'Single'), ('B', 2025), ('C', 63), ('D', 0), ('H', 1), ('AK', 72_500), ('AI', 18_000),
                        ('AN', 4_100), ('PremiumCredit', 0), ('AO', 0), ('AQ', 0))
         for key, value in early_facts:
@@ -137,7 +149,7 @@ class OregonSharedQuoteCalcTests(TestCase):
 
     def test_workbook_matches_the_python_rules(self) -> None:
         """Oregon AGI, taxable income and tax agree with the Python quote to a millionth of a dollar."""
-        for row, facts in enumerate(CASES, 2):
+        for row, facts in enumerate((*CASES, *FLOOR_CASES), 2):
             quote = price(facts)
             expected = {'CaAgi': quote.oregon_agi, 'AS': quote.taxable_income, 'AT': quote.income_tax}
             for key in OUTPUTS:
@@ -145,25 +157,40 @@ class OregonSharedQuoteCalcTests(TestCase):
                     self.assertAlmostEqual(self.values[row, key], expected[key], delta=1e-6)
 
     def test_workbook_matches_the_oregon_engine(self) -> None:
-        """Within the chart's rounding, the 2026 rows equal the full Oregon engine on the Department of Revenue basis.
+        """The 2026 rows equal the full Oregon engine on the Department of Revenue basis, to a millionth of a dollar.
 
         Since OR-1 the planner indexes from the Department of Revenue's 2026 figures, not from a CPI, so the
         engine's CPI forecast (statutory base amounts at an assumed CPI) is no longer the planner's oracle after
         2026: the comparison of the later rows with it was retired, and those rows are held by the Python quote.
+        Since OR-2 the chart's bases are whole dollars, as the engine's, so the 0.50 allowance for them is gone.
         """
-        rows = [(row, facts) for row, facts in enumerate(CASES, 2) if facts.year == 2026]
-        self.assertEqual(len(rows), 3)
+        rows = [(row, facts) for row, facts in enumerate((*CASES, *FLOOR_CASES), 2) if facts.year == 2026]
+        self.assertEqual(len(rows), 3 + 12)
         for row, facts in rows:
             with self.subTest(row=row):
-                self.assertAlmostEqual(self.values[row, 'AT'], engine_tax(facts), delta=0.5)
+                self.assertAlmostEqual(self.values[row, 'AT'], engine_tax(facts), delta=1e-6)
+
+    def test_the_tax_steps_at_each_floor_by_the_band_below(self) -> None:
+        """At a floor the tax is the band below's; a cent above, the next band's whole-dollar base plus a cent's tax.
+
+        In 2026 the steps are -0.125 and -0.375 Single, -0.25 and +0.25 Joint. The workbook steps where Python does.
+        """
+        for index in range(0, len(FLOOR_CASES), 3):
+            below, at, above = (self.values[FIRST_FLOOR_ROW + index + offset, 'AT'] for offset in range(3))
+            facts = FLOOR_CASES[index + 1]
+            quotes = [price(FLOOR_CASES[index + offset]).income_tax for offset in range(3)]
+            with self.subTest(year=facts.year, joint=facts.joint, agi=facts.federal_agi):
+                self.assertAlmostEqual(above - at, quotes[2] - quotes[1], delta=1e-6)
+                self.assertAlmostEqual(at - below, quotes[1] - quotes[0], delta=1e-6)
 
     def test_published_2026_figures(self) -> None:
-        """2026: $47,500 taxable and $3,577.25 tax from the Department of Revenue deduction, chart and credit."""
+        """2026: $47,500 taxable and $3,576.75 tax from the Department of Revenue deduction, chart and credit."""
         # 72,500 - 18,000 Social Security - 2,900 deduction - 4,100 federal tax = 47,500.
-        # 216.125 + 462.375 + 8.75% x (47,500 - 11,400) = 3,837.25, less the 260 credit = 3,577.25.
-        # On the v1.7.0 basis (deduction 2,910) these were 47,490 and 3,573.375.
+        # 678 (216 + 462, the whole-dollar bases of OR-2) + 8.75% x (47,500 - 11,400) = 3,836.75, less the 260
+        # credit = 3,576.75. On OR-1's exact bases (216.125 + 462.375) it was 3,577.25; on the v1.7.0 basis
+        # (deduction 2,910) 47,490 and 3,573.375.
         self.assertAlmostEqual(self.values[2, 'AS'], 47_500, delta=1e-6)
-        self.assertAlmostEqual(self.values[2, 'AT'], 3_577.25, delta=1e-6)
+        self.assertAlmostEqual(self.values[2, 'AT'], 3_576.75, delta=1e-6)
 
     def test_retirees_with_income_owe_oregon_tax(self) -> None:
         """An Oregon plan never prices zero by omission: the large retiree case owes tax."""
