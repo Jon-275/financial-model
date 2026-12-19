@@ -54,10 +54,16 @@ from risk_engine import facts, market, native_annual
 from test_python_baseline import differences
 
 # Pinned so that any change to a counted move shows in review.
-SUMMARY_SHA256 = '74b479ae1afa9109cb7ae7cdf49c655087dffd24ab32f3b917e59a2221b3b738'
+# OR-1 added the OR1 stage; before it the summary was 74b479ae1afa9109cb7ae7cdf49c655087dffd24ab32f3b917e59a2221b3b738.
+# The OR1 sections then said 'not applied' of the bound in place of a share of 0.0; before that the summary was
+# bf924821398674f877f9457c9c6a474901c0b717651b93c5a7f344ec891578de.
+# OR-2 added the OR2 stage; before it the summary was e69d3cbcfbd48d7376fffc0bed0a78d39d211a2c3ea70d4c88e173d0be9f76b8.
+SUMMARY_SHA256 = '27a0adbf69d28a1c383f37c415bea6343c7755994d1b0daf1edbd7bd26f55f95'
 TOOLS = Path(__file__).resolve().parents[1] / 'tools'
 # The scans of tools/ below must read at least this many files: there are 44 risk engine modules alone.
 SCANNED_AT_LEAST = 44
+# Price-path endings at the cent that OR-2 moves, named by test_the_oregon_price_path_outcomes_that_moved_are_named.
+OR2_ENDINGS_MOVED = 5
 SEEN: Counter[str] = Counter()
 # What this run left to the all-stages run, by name.
 LEFT: set[str] = set()
@@ -364,6 +370,27 @@ class FileTests(TestCase):
         self.assertEqual(market.stored()['inside_the_allowance'],
                          {'count': None, 'each': [], 'not_measured': moves.ALLOWANCE_NOT_MEASURED})
 
+    def test_a_move_outside_oregon_refuses_the_oregon_stage(self) -> None:
+        """OR1: a moved number in the Texas Example is a defect, named; the same move in or-joint is not.
+
+        The OR1 file names moves in the nine Oregon households alone (OR-1's measured result).
+        """
+        self.assertEqual(moves.oregon_plans(), (
+            'audit-control-smaller', 'audit-edge-oregon', 'audit-other-oregon', 'or-joint', 'or-single',
+            'x-or-joint-o2-conv', 'x-or-joint-retry', 'x-or-single-loss-late-open', 'x-or-single-o2-conv'))
+        for population in ('households', 'price_paths'):
+            self.assertLessEqual(set(moves.stage_file('OR1')[population]), set(moves.oregon_plans()), population)
+        for name, refused in ((baseline.EXAMPLE, 1), ('or-joint', 0)):
+            with self.subTest(name=name):
+                old = moves.at_stage('households', name, 'OR1')
+                place, value = next((place, value) for place, value in moves.flat(old)
+                                    if baseline.is_hex(value) and float.fromhex(value) > 1)
+                counts = moves.counts_for('OR1')
+                moves.compare(name, old, moves.placed(old, {place: nextafter(float.fromhex(value), inf).hex()}), counts)
+                self.assertEqual((counts.defects(), len(counts.moved_outside_oregon)), (refused, refused))
+                if refused:
+                    self.assertTrue(counts.moved_outside_oregon[0].startswith(f'{name} {place}'))
+
     def test_a_move_before_the_first_sale_or_an_earlier_shortfall_refuses_the_rule_stage(self) -> None:
         """A planted move in a year before the first sale with a yield, or an earlier first shortfall, is a defect of S2."""
         def first_of(name: str) -> int | None:
@@ -580,8 +607,9 @@ class EngineTests(TestCase):
         everything = moves.all_stages()
         left = [f'{population} at {stage}' for stage in moves.STAGES if stage not in filed for population in moves.MARKET]
         if not everything:
-            # Each needs the stage before's runs again: 312 audited price paths, or 4,000 audited endings.
-            left += [f'price_paths at {filed[-1]}', f'{moves.ENDINGS} sale_prefix at {filed[-1]}']
+            # It needs the stage before's runs again: 4,000 audited endings. The 312 price paths at the last stage
+            # are measured (about 20 s): their outcome digest moved at OR1 (test_the_oregon_price_path_outcomes_...).
+            left += [f'{moves.ENDINGS} sale_prefix at {filed[-1]}']
         SEEN['sections_left'] += len(left)
         LEFT.update(left)
         for stage in filed:
@@ -604,8 +632,9 @@ class EngineTests(TestCase):
             for population in ('stress_codes', moves.ENDINGS):
                 old, _ = moves.market_at(moves.previous(stage), population, baseline.EXAMPLE)
                 new, _ = moves.market_at(stage, population, baseline.EXAMPLE)
-                # The Example is a Texas plan: one state form moves none of it; the walk (S4c) moves nothing anywhere.
-                if stage in moves.STATE_STAGES or stage == moves.FUNDING_STAGES[-1]:
+                # The Example is a Texas plan: one state form and the Oregon basis (OR1) move none of it; the walk
+                # (S4c) moves nothing anywhere.
+                if stage in moves.STATE_STAGES + moves.OREGON_STAGES or stage == moves.FUNDING_STAGES[-1]:
                     self.assertEqual(old, new)
                 else:
                     self.assertNotEqual(old, new)
@@ -613,6 +642,45 @@ class EngineTests(TestCase):
                 values = moves.stage_values(stage).get(population, {}).get(baseline.EXAMPLE)
                 self.assertEqual(moves.moved_figures(old, file[population].get(baseline.EXAMPLE, {}), values), new, population)
                 SEEN['market_numbers'] += sum(baseline.is_hex(value) for value in new.values())
+
+
+    def test_the_oregon_price_path_outcomes_that_moved_are_named(self) -> None:
+        """OR1 and OR2 each move the price-path outcome digest: endings at the cent, no first shortfall age, no cut year.
+
+        OR1 moves 8 of 312 endings at the cent, OR2 (whole-dollar chart bases) 5: or-single (both), or-joint (entered)
+        and x-or-single-loss-late-open (both), each by under 5 dollars.
+        """
+        recorded_on = baseline.read(baseline.EXAMPLE)['market']['machine']
+        if baseline.machine() != recorded_on:
+            self.skipTest(f'the Oregon price paths were recorded on {recorded_on}, not measured on {baseline.machine()}')
+        for stage, endings in (('OR1', 8), ('OR2', OR2_ENDINGS_MOVED)):
+            with self.subTest(stage=stage):
+                self.oregon_outcomes(stage, endings)
+
+    def oregon_outcomes(self, stage: str, endings: int) -> None:
+        """Hold one Oregon stage's price-path outcomes against the stage before it."""
+        section = moves.summary()['stages'][stage]['price_paths']
+        moved: Counter[str] = Counter()
+        endings_moved = []
+        for name in moves.market_names('price_paths'):
+            old = moves.outcomes_of(moves.market_at(moves.previous(stage), 'price_paths', name)[0])
+            new = moves.outcomes_of(moves.market_at(stage, 'price_paths', name)[0])
+            for place, was in old.items():
+                kind = place.rsplit('.', 1)[1]
+                moved[f'{kind} compared'] += 1
+                now = new[place]
+                if kind == 'end' and f'{float.fromhex(was):.2f}' != f'{float.fromhex(now):.2f}':
+                    endings_moved.append(f'{name} {place}: {float.fromhex(was):.2f} -> {float.fromhex(now):.2f}')
+                elif kind != 'end' and was != now:
+                    moved[kind] += 1
+        print(f'\n{stage} price paths: outcome digest {section["outcomes_before_sha256"][:8]} -> '
+              f'{section["outcomes_after_sha256"][:8]}; {len(endings_moved)} of {moved["end compared"]} endings moved '
+              f'at the cent; first shortfall ages moved {moved["first_shortfall_age"]}; cut years moved '
+              f'{moved["cut_years"]}\n' + '\n'.join(f'  {entry}' for entry in endings_moved))
+        self.assertTrue(section['outcome_digest_moved'])
+        self.assertEqual((len(endings_moved), moved['end compared'], moved['first_shortfall_age'], moved['cut_years']),
+                         (endings, 312, 0, 0))
+        self.assertEqual((section['statuses_moved'], section['first_shortfall_ages_moved']), (0, 0))
 
 
 class RunTests(TestCase):

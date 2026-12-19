@@ -101,14 +101,30 @@ def table_rule(sheet: Any, address: str) -> list[str] | None:
     return out
 
 
+# Unit OR-2's switch: each band's tax on the indexed floors rounded to the dollar, a half up. A table written
+# before OR-2 (the tracked v1.7.0 workbook) has no such row, and its bases are the exact sums.
+BAND_SWITCH = ('A407', 'F407', 'Chart band taxes rounded to the dollar on the indexed floors')
+
+
+def bands_rounded(sheet: Any) -> bool:
+    """Say whether the table rounds each Oregon band's tax to the dollar: row 407 holds the switch, set to 1."""
+    label, value, name = BAND_SWITCH
+    try:
+        found = sheet[label].value
+    except KeyError:
+        return False
+    return found == name and Decimal(repr(sheet[value].value)) == 1
+
+
 def chart_base_tax(sheet: Any, floors: str, rates: str, switch: str) -> list[str]:
     """Return the tax at the lower bound of each joint bracket as the planner prices it from the table.
 
     The bounds are the table's floors under its own index rule and joint multiplier. The tax
-    at a bound is the tax at the bound below plus the band between them at that band's rate.
-    The switch "Chart base tax rounded to the nearest dollar" must be 0: the planner then adds
-    no rounding, and this function models only that. A table with the switch set fails here,
-    so that the unit which sets it also says how the rounded bases compare.
+    at a bound is the tax at the bound below plus the band between them at that band's rate,
+    rounded to the dollar (a half up) when the table's band switch is set (row 407, unit OR-2).
+    The switch "Chart base tax rounded to the nearest dollar" is Missouri's rule on its stored
+    floors and must be 0 here: a table with it set fails, so that the unit which sets it also
+    says how the rounded bases compare.
     """
     if Decimal(repr(sheet[switch].value)) != 0:
         raise AssertionError(f'Tax_Tables!{switch} is set: model the chart base tax rounding before comparing')
@@ -117,9 +133,11 @@ def chart_base_tax(sheet: Any, floors: str, rates: str, switch: str) -> list[str
     bounds = [Decimal(0), *map(Decimal, ruled)]
     band_rates = [Decimal(repr(sheet[cell].value)) for cell in cells(rates)]
     assert len(band_rates) == len(bounds)
+    rounded = bands_rounded(sheet)
     out, total = [Decimal(0)], Decimal(0)
     for lower, upper, rate in zip(bounds, bounds[1:], band_rates):
-        total += (upper - lower) * rate
+        tax = (upper - lower) * rate
+        total += tax.quantize(Decimal(1), ROUND_HALF_UP) if rounded else tax
         out.append(total)
     return [str(value.normalize() + 0) for value in out]
 
@@ -308,6 +326,23 @@ class ReferenceTableTest(unittest.TestCase):
         # The comparison models the switch at 0 only; a table with the switch set must fail, not pass unmodelled.
         with self.assertRaisesRegex(AssertionError, 'F308 is set'):
             chart_base_tax({'F308': SimpleNamespace(value=1)}, *DERIVED['or.chart.base_tax.mfj'])
+
+    def test_the_table_the_source_writes_prices_the_printed_chart(self) -> None:
+        """Unit OR-2: with row 407 set, the derived joint bases are the printed 0 / 432 / 1,357 / 21,237.
+
+        The tracked workbook predates OR-2 (no row 407), so its difference stays open until the
+        release rebuilds it; the rows ``state_tax_table`` writes already close it.
+        """
+        import state_tax_table as table
+        written = {f'{column}{number}': SimpleNamespace(value=value)
+                   for number, row in enumerate(table.rows(), table.FIRST_DATA_ROW)
+                   for column, value in (('A', row.name), ('F', row.value('OR')))}
+        self.assertTrue(bands_rounded(written))
+        self.assertEqual(chart_base_tax(written, *DERIVED['or.chart.base_tax.mfj']), ['0', '432', '1357', '21237'])
+        with Workbook(WORKBOOK) as book:
+            self.assertFalse(bands_rounded(book['Tax_Tables']))
+        unset = {**written, BAND_SWITCH[1]: SimpleNamespace(value=0)}
+        self.assertEqual(chart_base_tax(unset, *DERIVED['or.chart.base_tax.mfj']), ['0', '432.25', '1357', '21237'])
 
     def test_each_fixture_value_is_written_on_the_line_it_cites(self) -> None:
         fixtures = load_law().fixtures

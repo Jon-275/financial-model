@@ -77,12 +77,16 @@ ENGINE = ROOT / 'tools' / 'risk_engine'
 Year = tuple[str, YearTax, TaxInputs, FundingInputs]
 ZERO = {name: 0.0 for name in ('federal_agi', 'taxable_ss', 'traditional_draw', 'conversion', 'realized_gain',
                                'federal_capital', 'eligible_federal_tax')}
+# Knots of the Oregon chart (OR-2) that do not step, counted over the recorded and constructed years: (rule, knot
+# index) -> years. A floor steps only where the band below's tax is not a whole dollar.
+OREGON_FLAT = {('OregonChart', 0): 46, ('OregonChart', 1): 50, ('OregonChart', 2): 47}
 # The jump references of docs/decisions/engine-architecture.md, each with words its line must hold.
 CITED = {('state_plain.py', 59): 'floor(request.federal_agi + 0.5)', ('state_plain.py', 60): 'ceil(excess',
          ('california_exemption.py', 70): 'def credit', ('california_exemption.py', 90): '.50',
          ('missouri_shared_quote.py', 70): 'bisect_left(_BOUNDS', ('missouri_tax.py', 123): '_primary_income_percent(agi)',
          ('missouri_tax.py', 147): 'bisect_left(_FEDERAL_DEDUCTION_BOUNDS',
-         ('oregon_shared_quote.py', 89): 'CAP_TIERS', ('oregon_shared_quote.py', 96): 'EXEMPTION_LIMIT'}
+         ('oregon_shared_quote.py', 137): 'CAP_TIERS', ('oregon_shared_quote.py', 144): 'EXEMPTION_LIMIT',
+         ('oregon_shared_quote.py', 141): 'gross = (LOWER_RATE', ('oregon_shared_quote.py', 143): 'chart_rounding('}
 
 
 def cited_file(name: str) -> Path:
@@ -332,7 +336,9 @@ class ConstructedOracleTests(TestCase):
                 else:
                     self.assertEqual(found.hex(), expected.hex())
         self.assertEqual(len(cases), 27)
-        self.assertEqual(gaps, ['or-single credit above federal tax: 3529.7500000000005 against 3529.75'])
+        # On the v1.7.0 Oregon amounts (before OR-1) the one gap was 3529.7500000000005 against 3529.75; on OR-1's
+        # 3535.0625000000005 against 3535.0625. OR-2's whole-dollar bases take 0.25 off (the 432.25 base is 432).
+        self.assertEqual(gaps, ['or-single credit above federal tax: 3534.8125000000005 against 3534.8125'])
 
     def test_the_schedules_refuse_what_the_state_classes_refuse(self) -> None:
         """Non-finite measures, negative distributions, misplaced Kansas facts and years before a schedule starts.
@@ -455,7 +461,7 @@ class MissouriShareTieTests(TestCase):
 class RuleTableTests(TestCase):
     """S2 and S4: the rule table, its code references and the shape of each schedule."""
 
-    def test_the_table_names_29_rules_and_seven_jumps_with_their_owners(self) -> None:
+    def test_the_table_names_29_rules_and_eight_jumps_with_their_owners(self) -> None:
         """Names are unique, a jump names its owner, and each measure is a quote measure or the owner share."""
         self.assertEqual(Counter(rule.area for rule in STATE_RULES),
                          {'California': 8, 'Kansas': 1, 'Oregon': 7, 'Missouri': 13})
@@ -463,7 +469,7 @@ class RuleTableTests(TestCase):
         jumps = {rule.name: rule.owner for rule in STATE_RULES if rule.kind == 'J'}
         self.assertEqual(jumps, {
             'CaliforniaExemptionSteps': 'right', 'OregonCapTier': 'right', 'OregonExemptionCutoff': 'left',
-            'MissouriFederalDeductionTier': 'left', 'MissouriOwnerShare': 'right',
+            'OregonChart': 'left', 'MissouriFederalDeductionTier': 'left', 'MissouriOwnerShare': 'right',
             'MissouriChartPrimary': 'left', 'MissouriChartSpouse': 'left'})
         for rule in STATE_RULES:
             self.assertIn(rule.kind, ('K', 'J'))
@@ -501,8 +507,12 @@ class RuleTableTests(TestCase):
                         self.assertEqual((rule.kind, rule.owner), ('J', owner), sch.rule)
                     elif rule.kind == 'J':
                         flat[(sch.rule, index)] += 1
-        # Missouri's first floor is continuous: tax is zero below it and starts from zero above it.
-        self.assertEqual(set(flat), {('MissouriChartPrimary', 0), ('MissouriChartSpouse', 0)})
+        # Missouri's first floor is continuous: tax is zero below it and starts from zero above it. An Oregon floor
+        # (OR-2) steps only where the band below's tax is not a whole dollar, so in some years a floor does not
+        # step; each is counted.
+        print(f'\njump-rule knots with no step, by rule and knot: {dict(sorted(flat.items()))}')
+        self.assertEqual(set(flat), {('MissouriChartPrimary', 0), ('MissouriChartSpouse', 0), *OREGON_FLAT})
+        self.assertEqual({key: count for key, count in flat.items() if key[0] == 'OregonChart'}, OREGON_FLAT)
         self.assertEqual(year_schedules(first_year('tx-single')[1]), ())
 
     def test_california_steps_are_evenly_spaced_and_carry_their_period(self) -> None:
@@ -643,9 +653,12 @@ class ReturnArithmeticTests(TestCase):
     def test_a_chart_band_is_read_from_its_floor(self) -> None:
         """California's chart is the return's chart by hex; Oregon's 2027 joint tie stays the exact half cent.
 
-        Or-joint's 2027 return has 25,430 of taxable income: 437 + 931.50 + 212.625, so 1,581.125
-        before its 532 credit. An intercept-plus-slope reading gave 1,581.1249999999998, which
-        shows 1,049.12 after the credit where the return and the workbook show 1,049.13.
+        At 25,430 of taxable income (or-joint's 2027 return on the v1.7.0 basis) the joint chart
+        at a tax index of 1.01 is 432 + 938 + 212.625 (each band's tax rounded to the dollar, OR-2),
+        so 1,582.625 before its 526 credit, 1,056.625 after: still an exact half cent. On OR-1's
+        exact bases it was 432.25 + 938.25 + 212.625 = 1,583.125; on the v1.7.0 basis (floors 9,200
+        and 23,000, credit 532) 1,581.125 and 1,049.125, where an intercept-plus-slope reading gave
+        1,581.1249999999998, which shows 1,049.12 where the return and the workbook show 1,049.13.
         """
         compared = 0
         for name, tax, _, _ in years():
@@ -659,8 +672,8 @@ class ReturnArithmeticTests(TestCase):
         name, tax, _, _ = first_year('or-joint')
         self.assertEqual((name, tax.tax_year), ('or-joint', 2027))
         chart = year_schedules(tax)[1]
-        self.assertEqual(chart.value_at(25_430.0), 1_581.125)
-        self.assertEqual(chart.value_at(25_430.0) - 532, 1_049.125)
+        self.assertEqual(chart.value_at(25_430.0), 1_582.625)
+        self.assertEqual(chart.value_at(25_430.0) - 526, 1_056.625)
 
     def test_a_forecast_table_off_whole_dollars_still_prices(self) -> None:
         """A step of 2,500.50, a threshold of 267,297.40 and a reduction of -1: priced as the state class prices them.

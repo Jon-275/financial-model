@@ -1031,8 +1031,9 @@ STRESS_BEFORE = {'local_quotes': 995, 'plain_quotes': 3_121, 'pieces': 995, 'nea
 BASE_MOVE = {'plain_quotes': -12, 'edges': -276, 'edges_on_a_cent': -3, 'declared_jumps': 898, 'flat_jumps': 219}
 PATH_MOVE = {'plain_quotes': -58, 'edges': -1_859, 'edges_on_a_cent': -7, 'declared_jumps': 5_790, 'flat_jumps': 1_541}
 STRESS_MOVE = {'declared_jumps': 0, 'flat_jumps': 0}
-# Declared jumps never judged (declared_jumps - edges - flat_jumps): 57 in the base plans, 318 over the price paths.
-NEVER_JUDGED = {'base': 57, 'paths': 318, 'stress': 0}
+# Declared jumps never judged (declared_jumps - edges - flat_jumps): 57 in the base plans, 318 over the price paths
+# before OR-2; 58 and 331 after it (its counted move below).
+NEVER_JUDGED = {'base': 58, 'paths': 331, 'stress': 0}
 
 
 def moved(before: dict[str, int], move: dict[str, int]) -> dict[str, int]:
@@ -1043,8 +1044,16 @@ def moved(before: dict[str, int], move: dict[str, int]) -> dict[str, int]:
     return {name: before.get(name, 0) + move.get(name, 0) for name in names}
 
 
-BASE_COUNTERS = moved(BASE_BEFORE, BASE_MOVE)
-PATH_COUNTERS = moved(PATH_BEFORE, PATH_MOVE)
+# OR-2 (whole-dollar Oregon chart bases) makes the chart's floors jumps, a counted move on top: the Oregon years
+# meet 28 more declared jumps in the base plans (12 edges, 15 flat, 1 never judged) and 208 over the price paths
+# (101 edges, 94 flat, 13 never judged, one plain quote fewer). No local quote, piece, status or allowance moves.
+BASE_OR2_MOVE = {'declared_jumps': 28, 'edges': 12, 'flat_jumps': 15}
+BASE_COUNTERS = moved(moved(BASE_BEFORE, BASE_MOVE), BASE_OR2_MOVE)
+# OR-1 (the Oregon Department of Revenue basis) moved the Oregon price paths' requests, a counted move on top:
+# one local quote, one piece and two plain quotes more; no edge, jump or allowance count moves.
+PATH_OR1_MOVE = {'local_quotes': 1, 'plain_quotes': 2, 'pieces': 1}
+PATH_OR2_MOVE = {'declared_jumps': 208, 'edges': 101, 'flat_jumps': 94, 'plain_quotes': -1}
+PATH_COUNTERS = moved(moved(moved(PATH_BEFORE, PATH_MOVE), PATH_OR1_MOVE), PATH_OR2_MOVE)
 STRESS_COUNTERS = moved(STRESS_BEFORE, STRESS_MOVE)
 
 
@@ -1085,7 +1094,9 @@ class CounterTests(TestCase):
             in sorted(found.items())))
         print(f'declared jumps never judged over every recorded year: {never_judged(vars(total))}')
         self.assertEqual(vars(total), BASE_COUNTERS)
-        self.assertEqual((total.declared_jumps, never_judged(vars(total))), (BASE_BEFORE['edges'], NEVER_JUDGED['base']))
+        # The walk declares every jump it met before as an edge (I11), and the OR-2 chart floors on top.
+        self.assertEqual((total.declared_jumps, never_judged(vars(total))),
+                         (BASE_BEFORE['edges'] + BASE_OR2_MOVE['declared_jumps'], NEVER_JUDGED['base']))
         self.assertEqual(set(found), set(QUOTES_BY_STATE))
         for state, (years, median, largest) in found.items():
             pinned = QUOTES_BY_STATE[state]
@@ -1131,7 +1142,8 @@ class MarketPathTests(TestCase):
         print(f'\nwalk counters over the 312 price paths: {vars(total)}; inside the allowance: {inside}')
         print(f'declared jumps never judged over the 312 price paths: {never_judged(vars(total))}')
         self.assertEqual(vars(total), PATH_COUNTERS)
-        self.assertEqual((total.declared_jumps, never_judged(vars(total))), (PATH_BEFORE['edges'], NEVER_JUDGED['paths']))
+        self.assertEqual((total.declared_jumps, never_judged(vars(total))),
+                         (PATH_BEFORE['edges'] + PATH_OR2_MOVE['declared_jumps'], NEVER_JUDGED['paths']))
         self.assertEqual(tuple(inside), PATHS_INSIDE_THE_ALLOWANCE)
         self.assertEqual(tuple(precision_moves.FIRST_MOVE_CAUSES), ('x-or-single-loss-late-open 5%.2033 draws',))
         stress = funding_direct.Counters()
@@ -1159,10 +1171,10 @@ class GateControlTests(TestCase):
     """
 
     def test_the_oregon_760_and_750_controls(self) -> None:
-        """Both audit cases, at $760 and $750 of capacity: $722 funds (+$0.485), $721 fails; $750 pays and $751 does not.
+        """Both audit cases, at $760 and $750 of capacity: $733 funds (+$0.3525), $732 fails; $750 pays and $751 does not.
 
-        Owner decision 2 of 2026-12-17 moves $722 to $733 with the Oregon indexing unit; this
-        control holds the frozen policy until then.
+        Owner decision 2 of 2026-12-17 moved $722 (+$0.485; $721 at -$0.2075) to $733 with the Oregon
+        indexing unit OR-1: the Department of Revenue basis (``tests/reference/cash.py`` basis 'dor').
         """
         for name in ('audit-other-oregon', 'audit-control-smaller'):
             for capacity in (760.0, 750.0):
@@ -1170,10 +1182,10 @@ class GateControlTests(TestCase):
                     year = oregon_year(name, capacity)
                     result = year.result
                     self.assertEqual((float(result.requested_draw), float(result.lower_draw), result.status),
-                                     (722.0, 721.0, 'Funded'))
-                    self.assertAlmostEqual(float(result.margin), 0.485, places=9)
+                                     (733.0, 732.0, 'Funded'))
+                    self.assertAlmostEqual(float(result.margin), 0.3525, places=9)
                     facts = year.facts
-                    self.assertAlmostEqual(float(funding.quote_cash(facts, 721.0, facts.conversion).margin), -0.2075,
+                    self.assertAlmostEqual(float(funding.quote_cash(facts, 732.0, facts.conversion).margin), -0.34,
                                            places=9)
                     self.assertTrue(pays(funding.quote_cash(facts, 750.0, facts.conversion).margin))
                     if capacity > 750:

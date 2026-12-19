@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from hashlib import sha256
 import subprocess
 import sys
 from pathlib import Path
@@ -23,7 +24,7 @@ from missouri_state_quote import SOCIAL_SECURITY_AGE, _JOINT_DEDUCTION_CAP, _SIN
 from risk_engine import oregon_shared_quote as oregon
 from risk_engine.kansas_tax import KANSAS_JOINT_AMOUNTS, KANSAS_LOWER_RATE, KANSAS_SINGLE_AMOUNTS, KANSAS_UPPER_RATE
 from risk_engine.missouri_bracket_forecast import MISSOURI_PLAN_CHART
-from risk_engine.oregon_indexed_forecast import _RATES as OREGON_RATES, _SINGLE_LOWER, _SINGLE_MIDDLE, _SINGLE_TOP
+from risk_engine.oregon_indexed_forecast import _RATES as OREGON_RATES, _SINGLE_TOP
 from risk_engine.missouri_tax import _FEDERAL_DEDUCTION_BOUNDS, _FEDERAL_DEDUCTION_RATES, _PRIVATE_PENSION_CAP
 from state_policy import CALIFORNIA_POLICY, MISSOURI_POLICY
 from shared_state_baseline import SOFFICE
@@ -32,6 +33,7 @@ from xlsx_read import Workbook
 
 
 ROOT = Path(__file__).resolve().parents[1]
+ROWS_BEFORE_THE_GUARD = '8c5af792fe3adff32c91abddc3fddaf1da7eab35b4d155853ed60f20c268d854'
 TEMPLATE = ROOT / 'workbook' / 'build-template.xlsx'
 ROWS = {row.name: row for row in table.rows()}
 REFERENCE = re.compile(r'(?<!!)\$([A-Z]+)\$(\d+)')
@@ -95,7 +97,7 @@ class StateTaxTableLayoutTests(TestCase):
         self.assertEqual(len(names), len(set(names)))
         self.assertEqual(names[:3], ['Policy version', 'First priced year (0 = every year)', 'Bracket floor 1'])
         self.assertEqual(names[names.index('Published amounts in use (0 = 2025 baseline)') + 1], 'State name')
-        self.assertEqual(names[-1], 'Report tax tables, Annual Detail')
+        self.assertEqual(names[-3:], ['Report tax tables, Annual Detail', table.GUARD, table.CHART_ROUNDED])
         for first, last in (('Bracket floor 1', 'Bracket rate 10'),
                             ('Federal tax subtraction tier floor 1', 'Federal tax subtraction cap, Single 6')):
             self.assertEqual(names.index(last) - names.index(first), 19 if 'Bracket' in first else 17)
@@ -128,11 +130,45 @@ class StateTaxTableValueTests(TestCase):
         """Return one cell's value."""
         return ROWS[name].value(state)
 
+    def test_oregon_holds_the_department_of_revenue_2026_figures_as_integers(self) -> None:
+        """O1: 2,900, 5,800, 260, floors 4,550 / 11,400 / 125,000 and caps 8,750 to 0, multipliers 1, sourced to DoR."""
+        expected = {'Standard deduction, Single': 2_900, 'Standard deduction, Joint': 5_800,
+                    'Exemption credit per exemption': 260, 'Bracket floor 2': 4_550, 'Bracket floor 3': 11_400,
+                    'Bracket floor 4': 125_000,
+                    **{f'Federal tax subtraction cap, Single {n}': cap
+                       for n, cap in enumerate((8_750, 7_000, 5_250, 3_500, 1_750, 0), 1)},
+                    'Indexing, brackets: CPI multiplier onto that year': 1,
+                    'Indexing, federal tax subtraction caps: CPI multiplier onto that year': 1}
+        for name, value in expected.items():
+            with self.subTest(name=name):
+                found = self.value(name, 'OR')
+                self.assertEqual((type(found), found), (int, value))
+        sources = {ROWS[name].source for name in ('Standard deduction, Joint', 'Exemption credit per exemption',
+                                                  'Bracket floor 2', 'Federal tax subtraction cap, Single 1')}
+        for source in sources:
+            with self.subTest(source=source):
+                self.assertIn('OR: DoR estimated 2026 figure (OR-ESTIMATE 2026)', table._SOURCES[source])
+        self.assertEqual((oregon.SINGLE_DEDUCTION, oregon.JOINT_DEDUCTION, oregon.EXEMPTION_CREDIT,
+                          oregon.SINGLE_FLOORS, oregon.CAP_STEPS),
+                         (2_900, 5_800, 260, (4_550, 11_400), (8_750, 7_000, 5_250, 3_500, 1_750, 0)))
+
+    def test_the_indexing_guard_is_oregon_alone_and_moves_no_row(self) -> None:
+        """Row 406 holds the guard, 1e-9 for Oregon and 0 elsewhere; rows 283 to 405 keep their names and numbers."""
+        numbers = table.row_numbers()
+        self.assertEqual(numbers[table.GUARD], 406)
+        self.assertEqual({state: ROWS[table.GUARD].value(state) for state in table.STATES},
+                         {'CA': 0, 'FL': 0, 'TX': 0, 'KS': 0, 'OR': 1e-9, 'MO': 0})
+        self.assertEqual(oregon.INDEX_GUARD, 1e-9)
+        earlier = ''.join(f'{number} {name}\n' for name, number in sorted(numbers.items(), key=lambda item: item[1])
+                          if number < 406)
+        # The digest of the name-to-row map of rows 283 to 405, as it was before the guard was added (B0).
+        self.assertEqual(sha256(earlier.encode()).hexdigest(), ROWS_BEFORE_THE_GUARD)
+
     def test_brackets_come_from_the_state_constants(self) -> None:
         """Floors and rates are the quotes' own schedules; unused floors are 1E+15 with the last rate."""
         expected: dict[str, tuple[tuple[float, ...], tuple[float, ...]]] = {
             'KS': ((0, KANSAS_SINGLE_AMOUNTS.lower_band_limit), (KANSAS_LOWER_RATE, KANSAS_UPPER_RATE)),
-            'OR': ((0, _SINGLE_LOWER, _SINGLE_MIDDLE, _SINGLE_TOP), tuple(float(rate) for rate in OREGON_RATES)),
+            'OR': ((0, 4_550, 11_400, _SINGLE_TOP), tuple(float(rate) for rate in OREGON_RATES)),
             'MO': ((0, *MISSOURI_PLAN_CHART.upper_bounds), tuple(float(rate) for rate in MISSOURI_PLAN_CHART.rates)),
         }
         for state, (floors, rates) in expected.items():
@@ -166,8 +202,8 @@ class StateTaxTableValueTests(TestCase):
             ('Social Security subtraction minimum age', 'MO'): SOCIAL_SECURITY_AGE,
             ('Federal tax subtraction cap joint multiplier', 'MO'): _JOINT_DEDUCTION_CAP / _SINGLE_DEDUCTION_CAP,
             ('Private pension subtraction cap per owner', 'MO'): _PRIVATE_PENSION_CAP,
-            ('Indexing, brackets: CPI multiplier onto that year', 'OR'): oregon.BRACKET_FACTOR,
-            ('Indexing, federal tax subtraction caps: CPI multiplier onto that year', 'OR'): oregon.CAP_FACTOR,
+            ('Indexing, brackets: CPI multiplier onto that year', 'OR'): 1,
+            ('Indexing, federal tax subtraction caps: CPI multiplier onto that year', 'OR'): 1,
             ('Indexing, brackets: index from year (0 = not indexed)', 'MO'): MISSOURI_PLAN_CHART.year,
             ('Indexing, brackets: index from year (0 = not indexed)', 'KS'): 0,
         }

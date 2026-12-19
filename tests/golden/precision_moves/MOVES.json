@@ -8640,6 +8640,990 @@
     "outcome_digest_moved": false,
     "values_by_plan": {}
    }
+  },
+  "OR1": {
+   "what": "The Oregon basis (OR-1): every indexed Oregon amount is the Department of Revenue estimated 2026 figure times the tax index, rounded after a guard of one billionth of a dollar; only Oregon plans may move.",
+   "against": "S4c",
+   "file": "OR1.json.gz",
+   "file_sha256": "f1ca480246c665406569c4e8c257755097b3aa77300713446371567db299e005",
+   "households": {
+    "plans": 52,
+    "plans_with_a_move": 9,
+    "amounts": 300219,
+    "moved": 5469,
+    "largest_move": "405.1312778140418",
+    "largest_move_at": "x-or-joint-o2-conv funding[26].margin",
+    "largest_relative_move_of_a_dollar_or_more": "0.39285714285714285",
+    "largest_relative_move_at": "audit-control-smaller funding[1].traditional_draw",
+    "moved_amounts_under_a_dollar": 488,
+    "moves_of_half_a_cent_or_more": 5431,
+    "zero_to_nonzero": {
+     "count": 0,
+     "each": []
+    },
+    "nonzero_to_zero": {
+     "count": 0,
+     "each": []
+    },
+    "largest_amount_crossing_zero": "0.0",
+    "sign_changes": {
+     "count": 0,
+     "each": []
+    },
+    "cent_flips": {
+     "count": 5438,
+     "each_by": "precision_moves.py --name"
+    },
+    "dollar_flips": {
+     "count": 4779,
+     "each_by": "precision_moves.py --name"
+    },
+    "worst_share_of_the_bound": "not applied: a rule change; O6 holds the base plans in test_oregon_move_bound",
+    "worst_share_of_the_bound_at": "not applied: a rule change; O6 holds the base plans in test_oregon_move_bound",
+    "moves_outside_the_bound": "not applied: a rule change; O6 holds the base plans in test_oregon_move_bound",
+    "statuses_moved": 0,
+    "first_shortfall_ages_moved": 0,
+    "other_values_moved": [],
+    "selection_flips": {
+     "count": 61,
+     "each": [
+      "audit-edge-oregon funding[0].requested_draw: 53.0 -> 64.0 (+11)",
+      "audit-edge-oregon funding[1].requested_draw: 53.0 -> 64.0 (+11)",
+      "audit-edge-oregon funding[2].requested_draw: 53.0 -> 64.0 (+11)",
+      "audit-edge-oregon funding[3].requested_draw: 53.0 -> 64.0 (+11)",
+      "audit-edge-oregon funding[4].requested_draw: 53.0 -> 64.0 (+11)",
+      "audit-other-oregon funding[0].requested_draw: 722.0 -> 733.0 (+11)",
+      "audit-other-oregon funding[1].requested_draw: 40.7448993327977 -> 28.958681538259064 (-11.8)",
+      "audit-control-smaller funding[0].requested_draw: 722.0 -> 733.0 (+11)",
+      "audit-control-smaller funding[1].requested_draw: 30.15768370779771 -> 18.371465913259065 (-11.8)",
+      "x-or-joint-o2-conv funding[0].requested_draw: 185937.0 -> 185948.0 (+11)",
+      "x-or-joint-o2-conv funding[10].requested_draw: 155798.0 -> 155807.0 (+9)",
+      "x-or-joint-o2-conv funding[11].requested_draw: 159985.0 -> 159991.0 (+6)",
+      "x-or-joint-o2-conv funding[12].requested_draw: 157146.0 -> 157143.0 (-3)",
+      "x-or-joint-o2-conv funding[13].requested_draw: 131978.0 -> 131993.0 (+15)",
+      "x-or-joint-o2-conv funding[14].requested_draw: 134806.0 -> 134818.0 (+12)",
+      "x-or-joint-o2-conv funding[15].requested_draw: 137673.0 -> 137686.0 (+13)",
+      "x-or-joint-o2-conv funding[16].requested_draw: 140368.0 -> 140383.0 (+15)",
+      "x-or-joint-o2-conv funding[17].requested_draw: 143067.0 -> 143084.0 (+17)",
+      "x-or-joint-o2-conv funding[18].requested_draw: 145781.0 -> 145798.0 (+17)",
+      "x-or-joint-o2-conv funding[19].requested_draw: 146614.0 -> 146619.0 (+5)",
+      "x-or-joint-o2-conv funding[1].requested_draw: 190625.0 -> 190641.0 (+16)",
+      "x-or-joint-o2-conv funding[24].requested_draw: 27842.28355034504 -> 27437.15227253116 (-405)",
+      "x-or-joint-o2-conv funding[2].requested_draw: 190140.0 -> 190144.0 (+4)",
+      "x-or-joint-o2-conv funding[3].requested_draw: 194933.0 -> 194937.0 (+4)",
+      "x-or-joint-o2-conv funding[4].requested_draw: 139072.0 -> 139082.0 (+10)",
+      "x-or-joint-o2-conv funding[5].requested_draw: 142597.0 -> 142603.0 (+6)",
+      "x-or-joint-o2-conv funding[6].requested_draw: 146210.0 -> 146212.0 (+2)",
+      "x-or-joint-o2-conv funding[7].requested_draw: 149917.0 -> 149923.0 (+6)",
+      "x-or-joint-o2-conv funding[8].requested_draw: 153720.0 -> 153726.0 (+6)",
+      "x-or-joint-o2-conv funding[9].requested_draw: 157620.0 -> 157624.0 (+4)",
+      "x-or-single-o2-conv funding[0].requested_draw: 116071.0 -> 116073.0 (+2)",
+      "x-or-single-o2-conv funding[10].requested_draw: 106984.0 -> 106992.0 (+8)",
+      "x-or-single-o2-conv funding[11].requested_draw: 109663.0 -> 109666.0 (+3)",
+      "x-or-single-o2-conv funding[12].requested_draw: 102957.0 -> 102932.0 (-25)",
+      "x-or-single-o2-conv funding[14].requested_draw: 21343.43614126383 -> 21275.958595720385 (-67.5)",
+      "x-or-single-o2-conv funding[1].requested_draw: 115313.0 -> 115319.0 (+6)",
+      "x-or-single-o2-conv funding[2].requested_draw: 118127.0 -> 118129.0 (+2)",
+      "x-or-single-o2-conv funding[3].requested_draw: 84691.0 -> 84693.0 (+2)",
+      "x-or-single-o2-conv funding[4].requested_draw: 86757.0 -> 86765.0 (+8)",
+      "x-or-single-o2-conv funding[5].requested_draw: 88872.0 -> 88878.0 (+6)",
+      "x-or-single-o2-conv funding[6].requested_draw: 91035.0 -> 91036.0 (+1)",
+      "x-or-single-o2-conv funding[7].requested_draw: 93249.0 -> 93253.0 (+4)",
+      "x-or-single-o2-conv funding[8].requested_draw: 96860.0 -> 96876.0 (+16)",
+      "x-or-single-o2-conv funding[9].requested_draw: 104092.0 -> 104095.0 (+3)",
+      "x-or-joint-retry funding[0].requested_draw: 58882.0 -> 58894.0 (+12)",
+      "x-or-joint-retry funding[1].requested_draw: 66846.0 -> 66864.0 (+18)",
+      "x-or-joint-retry funding[3].requested_draw: 40094.59536207379 -> 40059.68261033692 (-34.9)",
+      "x-or-single-loss-late-open funding[10].requested_draw: 50511.0 -> 50520.0 (+9)",
+      "x-or-single-loss-late-open funding[11].requested_draw: 51902.0 -> 51911.0 (+9)",
+      "x-or-single-loss-late-open funding[12].requested_draw: 53328.0 -> 53338.0 (+10)",
+      "x-or-single-loss-late-open funding[13].requested_draw: 54733.0 -> 54744.0 (+11)",
+      "x-or-single-loss-late-open funding[14].requested_draw: 56123.0 -> 56133.0 (+10)",
+      "x-or-single-loss-late-open funding[15].requested_draw: 57549.0 -> 57558.0 (+9)",
+      "x-or-single-loss-late-open funding[16].requested_draw: 59009.0 -> 59020.0 (+11)",
+      "x-or-single-loss-late-open funding[17].requested_draw: 60505.0 -> 60516.0 (+11)",
+      "x-or-single-loss-late-open funding[18].requested_draw: 62619.0 -> 62622.0 (+3)",
+      "x-or-single-loss-late-open funding[19].requested_draw: 64206.0 -> 64209.0 (+3)",
+      "x-or-single-loss-late-open funding[20].requested_draw: 65832.0 -> 65837.0 (+5)",
+      "x-or-single-loss-late-open funding[7].requested_draw: 46538.0 -> 46546.0 (+8)",
+      "x-or-single-loss-late-open funding[8].requested_draw: 47830.0 -> 47839.0 (+9)",
+      "x-or-single-loss-late-open funding[9].requested_draw: 49153.0 -> 49163.0 (+10)"
+     ]
+    },
+    "requests_moved": {
+     "count": 0,
+     "each": []
+    },
+    "first_moves_outside_a_dollar": {
+     "count": 0,
+     "each": []
+    },
+    "inside_the_allowance": {
+     "count": 0,
+     "each": []
+    },
+    "conversions_dropped": {
+     "count": 0,
+     "each": []
+    },
+    "moved_in_the_walk": {
+     "count": 0,
+     "each": []
+    },
+    "moved_outside_oregon": {
+     "count": 0,
+     "each": []
+    },
+    "moved_by_plan": {
+     "or-single": 388,
+     "or-joint": 388,
+     "audit-edge-oregon": 260,
+     "audit-other-oregon": 174,
+     "audit-control-smaller": 174,
+     "x-or-joint-o2-conv": 1335,
+     "x-or-single-o2-conv": 978,
+     "x-or-joint-retry": 504,
+     "x-or-single-loss-late-open": 1268
+    },
+    "values_by_plan": {}
+   },
+   "older_plans": {
+    "plans": 3,
+    "plans_with_a_move": 0,
+    "amounts": 3571,
+    "moved": 0,
+    "largest_move": "0.0",
+    "largest_move_at": "",
+    "largest_relative_move_of_a_dollar_or_more": "0.0",
+    "largest_relative_move_at": "",
+    "moved_amounts_under_a_dollar": 0,
+    "moves_of_half_a_cent_or_more": 0,
+    "zero_to_nonzero": {
+     "count": 0,
+     "each": []
+    },
+    "nonzero_to_zero": {
+     "count": 0,
+     "each": []
+    },
+    "largest_amount_crossing_zero": "0.0",
+    "sign_changes": {
+     "count": 0,
+     "each": []
+    },
+    "cent_flips": {
+     "count": 0,
+     "each": []
+    },
+    "dollar_flips": {
+     "count": 0,
+     "each": []
+    },
+    "worst_share_of_the_bound": "not applied: a rule change; O6 holds the base plans in test_oregon_move_bound",
+    "worst_share_of_the_bound_at": "not applied: a rule change; O6 holds the base plans in test_oregon_move_bound",
+    "moves_outside_the_bound": "not applied: a rule change; O6 holds the base plans in test_oregon_move_bound",
+    "statuses_moved": 0,
+    "first_shortfall_ages_moved": 0,
+    "other_values_moved": [],
+    "selection_flips": {
+     "count": 0,
+     "each": []
+    },
+    "requests_moved": {
+     "count": 0,
+     "each": []
+    },
+    "first_moves_outside_a_dollar": {
+     "count": 0,
+     "each": []
+    },
+    "inside_the_allowance": {
+     "count": 0,
+     "each": []
+    },
+    "conversions_dropped": {
+     "count": 0,
+     "each": []
+    },
+    "moved_in_the_walk": {
+     "count": 0,
+     "each": []
+    },
+    "moved_outside_oregon": {
+     "count": 0,
+     "each": []
+    },
+    "moved_by_plan": {},
+    "values_by_plan": {}
+   },
+   "release_endings": {
+    "machine": "darwin-arm64",
+    "plans": 1,
+    "plans_with_a_move": 0,
+    "amounts": 2000,
+    "moved": 0,
+    "largest_move": "0.0",
+    "largest_move_at": "",
+    "largest_relative_move_of_a_dollar_or_more": "0.0",
+    "largest_relative_move_at": "",
+    "moved_amounts_under_a_dollar": 0,
+    "moves_of_half_a_cent_or_more": 0,
+    "zero_to_nonzero": {
+     "count": 0,
+     "each": []
+    },
+    "nonzero_to_zero": {
+     "count": 0,
+     "each": []
+    },
+    "largest_amount_crossing_zero": "0.0",
+    "sign_changes": {
+     "count": 0,
+     "each": []
+    },
+    "cent_flips": {
+     "count": 0,
+     "each": []
+    },
+    "dollar_flips": {
+     "count": 0,
+     "each": []
+    },
+    "worst_share_of_the_bound": "not applied: a rule change; O6 holds the base plans in test_oregon_move_bound",
+    "worst_share_of_the_bound_at": "not applied: a rule change; O6 holds the base plans in test_oregon_move_bound",
+    "moves_outside_the_bound": "not applied: a rule change; O6 holds the base plans in test_oregon_move_bound",
+    "statuses_moved": 0,
+    "first_shortfall_ages_moved": 0,
+    "other_values_moved": [],
+    "selection_flips": {
+     "count": 0,
+     "each": []
+    },
+    "requests_moved": {
+     "count": 0,
+     "each": []
+    },
+    "first_moves_outside_a_dollar": {
+     "count": 0,
+     "each": []
+    },
+    "inside_the_allowance": {
+     "count": null,
+     "each": [],
+     "not_measured": "not measured: a market figure holds no posted margin; test_risk_funding_direct.MarketPathTests counts the allowance on the engine"
+    },
+    "conversions_dropped": {
+     "count": 0,
+     "each": []
+    },
+    "moved_in_the_walk": {
+     "count": 0,
+     "each": []
+    },
+    "moved_outside_oregon": {
+     "count": 0,
+     "each": []
+    },
+    "failing_trials_moved": 0,
+    "outcome_digest_moved": false,
+    "before": {
+     "endings_sha256": "be4a3b5f9b0cd4aacf135fe8f2898ec408059ff400e79664f29296d904483aa0",
+     "outcomes_sha256": "51831c6b1780a6491a60e10382ce9a3784ed3a3dbe672a520279a978f61d9657",
+     "fixed_failed": 4,
+     "flexible_failed": 1
+    },
+    "after": {
+     "endings_sha256": "be4a3b5f9b0cd4aacf135fe8f2898ec408059ff400e79664f29296d904483aa0",
+     "outcomes_sha256": "51831c6b1780a6491a60e10382ce9a3784ed3a3dbe672a520279a978f61d9657",
+     "fixed_failed": 4,
+     "flexible_failed": 1
+    },
+    "moved_by_plan": {},
+    "failing_trials": {
+     "before": {
+      "fixed": [
+       154,
+       403,
+       734,
+       849
+      ],
+      "flexible": [
+       403
+      ]
+     },
+     "after": {
+      "fixed": [
+       154,
+       403,
+       734,
+       849
+      ],
+      "flexible": [
+       403
+      ]
+     }
+    },
+    "failing_trials_changed": {
+     "now_failing": [],
+     "no_longer_failing": []
+    },
+    "values_by_plan": {}
+   },
+   "price_paths": {
+    "machine": "darwin-arm64",
+    "plans": 52,
+    "plans_with_a_move": 9,
+    "amounts": 1261296,
+    "moved": 18346,
+    "largest_move": "660.7722442373633",
+    "largest_move_at": "x-or-single-loss-late-open drawn.2062:Projection:BH",
+    "largest_relative_move_of_a_dollar_or_more": "0.3932920750979693",
+    "largest_relative_move_at": "x-or-joint-retry drawn.2029:Cash_Flow:M",
+    "moved_amounts_under_a_dollar": 1885,
+    "moves_of_half_a_cent_or_more": 18088,
+    "zero_to_nonzero": {
+     "count": 1,
+     "each": [
+      "x-or-joint-o2-conv 4%.2047:Cash_Flow:AW: 0.0 -> -5.820766091346741e-11"
+     ]
+    },
+    "nonzero_to_zero": {
+     "count": 1,
+     "each": [
+      "x-or-single-loss-late-open 5%.2058:Cash_Flow:AW: -5.820766091346741e-11 -> 0.0"
+     ]
+    },
+    "largest_amount_crossing_zero": "5.820766091346741e-11",
+    "sign_changes": {
+     "count": 2,
+     "each": [
+      "x-or-single-o2-conv drawn.2040:Cash_Flow:AW: 1.4551915228366852e-11 -> -1.4551915228366852e-11",
+      "x-or-single-loss-late-open reserve 25,000.2052:Cash_Flow:AW: -1.4551915228366852e-11 -> 2.9103830456733704e-11"
+     ]
+    },
+    "cent_flips": {
+     "count": 18205,
+     "each_by": "precision_moves.py --name"
+    },
+    "dollar_flips": {
+     "count": 16211,
+     "each_by": "precision_moves.py --name"
+    },
+    "worst_share_of_the_bound": "not applied: a rule change; O6 holds the base plans in test_oregon_move_bound",
+    "worst_share_of_the_bound_at": "not applied: a rule change; O6 holds the base plans in test_oregon_move_bound",
+    "moves_outside_the_bound": "not applied: a rule change; O6 holds the base plans in test_oregon_move_bound",
+    "statuses_moved": 0,
+    "first_shortfall_ages_moved": 0,
+    "other_values_moved": [],
+    "selection_flips": {
+     "count": 636,
+     "each_by": "precision_moves.py --name"
+    },
+    "requests_moved": {
+     "count": 1,
+     "each": [
+      "x-or-single-loss-late-open reserve 18,000.2045:Projection:V: 0.7147855902354856 -> 0.7105430127113893 (-0.00424)"
+     ]
+    },
+    "first_moves_outside_a_dollar": {
+     "count": 0,
+     "each": []
+    },
+    "inside_the_allowance": {
+     "count": null,
+     "each": [],
+     "not_measured": "not measured: a market figure holds no posted margin; test_risk_funding_direct.MarketPathTests counts the allowance on the engine"
+    },
+    "conversions_dropped": {
+     "count": 0,
+     "each": []
+    },
+    "moved_in_the_walk": {
+     "count": 0,
+     "each": []
+    },
+    "moved_outside_oregon": {
+     "count": 0,
+     "each": []
+    },
+    "moved_by_plan": {
+     "or-single": 1853,
+     "or-joint": 1791,
+     "audit-edge-oregon": 543,
+     "audit-other-oregon": 503,
+     "audit-control-smaller": 503,
+     "x-or-joint-o2-conv": 4202,
+     "x-or-single-o2-conv": 2942,
+     "x-or-joint-retry": 2088,
+     "x-or-single-loss-late-open": 3921
+    },
+    "outcomes_before_sha256": "7f5153384b8fed0901111fb49717b4919bd22826380e2276adf21c2616deca58",
+    "outcomes_after_sha256": "cc69b7c2145fd9314d233d9de4ccd4dadd3252cc2402560b2b10451faf49264c",
+    "outcome_digest_moved": true,
+    "values_by_plan": {},
+    "path_returns_moved": {
+     "count": 0,
+     "each": []
+    }
+   },
+   "stress_codes": {
+    "machine": "darwin-arm64",
+    "plans": 1,
+    "plans_with_a_move": 0,
+    "amounts": 33,
+    "moved": 0,
+    "largest_move": "0.0",
+    "largest_move_at": "",
+    "largest_relative_move_of_a_dollar_or_more": "0.0",
+    "largest_relative_move_at": "",
+    "moved_amounts_under_a_dollar": 0,
+    "moves_of_half_a_cent_or_more": 0,
+    "zero_to_nonzero": {
+     "count": 0,
+     "each": []
+    },
+    "nonzero_to_zero": {
+     "count": 0,
+     "each": []
+    },
+    "largest_amount_crossing_zero": "0.0",
+    "sign_changes": {
+     "count": 0,
+     "each": []
+    },
+    "cent_flips": {
+     "count": 0,
+     "each": []
+    },
+    "dollar_flips": {
+     "count": 0,
+     "each": []
+    },
+    "worst_share_of_the_bound": "not applied: a rule change; O6 holds the base plans in test_oregon_move_bound",
+    "worst_share_of_the_bound_at": "not applied: a rule change; O6 holds the base plans in test_oregon_move_bound",
+    "moves_outside_the_bound": "not applied: a rule change; O6 holds the base plans in test_oregon_move_bound",
+    "statuses_moved": 0,
+    "first_shortfall_ages_moved": 0,
+    "other_values_moved": [],
+    "selection_flips": {
+     "count": 0,
+     "each": []
+    },
+    "requests_moved": {
+     "count": 0,
+     "each": []
+    },
+    "first_moves_outside_a_dollar": {
+     "count": 0,
+     "each": []
+    },
+    "inside_the_allowance": {
+     "count": null,
+     "each": [],
+     "not_measured": "not measured: a market figure holds no posted margin; test_risk_funding_direct.MarketPathTests counts the allowance on the engine"
+    },
+    "conversions_dropped": {
+     "count": 0,
+     "each": []
+    },
+    "moved_in_the_walk": {
+     "count": 0,
+     "each": []
+    },
+    "moved_outside_oregon": {
+     "count": 0,
+     "each": []
+    },
+    "moved_by_plan": {},
+    "outcomes_before_sha256": "8a9dbb919070a930ca0b5df24e73ea0319ac997737ceb1c9b5d529d7fdf81b38",
+    "outcomes_after_sha256": "8a9dbb919070a930ca0b5df24e73ea0319ac997737ceb1c9b5d529d7fdf81b38",
+    "outcome_digest_moved": false,
+    "values_by_plan": {}
+   }
+  },
+  "OR2": {
+   "what": "The Oregon chart (OR-2): the chart bases are whole dollars, each band's tax on the year's floors rounded to the dollar, a half up, as the Department of Revenue prints them; only Oregon plans may move.",
+   "against": "OR1",
+   "file": "OR2.json.gz",
+   "file_sha256": "fba12d02bb8113c098d28bcf46da929524183f96c8e2662a91f43efde3922f4d",
+   "households": {
+    "plans": 52,
+    "plans_with_a_move": 6,
+    "amounts": 300219,
+    "moved": 4327,
+    "largest_move": "9.763187063392252",
+    "largest_move_at": "x-or-single-loss-late-open ledger.years[31].audit.Projection.BH",
+    "largest_relative_move_of_a_dollar_or_more": "0.001519629526374804",
+    "largest_relative_move_at": "x-or-single-loss-late-open ledger.years[21].audit.Projection.BC",
+    "moved_amounts_under_a_dollar": 386,
+    "moves_of_half_a_cent_or_more": 4019,
+    "zero_to_nonzero": {
+     "count": 0,
+     "each": []
+    },
+    "nonzero_to_zero": {
+     "count": 0,
+     "each": []
+    },
+    "largest_amount_crossing_zero": "0.0",
+    "sign_changes": {
+     "count": 0,
+     "each": []
+    },
+    "cent_flips": {
+     "count": 4054,
+     "each_by": "precision_moves.py --name"
+    },
+    "dollar_flips": {
+     "count": 1995,
+     "each_by": "precision_moves.py --name"
+    },
+    "worst_share_of_the_bound": "not applied: a rule change; O6 holds the base plans in test_oregon_move_bound",
+    "worst_share_of_the_bound_at": "not applied: a rule change; O6 holds the base plans in test_oregon_move_bound",
+    "moves_outside_the_bound": "not applied: a rule change; O6 holds the base plans in test_oregon_move_bound",
+    "statuses_moved": 0,
+    "first_shortfall_ages_moved": 0,
+    "other_values_moved": [],
+    "selection_flips": {
+     "count": 23,
+     "each": [
+      "x-or-joint-o2-conv funding[10].requested_draw: 155807.0 -> 155806.0 (-1)",
+      "x-or-joint-o2-conv funding[12].requested_draw: 157143.0 -> 157144.0 (+1)",
+      "x-or-joint-o2-conv funding[13].requested_draw: 131993.0 -> 131994.0 (+1)",
+      "x-or-joint-o2-conv funding[15].requested_draw: 137686.0 -> 137685.0 (-1)",
+      "x-or-joint-o2-conv funding[16].requested_draw: 140383.0 -> 140384.0 (+1)",
+      "x-or-joint-o2-conv funding[1].requested_draw: 190641.0 -> 190640.0 (-1)",
+      "x-or-joint-o2-conv funding[24].requested_draw: 27437.15227253116 -> 27434.244617007735 (-2.91)",
+      "x-or-single-o2-conv funding[0].requested_draw: 116073.0 -> 116074.0 (+1)",
+      "x-or-single-o2-conv funding[10].requested_draw: 106992.0 -> 106993.0 (+1)",
+      "x-or-single-o2-conv funding[12].requested_draw: 102932.0 -> 102930.0 (-2)",
+      "x-or-single-o2-conv funding[14].requested_draw: 21275.958595720385 -> 21269.906748527068 (-6.05)",
+      "x-or-single-o2-conv funding[3].requested_draw: 84693.0 -> 84694.0 (+1)",
+      "x-or-single-o2-conv funding[4].requested_draw: 86765.0 -> 86764.0 (-1)",
+      "x-or-single-o2-conv funding[6].requested_draw: 91036.0 -> 91037.0 (+1)",
+      "x-or-single-o2-conv funding[9].requested_draw: 104095.0 -> 104096.0 (+1)",
+      "x-or-joint-retry funding[3].requested_draw: 40059.68261033692 -> 40059.60603436074 (-0.0766)",
+      "x-or-single-loss-late-open funding[12].requested_draw: 53338.0 -> 53339.0 (+1)",
+      "x-or-single-loss-late-open funding[13].requested_draw: 54744.0 -> 54743.0 (-1)",
+      "x-or-single-loss-late-open funding[17].requested_draw: 60516.0 -> 60517.0 (+1)",
+      "x-or-single-loss-late-open funding[18].requested_draw: 62622.0 -> 62623.0 (+1)",
+      "x-or-single-loss-late-open funding[19].requested_draw: 64209.0 -> 64210.0 (+1)",
+      "x-or-single-loss-late-open funding[20].requested_draw: 65837.0 -> 65836.0 (-1)",
+      "x-or-single-loss-late-open funding[9].requested_draw: 49163.0 -> 49164.0 (+1)"
+     ]
+    },
+    "requests_moved": {
+     "count": 0,
+     "each": []
+    },
+    "first_moves_outside_a_dollar": {
+     "count": 0,
+     "each": []
+    },
+    "inside_the_allowance": {
+     "count": 0,
+     "each": []
+    },
+    "conversions_dropped": {
+     "count": 0,
+     "each": []
+    },
+    "moved_in_the_walk": {
+     "count": 0,
+     "each": []
+    },
+    "moved_outside_oregon": {
+     "count": 0,
+     "each": []
+    },
+    "moved_by_plan": {
+     "or-single": 310,
+     "or-joint": 299,
+     "x-or-joint-o2-conv": 1199,
+     "x-or-single-o2-conv": 922,
+     "x-or-joint-retry": 413,
+     "x-or-single-loss-late-open": 1184
+    },
+    "values_by_plan": {}
+   },
+   "older_plans": {
+    "plans": 3,
+    "plans_with_a_move": 0,
+    "amounts": 3571,
+    "moved": 0,
+    "largest_move": "0.0",
+    "largest_move_at": "",
+    "largest_relative_move_of_a_dollar_or_more": "0.0",
+    "largest_relative_move_at": "",
+    "moved_amounts_under_a_dollar": 0,
+    "moves_of_half_a_cent_or_more": 0,
+    "zero_to_nonzero": {
+     "count": 0,
+     "each": []
+    },
+    "nonzero_to_zero": {
+     "count": 0,
+     "each": []
+    },
+    "largest_amount_crossing_zero": "0.0",
+    "sign_changes": {
+     "count": 0,
+     "each": []
+    },
+    "cent_flips": {
+     "count": 0,
+     "each": []
+    },
+    "dollar_flips": {
+     "count": 0,
+     "each": []
+    },
+    "worst_share_of_the_bound": "not applied: a rule change; O6 holds the base plans in test_oregon_move_bound",
+    "worst_share_of_the_bound_at": "not applied: a rule change; O6 holds the base plans in test_oregon_move_bound",
+    "moves_outside_the_bound": "not applied: a rule change; O6 holds the base plans in test_oregon_move_bound",
+    "statuses_moved": 0,
+    "first_shortfall_ages_moved": 0,
+    "other_values_moved": [],
+    "selection_flips": {
+     "count": 0,
+     "each": []
+    },
+    "requests_moved": {
+     "count": 0,
+     "each": []
+    },
+    "first_moves_outside_a_dollar": {
+     "count": 0,
+     "each": []
+    },
+    "inside_the_allowance": {
+     "count": 0,
+     "each": []
+    },
+    "conversions_dropped": {
+     "count": 0,
+     "each": []
+    },
+    "moved_in_the_walk": {
+     "count": 0,
+     "each": []
+    },
+    "moved_outside_oregon": {
+     "count": 0,
+     "each": []
+    },
+    "moved_by_plan": {},
+    "values_by_plan": {}
+   },
+   "release_endings": {
+    "machine": "darwin-arm64",
+    "plans": 1,
+    "plans_with_a_move": 0,
+    "amounts": 2000,
+    "moved": 0,
+    "largest_move": "0.0",
+    "largest_move_at": "",
+    "largest_relative_move_of_a_dollar_or_more": "0.0",
+    "largest_relative_move_at": "",
+    "moved_amounts_under_a_dollar": 0,
+    "moves_of_half_a_cent_or_more": 0,
+    "zero_to_nonzero": {
+     "count": 0,
+     "each": []
+    },
+    "nonzero_to_zero": {
+     "count": 0,
+     "each": []
+    },
+    "largest_amount_crossing_zero": "0.0",
+    "sign_changes": {
+     "count": 0,
+     "each": []
+    },
+    "cent_flips": {
+     "count": 0,
+     "each": []
+    },
+    "dollar_flips": {
+     "count": 0,
+     "each": []
+    },
+    "worst_share_of_the_bound": "not applied: a rule change; O6 holds the base plans in test_oregon_move_bound",
+    "worst_share_of_the_bound_at": "not applied: a rule change; O6 holds the base plans in test_oregon_move_bound",
+    "moves_outside_the_bound": "not applied: a rule change; O6 holds the base plans in test_oregon_move_bound",
+    "statuses_moved": 0,
+    "first_shortfall_ages_moved": 0,
+    "other_values_moved": [],
+    "selection_flips": {
+     "count": 0,
+     "each": []
+    },
+    "requests_moved": {
+     "count": 0,
+     "each": []
+    },
+    "first_moves_outside_a_dollar": {
+     "count": 0,
+     "each": []
+    },
+    "inside_the_allowance": {
+     "count": null,
+     "each": [],
+     "not_measured": "not measured: a market figure holds no posted margin; test_risk_funding_direct.MarketPathTests counts the allowance on the engine"
+    },
+    "conversions_dropped": {
+     "count": 0,
+     "each": []
+    },
+    "moved_in_the_walk": {
+     "count": 0,
+     "each": []
+    },
+    "moved_outside_oregon": {
+     "count": 0,
+     "each": []
+    },
+    "failing_trials_moved": 0,
+    "outcome_digest_moved": false,
+    "before": {
+     "endings_sha256": "be4a3b5f9b0cd4aacf135fe8f2898ec408059ff400e79664f29296d904483aa0",
+     "outcomes_sha256": "51831c6b1780a6491a60e10382ce9a3784ed3a3dbe672a520279a978f61d9657",
+     "fixed_failed": 4,
+     "flexible_failed": 1
+    },
+    "after": {
+     "endings_sha256": "be4a3b5f9b0cd4aacf135fe8f2898ec408059ff400e79664f29296d904483aa0",
+     "outcomes_sha256": "51831c6b1780a6491a60e10382ce9a3784ed3a3dbe672a520279a978f61d9657",
+     "fixed_failed": 4,
+     "flexible_failed": 1
+    },
+    "moved_by_plan": {},
+    "failing_trials": {
+     "before": {
+      "fixed": [
+       154,
+       403,
+       734,
+       849
+      ],
+      "flexible": [
+       403
+      ]
+     },
+     "after": {
+      "fixed": [
+       154,
+       403,
+       734,
+       849
+      ],
+      "flexible": [
+       403
+      ]
+     }
+    },
+    "failing_trials_changed": {
+     "now_failing": [],
+     "no_longer_failing": []
+    },
+    "values_by_plan": {}
+   },
+   "price_paths": {
+    "machine": "darwin-arm64",
+    "plans": 52,
+    "plans_with_a_move": 9,
+    "amounts": 1261296,
+    "moved": 15575,
+    "largest_move": "24.760280687347404",
+    "largest_move_at": "x-or-single-loss-late-open reserve 18,000.2055:Projection:AK",
+    "largest_relative_move_of_a_dollar_or_more": "0.9337692251705615",
+    "largest_relative_move_at": "x-or-single-o2-conv reserve 18,000.2037:Projection:BC",
+    "moved_amounts_under_a_dollar": 1807,
+    "moves_of_half_a_cent_or_more": 14904,
+    "zero_to_nonzero": {
+     "count": 1,
+     "each": [
+      "x-or-single-o2-conv 4%.2040:Cash_Flow:AW: 0.0 -> -2.9103830456733704e-11"
+     ]
+    },
+    "nonzero_to_zero": {
+     "count": 1,
+     "each": [
+      "x-or-joint-o2-conv 4%.2047:Cash_Flow:AW: -5.820766091346741e-11 -> 0.0"
+     ]
+    },
+    "largest_amount_crossing_zero": "5.820766091346741e-11",
+    "sign_changes": {
+     "count": 1,
+     "each": [
+      "x-or-single-loss-late-open reserve 25,000.2052:Cash_Flow:AW: 2.9103830456733704e-11 -> -1.4551915228366852e-11"
+     ]
+    },
+    "cent_flips": {
+     "count": 14926,
+     "each_by": "precision_moves.py --name"
+    },
+    "dollar_flips": {
+     "count": 8784,
+     "each_by": "precision_moves.py --name"
+    },
+    "worst_share_of_the_bound": "not applied: a rule change; O6 holds the base plans in test_oregon_move_bound",
+    "worst_share_of_the_bound_at": "not applied: a rule change; O6 holds the base plans in test_oregon_move_bound",
+    "moves_outside_the_bound": "not applied: a rule change; O6 holds the base plans in test_oregon_move_bound",
+    "statuses_moved": 0,
+    "first_shortfall_ages_moved": 0,
+    "other_values_moved": [],
+    "selection_flips": {
+     "count": 533,
+     "each_by": "precision_moves.py --name"
+    },
+    "requests_moved": {
+     "count": 27,
+     "each": [
+      "x-or-joint-o2-conv reserve 18,000.2029:Projection:W: 191842.78661468503 -> 191842.78679987678 (+0.000185)",
+      "x-or-joint-o2-conv reserve 25,000.2029:Projection:V: 16510.551689673768 -> 16510.553168292914 (+0.00148)",
+      "x-or-joint-o2-conv reserve 25,000.2029:Projection:W: 192170.44831032623 -> 192170.4468317071 (-0.00148)",
+      "x-or-joint-o2-conv reserve 25,000.2030:Projection:W: 197047.62549902688 -> 197047.62912765326 (+0.00363)",
+      "x-or-joint-o2-conv reserve 25,000.2031:Projection:V: 3334.12720697443 -> 3334.1302000794094 (+0.00299)",
+      "x-or-joint-o2-conv reserve 25,000.2031:Projection:W: 153964.87279302557 -> 153964.8697999206 (-0.00299)",
+      "x-or-joint-o2-conv reserve 25,000.2032:Projection:V: 3676.901113559201 -> 3676.899089008919 (-0.00202)",
+      "x-or-joint-o2-conv reserve 25,000.2032:Projection:W: 157610.0988864408 -> 157610.10091099108 (+0.00202)",
+      "x-or-joint-o2-conv reserve 25,000.2033:Projection:V: 4034.223712979816 -> 4034.221591278969 (-0.00212)",
+      "x-or-joint-o2-conv reserve 25,000.2033:Projection:W: 161339.77628702018 -> 161339.77840872103 (+0.00212)",
+      "x-or-joint-o2-conv reserve 25,000.2034:Projection:V: 4419.261997056834 -> 4419.264869008155 (+0.00287)",
+      "x-or-joint-o2-conv reserve 25,000.2034:Projection:W: 165155.73800294317 -> 165155.73513099184 (-0.00287)",
+      "x-or-joint-o2-conv reserve 25,000.2035:Projection:V: 4820.879867883079 -> 4820.877715200768 (-0.00215)",
+      "x-or-joint-o2-conv reserve 25,000.2035:Projection:W: 169060.12013211692 -> 169060.12228479923 (+0.00215)",
+      "x-or-joint-o2-conv reserve 25,000.2036:Projection:V: 5237.148134450719 -> 5237.145877260104 (-0.00226)",
+      "x-or-joint-o2-conv reserve 25,000.2036:Projection:W: 173054.85186554928 -> 173054.8541227399 (+0.00226)",
+      "x-or-joint-o2-conv reserve 25,000.2037:Projection:W: 177141.88137065672 -> 177141.87864159408 (-0.00273)",
+      "x-or-joint-o2-conv reserve 25,000.2039:Projection:V: 91796.61869406508 -> 91796.62081892542 (+0.00212)",
+      "x-or-joint-o2-conv reserve 25,000.2039:Projection:W: 70741.38130593492 -> 70741.37918107458 (-0.00212)",
+      "x-or-single-o2-conv 4%.2028:Projection:W: 92741.52909570119 -> 92741.53340623011 (+0.00431)",
+      "x-or-single-o2-conv drawn.2039:Projection:V: 0.41386969576852833 -> 0.4108654989653807 (-0.003)",
+      "x-or-single-o2-conv reserve 25,000.2035:Projection:V: 0.04783824040293459 -> 0.04500713585474832 (-0.00283)",
+      "x-or-single-o2-conv reserve 25,000.2035:Projection:W: 136856.9521617596 -> 136856.95499286414 (+0.00283)",
+      "x-or-single-loss-late-open 5%.2043:Projection:V: 0.7162880165904556 -> 0.7146873224397889 (-0.0016)",
+      "x-or-single-loss-late-open 5%.2043:Projection:W: 74019.28371198341 -> 74019.28531267756 (+0.0016)",
+      "x-or-single-loss-late-open drawn.2043:Projection:V: 0.6813662829200848 -> 0.6838903263979517 (+0.00252)",
+      "x-or-single-loss-late-open drawn.2043:Projection:W: 55009.31863371708 -> 55009.3161096736 (-0.00252)"
+     ]
+    },
+    "first_moves_outside_a_dollar": {
+     "count": 0,
+     "each": []
+    },
+    "inside_the_allowance": {
+     "count": null,
+     "each": [],
+     "not_measured": "not measured: a market figure holds no posted margin; test_risk_funding_direct.MarketPathTests counts the allowance on the engine"
+    },
+    "conversions_dropped": {
+     "count": 0,
+     "each": []
+    },
+    "moved_in_the_walk": {
+     "count": 0,
+     "each": []
+    },
+    "moved_outside_oregon": {
+     "count": 0,
+     "each": []
+    },
+    "moved_by_plan": {
+     "or-single": 1615,
+     "or-joint": 1305,
+     "audit-edge-oregon": 143,
+     "audit-other-oregon": 143,
+     "audit-control-smaller": 143,
+     "x-or-joint-o2-conv": 3907,
+     "x-or-single-o2-conv": 2764,
+     "x-or-joint-retry": 1842,
+     "x-or-single-loss-late-open": 3713
+    },
+    "outcomes_before_sha256": "cc69b7c2145fd9314d233d9de4ccd4dadd3252cc2402560b2b10451faf49264c",
+    "outcomes_after_sha256": "edc7d572ec00ac8620fd374773841fb3e9590de52f9370f07446d4da6cc656de",
+    "outcome_digest_moved": true,
+    "values_by_plan": {},
+    "path_returns_moved": {
+     "count": 0,
+     "each": []
+    }
+   },
+   "stress_codes": {
+    "machine": "darwin-arm64",
+    "plans": 1,
+    "plans_with_a_move": 0,
+    "amounts": 33,
+    "moved": 0,
+    "largest_move": "0.0",
+    "largest_move_at": "",
+    "largest_relative_move_of_a_dollar_or_more": "0.0",
+    "largest_relative_move_at": "",
+    "moved_amounts_under_a_dollar": 0,
+    "moves_of_half_a_cent_or_more": 0,
+    "zero_to_nonzero": {
+     "count": 0,
+     "each": []
+    },
+    "nonzero_to_zero": {
+     "count": 0,
+     "each": []
+    },
+    "largest_amount_crossing_zero": "0.0",
+    "sign_changes": {
+     "count": 0,
+     "each": []
+    },
+    "cent_flips": {
+     "count": 0,
+     "each": []
+    },
+    "dollar_flips": {
+     "count": 0,
+     "each": []
+    },
+    "worst_share_of_the_bound": "not applied: a rule change; O6 holds the base plans in test_oregon_move_bound",
+    "worst_share_of_the_bound_at": "not applied: a rule change; O6 holds the base plans in test_oregon_move_bound",
+    "moves_outside_the_bound": "not applied: a rule change; O6 holds the base plans in test_oregon_move_bound",
+    "statuses_moved": 0,
+    "first_shortfall_ages_moved": 0,
+    "other_values_moved": [],
+    "selection_flips": {
+     "count": 0,
+     "each": []
+    },
+    "requests_moved": {
+     "count": 0,
+     "each": []
+    },
+    "first_moves_outside_a_dollar": {
+     "count": 0,
+     "each": []
+    },
+    "inside_the_allowance": {
+     "count": null,
+     "each": [],
+     "not_measured": "not measured: a market figure holds no posted margin; test_risk_funding_direct.MarketPathTests counts the allowance on the engine"
+    },
+    "conversions_dropped": {
+     "count": 0,
+     "each": []
+    },
+    "moved_in_the_walk": {
+     "count": 0,
+     "each": []
+    },
+    "moved_outside_oregon": {
+     "count": 0,
+     "each": []
+    },
+    "moved_by_plan": {},
+    "outcomes_before_sha256": "8a9dbb919070a930ca0b5df24e73ea0319ac997737ceb1c9b5d529d7fdf81b38",
+    "outcomes_after_sha256": "8a9dbb919070a930ca0b5df24e73ea0319ac997737ceb1c9b5d529d7fdf81b38",
+    "outcome_digest_moved": false,
+    "values_by_plan": {}
+   }
   }
  }
 }

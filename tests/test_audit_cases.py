@@ -664,7 +664,7 @@ class EngineReceiptConcurrency(TestCase):
 
         with patch.object(audit, 'load_state_runtime_scenario', lambda file: str(file)), \
                 patch.object(audit, 'NativeAnnualModel', Model), patch.object(audit, 'reconcile', figures), \
-                patch.object(h2_undone, 'undone', undone):
+                patch.object(h2_undone, 'undone', undone), patch.object(audit, 'priced_before_or1', lambda file: False):
             threads = [Thread(target=receipt, args=(name,)) for name in ('a', 'b')]
             for thread in threads:
                 thread.start()

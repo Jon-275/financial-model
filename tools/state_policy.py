@@ -95,7 +95,11 @@ KANSAS_PLANNING_POLICY = replace(KANSAS_CANDIDATE_POLICY, version='ks-individual
 KANSAS_SHARED_POLICY = replace(KANSAS_CANDIDATE_POLICY, version='ks-individual-v1')
 
 # Priced every year in the shared candidate rows from the household's own figures
-# (tools/oregon_shared_quote.py), with no Oregon-only entries.
+# (tools/oregon_shared_quote.py), with no Oregon-only entries. Since OR-1 it prices the
+# Department of Revenue's estimated 2026 figures (OR-ESTIMATE 2026); v1.7.0 priced the
+# Legislative Revenue Office's. The version and the source stay as v1.7.0 saved them until the
+# release rebuilds the saved workbook: the engine refuses a saved record whose policy versions
+# differ, and a saved plan's policy is compared whole. The release moves both together.
 OREGON_SHARED_POLICY = StatePolicy(
     jurisdiction='OR',
     version='or-individual-v1',

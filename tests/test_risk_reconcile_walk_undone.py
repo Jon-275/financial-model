@@ -30,7 +30,12 @@ T10. Inside ``funding_s3.undone()`` S is U, so every walk count is 0; a run made
 T11. ``base`` must be the model's own run of the reconciled path.
 
 The workbook rows of the 52 households are the v1.7.0 record's audited rows, which equal the
-workbooks to a cent; the Calc tests (``test_audit_cases``, ``test_shared_state_baseline``,
+workbooks to a cent. They price Oregon on the Legislative Revenue Office amounts, so the whole
+module runs with them put back (``or1_undone.undone``, entered in ``setUpModule``): this
+module holds the walk against the workbook's rule, not the Oregon basis, which unit OR-1
+moved and ``precision_moves`` counts. Without it the four recorded Oregon households are
+refused (or-single, 267 values), as a saved v1.7.0 Oregon workbook would be until the
+release rebuilds it; the Calc tests (``test_audit_cases``, ``test_shared_state_baseline``,
 ``test_risk_state_reconcile_calc``) print the same counts from recalculated workbooks.
 """
 
@@ -40,6 +45,7 @@ import ast
 import copy
 from collections import Counter
 from collections.abc import Iterator, Sequence
+from contextlib import ExitStack
 from dataclasses import replace
 from functools import cache
 from pathlib import Path
@@ -50,6 +56,7 @@ from unittest.mock import patch
 
 import funding_s3
 import h2_undone
+import or1_undone
 import python_baseline as baseline
 import python_baseline_model
 import precision_moves
@@ -108,10 +115,17 @@ AGES = {'audit-edge-oregon': (66, None), 'audit-other-large': (36, 37), 'audit-o
         'x-ca-single-high-conv': (84, 85)}
 WALK_AGES = ('audit-edge-oregon', 'audit-other-oregon')
 REPORT: list[str] = []
+OREGON_BASIS = ExitStack()
+
+
+def setUpModule() -> None:
+    """Put back the v1.7.0 Oregon amounts that the recorded workbook rows priced, for the whole module."""
+    OREGON_BASIS.enter_context(or1_undone.undone())
 
 
 def tearDownModule() -> None:
-    """Print each figure the pull request quotes."""
+    """Restore the engine's Oregon amounts, then print each figure the pull request quotes."""
+    OREGON_BASIS.close()
     for line in REPORT:
         print(f'\nreconcile, walk undone: {line}')
 

@@ -56,21 +56,26 @@ from risk_engine.tax import TaxInputs, YearTax
 TOOLS = Path(__file__).resolve().parents[1] / 'tools'
 # Requests, those charging state tax, and those with no gap, per side and population; worst share of the bound.
 # Every request with a gap is an Oregon one: its chart is read from each band's floor, where the return adds a
-# step for each band (oregon_shared_quote.py:94); California, Kansas and Missouri equal the return by hex. At S2
+# step for each band (oregon_shared_quote.py:141-143); California, Kansas and Missouri equal the return by hex. At S2
 # the price paths' funding searches ask for other amounts, so their counts differ from S3's. The stress codes and
 # the release endings are the Example's, a Texas plan: none of their requests charges state tax.
+# Both sides price the Oregon amounts of the engine as it is: OR-1 (the Department of Revenue basis) moved the
+# counts with no gap and nothing else. Before it: S3 households 15,953 and price paths 100,869; S2 households
+# 15,953 and price paths 100,825. OR-2 (whole-dollar chart bases) moved them again, up, since a whole base
+# leaves less float dust: after OR-1 they were S3 15,869 and 100,803, S2 15,876 and 100,851. Requests, those
+# charging and every worst share are unchanged by either.
 PINNED = {
     'S3': {
-        'households': (40333, 17077, 15953, 0.03125),
+        'households': (40333, 17077, 16046, 0.03125),
         'older_plans': (52, 52, 52, 0.0),
-        'price_paths': (269009, 107532, 100869, 0.0625),
+        'price_paths': (269009, 107532, 101172, 0.0625),
         'stress_codes': (32682, 0, 0, 0.0),
         moves.ENDINGS: (1822225, 0, 0, 0.0),
     },
     'S2': {
-        'households': (40333, 17077, 15953, 0.03125),
+        'households': (40333, 17077, 16103, 0.03125),
         'older_plans': (52, 52, 52, 0.0),
-        'price_paths': (269009, 107532, 100825, 0.0625),
+        'price_paths': (269009, 107532, 101275, 0.0625),
         'stress_codes': (32682, 0, 0, 0.0),
         moves.ENDINGS: (1822225, 0, 0, 0.0),
     },
@@ -272,4 +277,4 @@ class ImportTests(TestCase):
 
     def test_the_oracle_put_back_is_the_engine_before_s3(self) -> None:
         """With the plain classes put back the engine is stage S2: ``precision_moves.ENGINE`` uses this."""
-        self.assertIs(moves.ENGINE['S2'], state_plain.undone)
+        self.assertIs(moves.UNDONE['S2'], state_plain.undone)

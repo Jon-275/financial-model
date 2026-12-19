@@ -24,7 +24,7 @@
   "tools/workbook_guide.py": 1,
   "tests/audit/v170_cases.json": 169,
   "tests/fixtures.py": 10,
-  "tests/golden/expected_moves/README.md": 3,
+  "tests/golden/expected_moves/README.md": 2,
   "tests/health_fixtures.py": 53,
   "tests/irmaa_return_history_acceptance.py": 1,
   "tests/native_funding_witness_formulas.py": 3,

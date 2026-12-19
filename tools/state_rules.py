@@ -153,10 +153,13 @@ def _rounded(amount: str, col: Column, group: str) -> str:
 
     One ROUNDDOWN covers the three modes, so the amount appears once even inside SUMPRODUCT:
     a half multiple is added first to round to the nearest, and mode 0 keeps a hundred digits.
+    The state's indexing guard is added to the amount first, in the order the Python quote
+    rounds (``oregon_shared_quote._floor``): ``m*ROUNDDOWN((amount+g)/m+(mode=1)/2, digits)``.
+    A guard of 0 leaves the amount bit for bit as it was.
     """
     mode = _setting(col, group, 'mode')
     multiple = f'MAX(1,{_setting(col, group, "multiple")})'
-    return f'{multiple}*ROUNDDOWN({amount}/{multiple}+({mode}=1)/2,({mode}=0)*100)'
+    return f'{multiple}*ROUNDDOWN(({amount}+{col(table.GUARD)})/{multiple}+({mode}=1)/2,({mode}=0)*100)'
 
 
 def indexed(p: Resolve, col: Column, group: str, published: str, baseline: str = '0') -> str:
@@ -184,11 +187,13 @@ COUNT = 'Exemption credit count'
 UNIT = 'Exemption credit per exemption'
 START = 'Credit phase-out start'
 CLIFF = 'Credit ends above federal AGI'
+BAND_ROUNDING = 'Chart band tax rounding'
+# The band roundings come last, so the amounts before them keep their rows (unit OR-2).
 AMOUNTS: tuple[str, ...] = (
     PRICED, FACTOR, PUBLISHED_FACTOR, BASELINE_FACTOR, *(f'{FLOOR} {n}' for n in range(2, table.BRACKETS + 1)),
     JOINT, STANDARD, AGE_ADDITIONS, DEDUCTION, EXEMPTION, SOCIAL_AGI, SOCIAL_TAXABLE, PENSION_LIMIT,
     *(f'{TIER_FLOOR} {n}' for n in range(2, table.TIERS + 1)), *(f'{CAP} {n}' for n in range(1, table.TIERS + 1)),
-    COUNT, UNIT, START, CLIFF,
+    COUNT, UNIT, START, CLIFF, *(f'{BAND_ROUNDING} {n}' for n in range(2, table.BRACKETS + 1)),
 )
 
 
@@ -249,6 +254,7 @@ def year_amounts(p: Resolve, single: str, col: Column, y: YearAmounts) -> dict[s
         START: indexed(p, col, 'credit phase-out', _pick(single, col, 'Credit phase-out start'),
                        _pick(single, col, '2025 baseline credit phase-out start')),
         CLIFF: f'{col("Credit ends above federal AGI per filer")}*{filers}',
+        **{f'{BAND_ROUNDING} {n}': _band_rounding(col, y, n) for n in range(2, table.BRACKETS + 1)},
     }
     if tuple(amounts) != AMOUNTS:
         raise ValueError('The year amounts must be written in AMOUNTS order.')
@@ -309,6 +315,25 @@ def taxable_income(p: Resolve, y: YearAmounts) -> str:
     return f'{y(PRICED)}*MAX(0,{p("CaAgi")}-({subtractions}))'
 
 
+def _effective_floor(col: Column, y: YearAmounts, n: int) -> str:
+    """Return the year's Single floor ``n`` as the bracket tax applies it: no higher than the floor cap."""
+    floor_ = col('Bracket floor 1') if n == 1 else y(f'{FLOOR} {n}')
+    return f'MIN({floor_},{col("Bracket floor cap before the joint multiplier")})'
+
+
+def _band_rounding(col: Column, y: YearAmounts, n: int) -> str:
+    """Return how far the whole-dollar tax of the band below floor ``n`` lies from its exact tax (Oregon, OR-2).
+
+    The band's tax is ``w = joint * rate * width`` on the year's capped floors, and its
+    rounding is ``ROUNDDOWN(w + guard + 1/2, 0) - w``: to the nearest dollar, a half up,
+    after the state's indexing guard, as ``oregon_shared_quote.band_roundings`` does. It is 0
+    where the table's switch is off, which leaves every other state's tax bit for bit as it was.
+    """
+    width = f'({_effective_floor(col, y, n)}-{_effective_floor(col, y, n - 1)})'
+    tax = f'{y(JOINT)}*{col(f"Bracket rate {n - 1}")}*{width}'
+    return f'IF({col(table.CHART_ROUNDED)}=1,ROUNDDOWN({tax}+{col(table.GUARD)}+1/2,0)-{tax},0)'
+
+
 def _chart_rounding(owner: str, col: Column, y: YearAmounts) -> str:
     """Return one owner's chart base tax rounding: the base tax below their band, rounded to the dollar."""
     floors = _span(col, 'Bracket floor', 2, table.BRACKETS)
@@ -339,8 +364,12 @@ def bracket_tax(p: Resolve, col: Column, y: YearAmounts, share: str) -> str:
              f'+SUMPRODUCT(({owners}>{cap})*({owners}-{cap}))*({last}-{first})')
     owner_parts = (f'{taxable}*({percent}/100)', f'{taxable}*(1-{percent}/100)')
     rounding = '+'.join(_chart_rounding(part, col, y) for part in owner_parts)
+    # Each floor the owner is above adds the rounding of the band below it (0 unless the table's
+    # band rounding switch is on); a floor over the cap counts at the cap.
+    effective = f'({floors}-({floors}>{cap})*({floors}-{cap}))'
+    bands = f'SUMPRODUCT(({owners}>{effective})*{y.span(f"{BAND_ROUNDING} 2", f"{BAND_ROUNDING} {table.BRACKETS}")})'
     return (f'{first}*{taxable}+{y(JOINT)}*({above})'
-            f'+{col("Chart base tax rounded to the nearest dollar")}*{y(FACTOR)}*({rounding})')
+            f'+{col("Chart base tax rounded to the nearest dollar")}*{y(FACTOR)}*({rounding})+{bands}')
 
 
 def exemption_credit(p: Resolve, col: Column, y: YearAmounts) -> str:

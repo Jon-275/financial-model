@@ -65,9 +65,13 @@ WINDOWS, WIDTH = 2, 300
 # Counted move (fix/cp2-walk-w1-w2): ``jump_inventory.walk`` declares a jump at capacity, as the walk lists its cents
 # (PR 476). One is reached: audit-control-smaller 2027 meets the Oregon exemption cutoff at its $750 capacity, owned
 # by the left side, so the margin takes no step inside the range: OregonExemptionCutoff 0 -> 1, 1,811 -> 1,812.
+# Counted move (unit OR-2): the Oregon chart's floors are jump knots once its bases are whole dollars, and 84 of
+# them take no step in the margin, all at the lower floor, where the year's whole tax before the credit (at most
+# the lower base, 216 Single or 432 Joint in 2026 dollars) is under the exemption credit, so the tax after the
+# credit is zero on both sides: 1,812 -> 1,896.
 NO_STEP = {'MissouriFederalDeductionTier': 191, 'MissouriOwnerShare': 1592, 'OregonCapTier': 14, 'MarketplaceBands': 14,
-           'OregonExemptionCutoff': 1}
-# Pinned: the same 1,812 named by rule and household; NO_STEP_DIGEST is the SHA-256 of their sorted list, one line
+           'OregonExemptionCutoff': 1, 'OregonChart': 84}
+# Pinned: the same 1,896 named by rule and household; NO_STEP_DIGEST is the SHA-256 of their sorted list, one line
 # (household, year, pass, rule, piece end) each, as ``no_step_named`` builds it.
 NO_STEP_BY_HOUSEHOLD = {
     'MarketplaceBands': {'c-small-premium': 2, 'x-mo-joint-o2-conv-aca': 12},
@@ -75,12 +79,19 @@ NO_STEP_BY_HOUSEHOLD = {
                                      'x-mo-joint-survivor-sales': 34},
     'MissouriOwnerShare': {'mo-joint': 559, 'x-mo-joint-o2-conv-aca': 725, 'x-mo-joint-survivor-sales': 308},
     'OregonCapTier': {'x-or-joint-o2-conv': 3, 'x-or-single-loss-late-open': 11},
+    'OregonChart': {'or-joint': 18, 'or-single': 26, 'x-or-joint-o2-conv': 15, 'x-or-joint-retry': 2,
+                    'x-or-single-loss-late-open': 10, 'x-or-single-o2-conv': 13},
     'OregonExemptionCutoff': {'audit-control-smaller': 1},
 }
 # Counted move: the list adds one line, 'audit-control-smaller 2027 convert=False OregonExemptionCutoff
-# 0x1.7700000000000p+9'; without it the list hashes to the old digest 443220bbc861... by test.
-NO_STEP_DIGEST = 'f5ab1da191265c5aeadb1962c407447c388ee887f82d13ad1f550dd9d15a9415'
-NO_STEP_DIGEST_BEFORE = '443220bbc8613e2a68b21c8a620308b84be174151b7559a19cd897309c72a2ee'
+# 0x1.7700000000000p+9'; without it the list hashes to the old digest by test. OR-1 (the Oregon Department of
+# Revenue basis) moved the OregonCapTier piece ends (the indexed caps) of the 14 Oregon lines and no count, so that
+# old digest is d49a7776d71b... on OR-1's Oregon amounts (443220bbc861... on stage S4's). OR-2 adds the 84
+# OregonChart lines and moves the same 14 OregonCapTier piece ends again in their last digits (the walked pieces
+# price the rounded chart), no count: the list was 7e89e0b82228... after OR-1, and the old digest is 8f298e4436fa... on
+# OR-2's chart, with the OregonChart lines left out as well.
+NO_STEP_DIGEST = '1cb47eab82cd7a7cd4209deb4538e7dcb003d0da8bd2c5c942cb92cb109d1cbb'
+NO_STEP_DIGEST_BEFORE = '8f298e4436fa3f01cd8906f4f536f8326cf9fe2df3be6daf11e39027045b3f86'
 NO_STEP_ADDED = (('audit-control-smaller 2027 convert=False', 'OregonExemptionCutoff', '0x1.7700000000000p+9'),)
 # Pinned: owner-share jumps declared where the return's AGI is within a dollar of zero, so the share is undefined.
 # Counted moves: 8 on the H3-1 branch's opening states, 7 on stage S3's, 9 on stage S4's (mo-joint ends).
@@ -452,7 +463,7 @@ class InventoryTests(TestCase):
                 ('California dated credit', 'California dated', {'CaliforniaExemptionSteps'}),
                 ('California continuous phase-out', 'California continuous', set()),
                 ('Kansas candidate, joint, one aged 65', 'Kansas', set()), ('ks-joint', 'Kansas shared', set()),
-                ('or-joint', 'Oregon', {'OregonCapTier', 'OregonExemptionCutoff'}),
+                ('or-joint', 'Oregon', {'OregonCapTier', 'OregonExemptionCutoff', 'OregonChart'}),
                 ('mo-joint', 'Missouri', {'MissouriFederalDeductionTier', 'MissouriOwnerShare', 'MissouriChartPrimary',
                                           'MissouriChartSpouse'})):
             year = next(year for year in years() if year.household == name)
@@ -473,8 +484,10 @@ class TwoWayTests(TestCase):
         self.assertEqual(found.unexplained, [], found.unexplained[:5])
         self.assertEqual(dict(found.flat), NO_STEP)
         self.assertEqual(no_step_named(found), (NO_STEP_BY_HOUSEHOLD, NO_STEP_DIGEST))
-        before = replace(found, flat_at=[row for row in found.flat_at if row not in NO_STEP_ADDED])
-        self.assertEqual(no_step_named(before)[1], NO_STEP_DIGEST_BEFORE, 'old list + the named added line = new list')
+        before = replace(found, flat_at=[row for row in found.flat_at
+                                         if row not in NO_STEP_ADDED and row[1] != 'OregonChart'])
+        self.assertEqual(no_step_named(before)[1], NO_STEP_DIGEST_BEFORE,
+                         'old list + the named added line + the counted OregonChart lines = new list')
         self.assertEqual(len(found.undefined), UNDEFINED, found.undefined)
         self.assertEqual(len(found.unread), found.counted['piece ends where a listed rule was not read'])
         self.assertEqual(found.counted[LEVEL], 0)

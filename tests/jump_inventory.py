@@ -74,6 +74,9 @@ LAW: dict[str, str] = {
                      'law.json or.federal_tax_subtraction.cap.first_tier and first_step_per_filer',
     'OregonExemptionCutoff': 'ORS 316.085(3): no personal exemption credit above the federal AGI limit; law.json '
                              'or.exemption_credit.federal_agi_limit_per_filer',
+    'OregonChart': 'ORS 316.037 and the Department of Revenue rate charts (OR-ESTIMATE p.3, OR-40 instructions), '
+                   'whose bases are whole dollars, each band\'s tax rounded to the dollar; law.json '
+                   'or.chart.base_tax.mfj; oregon_shared_quote.chart_bases',
     'MissouriFederalDeductionTier': 'RSMo 143.171.2: the share of federal tax deductible falls by tier of Missouri '
                                     'AGI; missouri_tax.py',
     'MissouriOwnerShare': 'RSMo 143.031 and Form MO-1040 (income percentage of a combined return, rounded to a '
@@ -161,14 +164,24 @@ def _california(state: CaliforniaQuote) -> list[InventoryJump]:
 
 
 def _oregon(state: SharedStateQuote) -> list[InventoryJump]:
-    """Return the federal tax subtraction cap tiers and the exemption credit cutoff on federal AGI."""
-    filers = 2 if state.joint else 1
-    caps = tuple(float(oregon._floor(step * oregon.CAP_FACTOR * state.tax_index, 50)) for step in oregon.CAP_STEPS)
-    credit = float(int(oregon.EXEMPTION_CREDIT * state.tax_index + 0.5) * filers)
-    return [*_jumps('OregonCapTier', 'federal_agi', tuple(float(limit * filers) for limit in oregon.CAP_TIERS), 'right',
-                    caps),
-            *_jumps('OregonExemptionCutoff', 'federal_agi', (float(oregon.EXEMPTION_LIMIT * filers),), 'left',
-                    (credit, 0.0))]
+    """Return the cap tiers and the credit cutoff on federal AGI, and the chart's floors on taxable income.
+
+    The chart's floors are jumps once its bases are whole dollars (``CHART_ROUNDED``, unit OR-2):
+    the tax steps at a floor by the rounding of the band below it, and the band below owns the floor.
+    """
+    filers, year = 2 if state.joint else 1, oregon.amounts(state.tax_index)
+    caps = tuple(float(cap) for cap in year.caps)
+    credit = float(year.exemption_credit * filers)
+    found = [*_jumps('OregonCapTier', 'federal_agi', tuple(float(limit * filers) for limit in oregon.CAP_TIERS),
+                     'right', caps),
+             *_jumps('OregonExemptionCutoff', 'federal_agi', (float(oregon.EXEMPTION_LIMIT * filers),), 'left',
+                     (credit, 0.0))]
+    if oregon.CHART_ROUNDED:
+        floors = (*(float(floor_ * filers) for floor_ in year.single_floors), float(oregon._SINGLE_TOP * filers))
+        found += [InventoryJump('OregonChart', 'state_taxable', knot, 'left', _on_cent(knot),
+                                abs(step) > schedule.JUMP, LAW['OregonChart'])
+                  for knot, step in zip(floors, oregon.band_roundings(year, filers), strict=True)]
+    return found
 
 
 def _missouri(state: SharedStateQuote) -> list[InventoryJump]:
@@ -222,7 +235,8 @@ def jump_inventory(facts: QuoteFacts) -> tuple[InventoryJump, ...]:
 def knot_inventory(facts: QuoteFacts) -> tuple[tuple[str, float], ...]:
     """Return the continuous knots of the year's state schedules: (rule, knot)."""
     jump_rules = {'CaliforniaExemptionSteps', 'OregonCapTier', 'OregonExemptionCutoff', 'MissouriFederalDeductionTier',
-                  'MissouriOwnerShare', 'MissouriChartPrimary', 'MissouriChartSpouse'}
+                  'MissouriOwnerShare', 'MissouriChartPrimary', 'MissouriChartSpouse',
+                  *(('OregonChart',) if oregon.CHART_ROUNDED else ())}
     return tuple((sch.rule, knot) for sch in year_schedules(facts.tax) if sch.rule not in jump_rules
                  for knot in sch.knots)
 

@@ -20,6 +20,7 @@ SECTIONS = ['fed.gain.floors.single', 'fed.gain.floors.mfj', 'fed.gain.rates', '
 NOT_YET_FIXTURED = [5, 7, 7, 7, 2, None, None]
 ADDED_ROWS = {29: 'or.standard_deduction.mfj', 30: 'or.exemption_credit', 31: 'ss.benefit.base_amount.single',
               32: 'ss.benefit.adjusted_base_amount.single', 33: 'ss.benefit.adjusted_base_amount.mfj', 34: 'ss.benefit.inclusion_rates'}
+V0_ROWS = {35, 36, 37, 38}
 
 
 class LawFixtureTest(unittest.TestCase):
@@ -88,7 +89,7 @@ class LawFixtureTest(unittest.TestCase):
 
     def test_every_hash_and_verified_value_matches_the_verification_record(self) -> None:
         law, record = load(), load_verification()
-        self.assertEqual(len(record['rows']), 34)
+        self.assertEqual(len(record['rows']), 38)
         self.assertEqual(evidence_problems(law, record), [])
         compared = list(law.fixtures)
         prose, sections = prose_rows(law, record), section_differences(law, record)
@@ -132,7 +133,7 @@ class LawFixtureTest(unittest.TestCase):
                          ['or.lro.exemption_credit: value differs from the value read on evidence row 21'])
         self.assertEqual(problems('rmd.uniform_lifetime.divisors.age72_to_80', value=['27.4', '26.5']),
                          ['rmd.uniform_lifetime.divisors.age72_to_80: value differs from the value read on evidence row 27'])
-        self.assertEqual(problems('ss.wage_base', evidence_row=35), ['ss.wage_base: evidence row 35 is not in the record'])
+        self.assertEqual(problems('ss.wage_base', evidence_row=39), ['ss.wage_base: evidence row 39 is not in the record'])
         self.assertEqual(problems('ss.wage_base', retrieved='2026-12-14'), ['ss.wage_base: retrieved 2026-12-14 differs from the record 2026-12-15'])
         self.assertEqual(problems('ss.wage_base', corroboration=[{'document': 'Planted', 'url': 'https://example.invalid', 'sha256': 'cd' * 32}]),
                          ['ss.wage_base: corroboration hash cdcdcdcdcdcd is not in the record'])
@@ -175,7 +176,12 @@ class LawFixtureTest(unittest.TestCase):
     def test_the_record_names_its_rows_truthfully_and_says_how_it_differs_from_the_check_output(self) -> None:
         record, law = load_verification(), load()
         rows = {row['row']: row for row in record['rows']}
-        self.assertEqual({number: row['id'] for number, row in rows.items() if 'origin' in row}, ADDED_ROWS)
+        self.assertEqual({number: row['id'] for number, row in rows.items() if 'origin' in row and row['id']}, ADDED_ROWS)
+        # Rows 35 to 38: the documents of step V0 of unit OR-2, read for the chart rounding rule; no fixture is made from them.
+        self.assertEqual({number for number, row in rows.items() if 'origin' in row and not row['id']}, V0_ROWS)
+        for number in V0_ROWS:
+            self.assertRegex(rows[number]['sha256'], r'^[0-9a-f]{64}$')
+            self.assertIn('test_oregon_dor_chart', rows[number]['origin'])
         self.assertTrue(all('Added after the check' in rows[number]['origin'] for number in ADDED_ROWS))
         self.assertEqual({number: law.fixtures[name].evidence_row for number, name in ADDED_ROWS.items()}, {number: number for number in ADDED_ROWS})
         # The Legislative Revenue Office rows carry the ids of the fixtures that hold 5,820 and 263, never the ids that now hold 5,800 and 260.
@@ -196,7 +202,7 @@ class LawFixtureTest(unittest.TestCase):
         notice = record['notice']
         for phrase in ('Rows 1 to 28 come from the check\'s result file', 'local path of each saved file is left out', 'reworded',
                        'rows 7, 25 and 27 are shortened', 'or.lro.standard_deduction.mfj', 'supports list',
-                       'Rows 29 to 34 are not from the result file'):
+                       'Rows 29 to 34 are not from the result file', 'Rows 35 to 38 record the documents read in step V0'):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, notice)
 
