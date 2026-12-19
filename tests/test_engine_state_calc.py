@@ -32,6 +32,7 @@ from engine_fixture_workbook import (
     build_fixture, differing, read_cells, segment, state_of,
 )
 from engine_state_cases import CASES, Case, cell_kind, judge, run_kind
+from exact_cells import ExactCells
 from xlsx_values import write_values
 
 
@@ -86,7 +87,8 @@ class EngineStatesInCalc(TestCase):
         values = parity.sample_values(SAMPLE_ROWS)
         samples = self.scratch / 'engine-fixture-samples.xlsm'
         write_values(self.workbook, samples,
-                     {ENTRY_SHEET: {f'E{SAMPLE_ROW + row}': value for row, value in enumerate(values)}})
+                     {ENTRY_SHEET: {f'E{SAMPLE_ROW + row}': value for row, value in enumerate(values)}},
+                     numbers=ExactCells())
         done = calc.run_commands(self.profile, samples, self.scratch / 'reader',
                                  [f'cells {ENTRY_SHEET} 5 {SAMPLE_ROW} {SAMPLE_ROW + SAMPLE_ROWS - 1} cells.txt',
                                   'inputs inputs.txt'])

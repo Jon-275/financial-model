@@ -34,6 +34,7 @@ from engine_fixture_workbook import (
     engine_version, protect, read_cells, state_of,
 )
 from workbook_recalc import recalculate
+from cell_numbers import SubnormalValue, is_subnormal
 from xlsx_values import write_values
 
 TIMEOUT = 120
@@ -118,7 +119,11 @@ class ExactNumbers(CalcTestCase):
         return [float(str(cells.get(('Sheet', f'A{row}'), (0.0, None))[0])) for row in range(1, count + 1)]
 
     def test_write_values_is_exact_and_a_save_keeps_fifteen_digit_numbers(self) -> None:
-        values = parity.sample_values(2001)
+        # Parity rule 12: a cell never holds a subnormal number, and -0 is written as 0. The writer
+        # refuses the first and turns the second into 0, so the sample keeps only what a cell may hold.
+        sample = parity.sample_values(2001)
+        values = [value for value in sample if not is_subnormal(value)]
+        print(f'\nwrite_values sample: {len(sample) - len(values)} of {len(sample)} subnormal numbers left out')
         blank = self.scratch / 'blank.xlsx'
         book = Workbook()
         book.save(blank)
@@ -126,10 +131,15 @@ class ExactNumbers(CalcTestCase):
         written = self.scratch / 'written.xlsx'
         write_values(blank, written, {'Sheet': {f'A{row}': value for row, value in enumerate(values, start=1)}})
         self.assertEqual([bits(value) for value in self.numbers(written, len(values))],
-                         [bits(value) for value in values])
+                         [bits(value + 0.0) for value in values])
+        tiny = next(value for value in sample if is_subnormal(value))
+        with self.assertRaises(SubnormalValue):
+            write_values(blank, self.scratch / 'refused.xlsx', {'Sheet': {'A1': tiny}})
+        self.assertFalse((self.scratch / 'refused.xlsx').exists())
+        values = [value + 0.0 for value in values]
         saved = self.recalculated(written)
         after = self.numbers(saved, len(values))
-        short = [float(f'{value:.15g}') == value and bits(value) != bits(-0.0) for value in values]
+        short = [float(f'{value:.15g}') == value for value in values]
         moved = [bits(one) != bits(other) for one, other in zip(values, after, strict=True)]
         kept_short = sum(fits and not changed for fits, changed in zip(short, moved))
         print(f'\nLibreOffice save: {sum(short)} of {len(values)} numbers need at most 15 digits and {kept_short} '

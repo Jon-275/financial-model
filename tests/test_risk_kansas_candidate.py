@@ -98,9 +98,12 @@ class KansasCandidateTests(unittest.TestCase):
         comparator = solve_funding(florida, TaxInputs(50000, payroll_tax=3825), cash)
         self.assertEqual(funded.status, 'Funded')
         self.assertAlmostEqual(comparator.requested_draw, 77)
-        self.assertAlmostEqual(funded.requested_draw, 2067.313)
-        self.assertAlmostEqual(funded.requested_draw - comparator.requested_draw, funded.tax.state_income_tax)
-        self.assertAlmostEqual(funded.margin, 0)
+        # The need is 2,067.313; a sale at cost moves the margin dollar for dollar, so the first
+        # legal request is the whole dollar 2,068 (P-5) and 0.687 is left over.
+        self.assertEqual(funded.requested_draw, 2068)
+        self.assertAlmostEqual(funded.margin, .687)
+        self.assertAlmostEqual(funded.requested_draw - funded.margin - comparator.requested_draw + comparator.margin,
+                               funded.tax.state_income_tax)
 
     def test_candidate_guard_does_not_admit_kansas_to_archived_workbooks(self) -> None:
         for year in (2026, 2028):

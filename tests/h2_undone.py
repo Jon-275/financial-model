@@ -13,7 +13,9 @@ that income to the basis. ``undone()`` changes the running engine back, for the 
   kept, in the operation order of the engine before H2.
 
 - ``python_baseline.funding`` stores each funding result without the three fields H2 added
-  (``H2_FUNDING_FIELDS``), as the earlier stages' records hold it.
+  (``H2_FUNDING_FIELDS``), as the earlier stages' records hold it;
+- the plain state arithmetic of the stages before S3 prices state tax (``state_plain``), so
+  the block is the whole engine of stage S1c, not H2 alone put back on stage S3.
 
 Nothing else of H2 is put back: the quote carries the income it taxed and the cent search
 may ask for a tax floor. The floor only keeps intervals the search would otherwise discard,
@@ -32,7 +34,9 @@ from contextlib import contextmanager
 from typing import Any
 from unittest import mock
 
+import or1_undone
 import python_baseline
+import state_plain
 from risk_engine import annual, quote
 from risk_engine.quote import PooledSale
 
@@ -70,10 +74,15 @@ def share_closing(retained: float, basis: float, basis_sold: float, deposit: flo
 
 @contextmanager
 def undone() -> Iterator[None]:
-    """Run the engine with the brokerage income rule before H2 put back: stage S1c, for the length of the block."""
+    """Run the engine of stage S1c for the length of the block.
+
+    The brokerage income rule before H2 is put back, and so is the plain state arithmetic
+    of the stages before S3 (``state_plain.undone``) and the v1.7.0 Oregon amounts of the
+    stages before OR1 (``or1_undone.undone``), so the block is stage S1c whole.
+    """
     with mock.patch.object(quote, 'pooled_sale', whole_income_sale), \
             mock.patch.object(annual, 'pooled_closing', share_closing), \
-            mock.patch.object(python_baseline, 'funding', stored_funding):
+            mock.patch.object(python_baseline, 'funding', stored_funding), state_plain.undone(), or1_undone.undone():
         yield
 
 

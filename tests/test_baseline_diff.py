@@ -195,6 +195,31 @@ class ExpectedMoveTests(TestCase):
                 problems = diff.check(found, files)
                 self.assertTrue(any(message in problem for problem in problems), problems)
 
+    def test_a_later_unit_follows_the_earlier_units_file(self) -> None:
+        """100 -> 180 in unit X-1, then 180 -> 250 in unit Y-2, which follows it: passes, each file keeping its values.
+
+        Defeats: Y-2 without ``follows`` (listed twice), Y-2's old not X-1's new, Y-2's new not the
+        run, X-1's old not the baseline, and a ``follows`` naming no file here.
+        """
+        first = listed(new=180.0)['x-1.json']
+        later = listed(old=180.0)['x-1.json'] | {'unit': 'Y-2', 'follows': 'x-1.json'}
+        self.assertEqual(diff.check(self.found, {'y-2.json': later, 'x-1.json': first}), [])
+        self.assertEqual(diff.unlisted({'tx-single': plan(50, OLD, 70)}, {'tx-single': plan(50, NEW, 70)},
+                                       {'x-1.json': first, 'y-2.json': later}), [])
+        cases = {
+            'no follows': ({'x-1.json': first, 'y-2.json': {**later, 'follows': None}}, 'listed twice'),
+            'a gap in the chain': ({'x-1.json': first, 'y-2.json': listed(old=181.0)['x-1.json'] | {
+                'follows': 'x-1.json'}}, 'is not the new value'),
+            'wrong run value': ({'x-1.json': first, 'y-2.json': listed(old=180.0, new=251.0)['x-1.json'] | {
+                'follows': 'x-1.json'}}, 'new value'),
+            'wrong baseline': ({'x-1.json': listed(old=99.0, new=180.0)['x-1.json'], 'y-2.json': later}, 'old value'),
+            'follows nothing here': ({'y-2.json': later}, 'not a file here'),
+        }
+        for name, (files, message) in cases.items():
+            with self.subTest(name):
+                problems = diff.check(self.found, files)
+                self.assertTrue(any(message in problem for problem in problems), problems)
+
     def test_each_comparison_checks_only_its_own_entries(self) -> None:
         """A state move and a Texas move in one file: each side matches its own entry and ignores the other."""
         texas = diff.Move(diff.TEXAS, 'base', None, 'fixed_successes', 'changed', 996.0.hex(), 995.0.hex())
@@ -315,6 +340,44 @@ class StateComparisonTests(TestCase):
         with patch.object(baseline, 'capture_all', return_value=self.captured) as capture:
             with patch.object(diff, 'load_expected', return_value=self.files):
                 test.test_this_checkout_reproduces_every_recorded_figure()
-            with self.assertRaisesRegex(AssertionError, 'no file lists it'):
+            # The stand-in capture is the stored cases, so the real files' moves would not happen in it.
+            with patch.object(diff, 'load_expected', return_value={}), \
+                    self.assertRaisesRegex(AssertionError, 'no file lists it'):
                 test.test_this_checkout_reproduces_every_recorded_figure()
         capture.assert_called_with(baseline.CASES)
+
+    def test_a_move_listed_by_its_ledger_field_name_passes(self) -> None:
+        """An entry may name the registered field in place of its v1.7.0 column, in both comparisons."""
+        named = deepcopy(self.files)
+        named['x-1.json']['moves'][0]['field'] = 'cash_flow.age'
+        self.assertEqual(diff.state_problems(self.captured, named), [])
+        stored = {'tx-single': baseline.read(next(case for case in baseline.CASES if case.name == 'tx-single'))}
+        self.assertEqual(diff.unlisted(stored, {'tx-single': self.captured['tx-single']}, named), [])
+
+    def test_a_field_name_that_is_not_a_v170_ledger_field_is_refused(self) -> None:
+        """A misspelt name is a problem that names it, not a silent non-match."""
+        named = deepcopy(self.files)
+        named['x-1.json']['moves'][0]['field'] = 'cash_flow.no_such_field'
+        problems = diff.state_problems(self.captured, named)
+        self.assertIn("x-1.json: 'cash_flow.no_such_field' is not a ledger field of v1.7.0", problems[0])
+        stored = {'tx-single': baseline.read(next(case for case in baseline.CASES if case.name == 'tx-single'))}
+        reported = diff.unlisted(stored, {'tx-single': self.captured['tx-single']}, named)
+        self.assertIn("x-1.json: 'cash_flow.no_such_field' is not a ledger field of v1.7.0", reported[0])
+
+    def test_the_registry_is_read_once_per_comparison(self) -> None:
+        """Naming fields does not read the ledger registry again for every entry."""
+        named = deepcopy(self.files)
+        named['x-1.json']['moves'][0]['field'] = 'cash_flow.age'
+        real = diff.ledger_fields.load
+        with patch.object(diff.ledger_fields, 'load', side_effect=real) as load:
+            diff.field_names.cache_clear()
+            for _ in range(3):
+                self.assertEqual(diff.state_problems(self.captured, named), [])
+        self.assertEqual(load.call_count, 1)
+
+    def test_the_expected_moves_files_name_their_annual_fields(self) -> None:
+        """Every state entry on a year row names a registered field, never a hand-written column."""
+        coordinates = [(name, entry['field']) for name, record in diff.load_expected().items()
+                       for entry in record['moves']
+                       if entry['case'] != diff.TEXAS and entry['years'] != [None] and '!' in entry['field']]
+        self.assertEqual(coordinates, [])

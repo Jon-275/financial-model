@@ -2,8 +2,8 @@
 -- open, close and save follow tests/shared_state_mac.applescript. run and call start the
 -- engine's macros, edit types a number into an input cell, text types the one text a case
 -- uses into an input cell, formula types the one volatile formula a case uses into an input
--- cell, and settings reads what a run must give back: Excel's settings and each sheet's
--- protection.
+-- cell, settings reads what a run must give back: Excel's settings and each sheet's
+-- protection, and facts runs the facts mode of the parity harness on a fixture folder.
 on run argv
     set actionName to item 1 of argv
     set expectedName to item 2 of argv
@@ -57,6 +57,14 @@ on run argv
             if actionName is "run" then
                 run VB macro ("'" & expectedName & "'!EngineTest_Run") arg1 ((item 4 of argv) as integer) arg2 ((item 5 of argv) as integer)
                 return (run VB macro ("'" & expectedName & "'!EngineRunner_LastOutcome")) as text
+            end if
+            if actionName is "facts" then
+                -- The facts mode of the parity harness (tests/engine_facts_mac.py): the macro reads
+                -- the fixture folder inside Excel's container and always leaves done.txt there.
+                with timeout of 1800 seconds
+                    run VB macro ("'" & expectedName & "'!ParityFacts_RunIn") arg1 (item 4 of argv)
+                end timeout
+                return "ran"
             end if
             if actionName is "call" then
                 set macroName to item 4 of argv

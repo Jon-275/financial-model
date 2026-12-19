@@ -1,6 +1,6 @@
 Option Explicit
 
-' Exact number transport for the parity harness. Never packaged into a workbook.
+' Exact number transport for the parity harness. Never packaged into the product workbook.
 '
 ' A number travels as four integers: sign, high, low, exponent. The value is
 ' (-1)^sign * (high * 2^26 + low) * 2^exponent (parity rule 6). There is one text for
@@ -173,30 +173,96 @@ Public Function ParityCodec_FromTokens(ByRef tokens() As String, ByVal first As 
         ParityCodec_Whole(tokens(first + 3)))
 End Function
 
+' Every line of a text file whose lines end with LF or CRLF. In Excel for Mac 16.118
+' Line Input ends a piece at LF and keeps a CR before it, and a CR alone ends no piece
+' (docs/development/excel-digits.md, "Line ends"); LibreOffice ends a piece at LF too.
+' Each piece is split again at LF by ParityCodec_PieceLines, which drops a CR before it,
+' so LF and CRLF files read alike on both hosts. A line ended by CR alone is not split:
+' a named limit, since no writer of the files the harness reads ends a line that way.
+' Fills lines(1 To n) and returns n. The lines gather in a local array whose size is held in
+' its own variable: in LibreOffice, a ReDim Preserve sized from the array's own UBound lost
+' every line written to it.
+Public Function ParityCodec_ReadLines(ByVal path As String, ByRef lines() As String) As Long
+    Dim f As Integer
+    Dim piece As String
+    Dim parts() As String
+    Dim held() As String
+    Dim total As Long
+    Dim room As Long
+    Dim n As Long
+    Dim k As Long
+    n = 0
+    room = 16
+    ReDim held(1 To room)
+    f = FreeFile
+    Open path For Input As #f
+    Do While Not EOF(f)
+        Line Input #f, piece
+        total = ParityCodec_PieceLines(piece, parts)
+        For k = 1 To total
+            n = n + 1
+            If n > room Then
+                room = 2 * room
+                ReDim Preserve held(1 To room)
+            End If
+            held(n) = parts(k)
+        Next k
+    Loop
+    Close #f
+    If n > 0 Then
+        ReDim lines(1 To n)
+        For k = 1 To n
+            lines(k) = held(k)
+        Next k
+    End If
+    ParityCodec_ReadLines = n
+End Function
+
+' The lines of one piece that Line Input returned, as found(1 To n); returns n. The piece
+' is split at each LF, an LF at its end adds no line, and a CR at the end of a line is dropped.
+Public Function ParityCodec_PieceLines(ByVal piece As String, ByRef found() As String) As Long
+    Dim pieces() As String
+    Dim total As Long
+    Dim k As Long
+    If Len(piece) = 0 Then
+        ReDim found(1 To 1)
+        found(1) = ""
+        ParityCodec_PieceLines = 1
+        Exit Function
+    End If
+    pieces = Split(piece, Chr(10))
+    total = UBound(pieces) - LBound(pieces) + 1
+    If total > 1 And Right$(piece, 1) = Chr(10) Then total = total - 1
+    ReDim found(1 To total)
+    For k = 1 To total
+        found(k) = pieces(LBound(pieces) + k - 1)
+        If Right$(found(k), 1) = Chr(13) Then found(k) = Left$(found(k), Len(found(k)) - 1)
+    Next k
+    ParityCodec_PieceLines = total
+End Function
+
 ' Read a values file: a "count n" line, then one number per line. Fills v(1 To n).
 Public Function ParityCodec_ReadValues(ByVal path As String, ByRef v() As Double) As Long
-    Dim f As Integer
-    Dim textLine As String
+    Dim lines() As String
+    Dim total As Long
     Dim tokens() As String
     Dim n As Long
     Dim k As Long
-    f = FreeFile
-    Open path For Input As #f
-    Line Input #f, textLine
-    tokens = Split(textLine, " ")
+    total = ParityCodec_ReadLines(path, lines)
+    If total < 1 Then Refuse "The values file does not start with a count."
+    tokens = Split(lines(1), " ")
     If UBound(tokens) <> 1 Then Refuse "The values file does not start with a count."
     If tokens(0) <> "count" Then Refuse "The values file does not start with a count."
     n = ParityCodec_Whole(tokens(1))
     If n < 0 Then Refuse "The values file has a negative count."
+    If total - 1 < n Then Refuse "The values file holds fewer numbers than its count."
     If n > 0 Then ReDim v(1 To n)
     For k = 1 To n
-        Line Input #f, textLine
-        tokens = Split(textLine, " ")
+        tokens = Split(lines(k + 1), " ")
         If UBound(tokens) <> 3 Then Refuse "A values line is four integers."
         v(k) = ParityCodec_FromTokens(tokens, 0)
     Next k
-    If Not EOF(f) Then Refuse "The values file holds more numbers than its count."
-    Close #f
+    If total - 1 > n Then Refuse "The values file holds more numbers than its count."
     ParityCodec_ReadValues = n
 End Function
 

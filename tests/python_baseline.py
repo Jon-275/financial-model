@@ -331,7 +331,8 @@ def number(value: object) -> Encoded:
     if isinstance(value, Mapping):
         return {str(key): number(item) for key, item in value.items()}
     if is_dataclass(value) and not isinstance(value, type):
-        return {field.name: number(getattr(value, field.name)) for field in fields(value)}
+        # A field that is never compared (the funding walk's counters) is a run's measure, not a figure.
+        return {field.name: number(getattr(value, field.name)) for field in fields(value) if field.compare}
     raise TypeError(f'Cannot record a figure of type {type(value).__name__}.')
 
 

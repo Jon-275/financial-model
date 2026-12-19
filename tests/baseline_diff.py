@@ -14,10 +14,12 @@ from argparse import ArgumentParser
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from functools import cache
 from hashlib import sha256
 from operator import eq
 from pathlib import Path
 
+import ledger_fields
 import shared_state_baseline as baseline
 from native_bootstrap import planned_openings
 from risk_engine.annual import SHORTFALL
@@ -200,9 +202,41 @@ def load_expected(folder: Path = EXPECTED) -> dict[str, dict[str, object]]:
     return {path.name: json.loads(path.read_text(), object_pairs_hook=_unique) for path in sorted(folder.glob('*.json'))}
 
 
+def field_key(case: str, field: str) -> str:
+    """Return the comparison's key for a listed field: a registered ledger name becomes ``Sheet!Column``.
+
+    The baseline is v1.7.0, so a name resolves to the field's v1.7.0 column. ``Sheet!Column``
+    text, a full address outside the year rows and the Texas record's names are kept as written.
+    Raises ``ValueError`` for a name that is not a ledger field of v1.7.0.
+    """
+    if case == TEXAS or '!' in field:
+        return field
+    names = field_names()
+    if field not in names:
+        raise ValueError(f'{field!r} is not a ledger field of v1.7.0 (contracts/ledger_fields.json).')
+    return names[field]
+
+
+@cache
+def field_names() -> dict[str, str]:
+    """Map each v1.7.0 ledger field's name to its ``Sheet!Column``, reading the registry once per process."""
+    return {field.name: f'{field.sheet}!{field.v170_column}' for field in ledger_fields.load() if field.v170_column}
+
+
 def _in_scope(case: str, texas: bool | None) -> bool:
     """Say whether a case belongs to the comparison: the Texas example only, the state cases only, or all."""
     return texas is None or (case == TEXAS) is texas
+
+
+def _order(files: Mapping[str, Mapping[str, object]]) -> list[str]:
+    """Order the files so that each comes after the file it ``follows``; a missing or circular link is left last."""
+    def depth(name: str, seen: frozenset[str] = frozenset()) -> int:
+        """Count the files before this one in its chain."""
+        before = files[name].get('follows')
+        if not isinstance(before, str) or before not in files or before in seen:
+            return 0
+        return 1 + depth(before, seen | {name})
+    return sorted(files, key=lambda name: (depth(name), name))
 
 
 def check(found: Iterable[Move], files: Mapping[str, Mapping[str, object]], *, texas: bool | None = None) -> list[str]:
@@ -212,15 +246,25 @@ def check(found: Iterable[Move], files: Mapping[str, Mapping[str, object]], *, t
     the others, so the two comparisons between them check each listed entry exactly once.
     A listed Texas value must equal the move's by hex; a state value is compared within the
     baseline's tolerance, as Calc captures are.
+
+    A later unit that moves a figure an earlier unit's file lists names that file in
+    ``follows`` and lists the same key again: its ``old`` must be the earlier file's ``new``.
+    The first file's ``old`` must be the baseline and the last file's ``new`` the run, so each
+    unit's file keeps its own values. A key listed twice in any other way fails.
     """
     observed = {move.key: move for move in found if _in_scope(move.case, texas)}
     problems: list[str] = []
     owner: dict[Key, str] = {}
-    for name, record in files.items():
+    chains: dict[Key, list[tuple[str, Value | None, Value | None]]] = {}
+    for name in _order(files):
+        record = files[name]
         absent = [field for field in REQUIRED if record.get(field) in (None, '')]
         if absent:
             problems.append(f'{name}: needs {", ".join(absent)}.')
             continue
+        follows = record.get('follows')
+        if follows is not None and follows not in files:
+            problems.append(f'{name}: follows {follows!r}, which is not a file here.')
         matched, outside, listed = 0, 0, Counter()
         for entry in record['moves']:
             if not _in_scope(entry['case'], texas):
@@ -233,29 +277,44 @@ def check(found: Iterable[Move], files: Mapping[str, Mapping[str, object]], *, t
             if not len(entry.get('old', ())) == len(entry.get('new', ())) == len(years):
                 problems.append(f'{name}: {entry["field"]} needs one old and one new value for each year.')
                 continue
+            try:
+                field = field_key(entry['case'], entry['field'])
+            except ValueError as error:
+                problems.append(f'{name}: {error}')
+                continue
             for year, old, new in zip(years, entry['old'], entry['new']):
-                key = (entry['case'], entry['path'], year, entry['field'])
+                key = (entry['case'], entry['path'], year, field)
+                # The Texas record is the Python route's exact doubles: its listed values match by hex.
+                same = eq if key[0] == TEXAS else _same
                 if key in owner:
-                    problems.append(f'{name}: {key} is listed twice (first in {owner[key]}).')
-                    continue
+                    if follows != owner[key] or chains[key][-1][0] == name:
+                        problems.append(f'{name}: {key} is listed twice (first in {owner[key]}).')
+                        continue
+                    if not same(old, chains[key][-1][2]):
+                        problems.append(f'{name}: {key} old value {old!r} is not the new value '
+                                        f'{chains[key][-1][2]!r} of {owner[key]}.')
                 owner[key] = name
+                chains.setdefault(key, []).append((name, old, new))
                 listed[key[0]] += 1
-                move = observed.get(key)
-                if move is None:
+                if key not in observed:
                     problems.append(f'{name}: {key} is listed but did not happen.')
                     continue
                 matched += 1
-                # The Texas record is the Python route's exact doubles: its listed values match by hex.
-                same = eq if key[0] == TEXAS else _same
-                if not same(old, move.old):
-                    problems.append(f'{name}: {key} old value {old!r} is not the baseline {move.old!r}.')
-                if not same(new, move.new):
-                    problems.append(f'{name}: {key} new value {new!r} is not the run {move.new!r}.')
         counts = {case: count for case, count in record['counts'].items() if _in_scope(case, texas)}
         if dict(listed) != counts:
             problems.append(f'{name}: counts {counts} do not match the listed moves {dict(listed)}.')
         if not matched and not outside and not (record['audit_checks'] and not record['moves']):
             problems.append(f'{name}: matches no observed move.')
+    for key, chain in chains.items():
+        move = observed.get(key)
+        if move is None:
+            continue
+        same = eq if key[0] == TEXAS else _same
+        (first, old, _), (last, _, new) = chain[0], chain[-1]
+        if not same(old, move.old):
+            problems.append(f'{first}: {key} old value {old!r} is not the baseline {move.old!r}.')
+        if not same(new, move.new):
+            problems.append(f'{last}: {key} new value {new!r} is not the run {move.new!r}.')
     problems += [f'{key} moved ({observed[key].old!r} -> {observed[key].new!r}) but no file lists it.'
                  for key in observed.keys() - owner.keys()]
     return problems
@@ -275,11 +334,21 @@ def unlisted(stored: Snapshot, fresh: Snapshot, files: Mapping[str, Mapping[str,
     For a test that recalculates only some cases. It does not report a listed move that did not
     happen: ``state_problems``, which sees all twelve cases, does.
     """
-    listed = {(entry['case'], entry['path'], year, entry['field']): new
-              for record in (load_expected() if files is None else files).values()
-              for entry in record.get('moves', ()) for year, new in zip(entry['years'], entry['new'])}
-    return [f'{move.key} moved ({move.old!r} -> {move.new!r}) but no file lists it with that new value.'
-            for move in moves(stored, fresh) if move.key not in listed or not _same(listed[move.key], move.new)]
+    chosen = load_expected() if files is None else files
+    problems: list[str] = []
+    listed: dict[Key, Value | None] = {}
+    # A chain of units keeps the last file's value: files are read so that each follows its earlier unit.
+    for name in _order(chosen):
+        for entry in chosen[name].get('moves', ()):
+            try:
+                field = field_key(entry['case'], entry['field'])
+            except ValueError as error:
+                problems.append(f'{name}: {error}')
+                continue
+            for year, new in zip(entry['years'], entry['new']):
+                listed[(entry['case'], entry['path'], year, field)] = new
+    return problems + [f'{move.key} moved ({move.old!r} -> {move.new!r}) but no file lists it with that new value.'
+                       for move in moves(stored, fresh) if move.key not in listed or not _same(listed[move.key], move.new)]
 
 
 def state_problems(captured: Snapshot, files: Mapping[str, Mapping[str, object]] | None = None) -> list[str]:

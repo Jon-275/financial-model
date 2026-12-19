@@ -323,18 +323,18 @@ class WorkbookCiMigrationTests(TestCase):
         self.assertIsNotNone(match)
         program = match[1]
         for route_name, focus, job_status, event, count, passed in (
-            ('docs', '', 'skipped', 'pull_request', 6, True),
-            ('gate-migration', 'gate-migration', 'skipped', 'pull_request', 6, True),
-            ('matrix-tools', 'matrix-tools', 'skipped', 'pull_request', 6, True),
-            ('matrix-tools', '', 'skipped', 'pull_request', 6, False),
-            ('matrix-tools', 'gate-migration', 'skipped', 'pull_request', 6, False),
-            ('matrix-tools', 'matrix-tools', 'skipped', 'pull_request', 5, False),
-            ('gate-migration', 'gate-migration', 'failure', 'pull_request', 6, False),
-            ('gate-migration', 'gate-migration', 'skipped', 'workflow_dispatch', 6, False),
-            ('full', '', 'success', 'workflow_dispatch', 6, True),
-            ('full', '', 'success', 'pull_request', 6, True),
-            ('full', '', 'failure', 'pull_request', 6, False),
-            ('full', '', 'skipped', 'workflow_dispatch', 6, False),
+            ('docs', '', 'skipped', 'pull_request', 8, True),
+            ('gate-migration', 'gate-migration', 'skipped', 'pull_request', 8, True),
+            ('matrix-tools', 'matrix-tools', 'skipped', 'pull_request', 8, True),
+            ('matrix-tools', '', 'skipped', 'pull_request', 8, False),
+            ('matrix-tools', 'gate-migration', 'skipped', 'pull_request', 8, False),
+            ('matrix-tools', 'matrix-tools', 'skipped', 'pull_request', 7, False),
+            ('gate-migration', 'gate-migration', 'failure', 'pull_request', 8, False),
+            ('gate-migration', 'gate-migration', 'skipped', 'workflow_dispatch', 8, False),
+            ('full', '', 'success', 'workflow_dispatch', 8, True),
+            ('full', '', 'success', 'pull_request', 8, True),
+            ('full', '', 'failure', 'pull_request', 8, False),
+            ('full', '', 'skipped', 'workflow_dispatch', 8, False),
         ):
             with self.subTest(route=route_name, focus=focus, result=job_status, event=event, count=count):
                 needs = {str(index): {'result': job_status} for index in range(count)}
@@ -348,15 +348,16 @@ class WorkbookCiMigrationTests(TestCase):
 
     @skipUnless(which('jq'), 'jq is required to verify the hosted aggregate')
     def test_integration_route_requires_exactly_the_core_jobs(self) -> None:
-        """Integration PRs pass only when the four core jobs pass and the rest skip."""
+        """Integration PRs pass only when the six core jobs pass and the rest skip."""
         workflow = (ROOT / WORKFLOW).read_text(encoding='utf-8')
         match = re.search(r'if ! jq -e --arg event "\$GITHUB_EVENT_NAME" \'\n(.*?)\n *\' <<<', workflow, re.S)
         self.assertIsNotNone(match)
         program = match[1]
         aggregate = workflow.partition('\n  workbook:\n')[2].partition('    if:')[0]
         jobs = [name for name in re.findall(r'^      - (\w+)$', aggregate, re.M) if name != 'scope']
-        core = {'fresh_workbooks', 'structure_and_reports', 'published_workbook_calc', 'release_workbook'}
-        self.assertEqual(len(jobs), 6)
+        core = {'fresh_workbooks', 'structure_and_reports', 'risk_tests', 'published_workbook_calc',
+                'engine_facts_calc', 'release_workbook'}
+        self.assertEqual(len(jobs), 8)
         self.assertLessEqual(core, set(jobs))
 
         def passes(results: Mapping[str, str], *, event: str = 'pull_request', focus: str = '',
@@ -389,6 +390,62 @@ class WorkbookCiMigrationTests(TestCase):
         with self.subTest(case='core jobs alone do not pass the full route'):
             self.assertFalse(passes(expected, route_name='full'))
 
+    def test_the_facts_parity_runs_in_its_own_calc_job(self) -> None:
+        """The VBA facts in Calc run in their own job, out of the 90-minute published_workbook_calc.
+
+        The hosted published_workbook_calc took 79.4 minutes (run 49994636277) before the facts
+        step, which takes about 21 minutes in Calc on a Mac; together they do not fit its limit.
+        """
+        workflow = (ROOT / WORKFLOW).read_text(encoding='utf-8')
+
+        def job(name: str) -> str:
+            """Return one job's text, up to the next job."""
+            body = workflow.partition(f'\n  {name}:\n')[2]
+            self.assertTrue(body, name)
+            return re.split(r'\n  \w+:\n', body, maxsplit=1)[0]
+
+        facts = job('engine_facts_calc')
+        for line in ("timeout-minutes: 60", "run: bash .github/scripts/install-calc.sh",
+                     "ENGINE_PARITY_REQUIRE_CALC: '1'",
+                     "python -m unittest discover -s tests -p 'test_engine_facts_export.py' -k FactsInLibreOffice",
+                     "python -m unittest discover -s tests -p 'test_engine_payroll_facts.py' -k PayrollInLibreOffice",
+                     "python -m unittest discover -s tests -p 'test_engine_facts_mac.py' "
+                     "-k test_a_household_that_stops"):
+            with self.subTest(line=line):
+                self.assertIn(line, facts)
+        published = job('published_workbook_calc')
+        for module in ('test_engine_facts_export', 'test_engine_payroll_facts', 'test_engine_facts_mac'):
+            with self.subTest(module=module):
+                self.assertNotIn(module, published)
+        aggregate = workflow.partition('\n  workbook:\n')[2].partition('    if:')[0]
+        self.assertIn('      - engine_facts_calc\n', aggregate)
+
+    def test_the_market_risk_tests_run_once_in_their_own_job(self) -> None:
+        """The risk tests run in ``risk_tests`` on the current builds, and nowhere else."""
+        workflow = (ROOT / WORKFLOW).read_text(encoding='utf-8')
+        line = "python -m unittest discover -s tests -p 'test_risk_*.py'"
+        self.assertEqual(workflow.count(line), 1)
+        job = workflow.partition('\n  risk_tests:\n')[2].partition('\n\n  ')[0]
+        self.assertIn(line, job)
+        self.assertIn('      - *download_fresh_workbooks\n      - *use_fresh_workbooks\n', job)
+        self.assertIn('    name: Market risk tests\n', job)
+
+    def test_the_market_risk_tests_have_time_for_every_precision_stage(self) -> None:
+        """Release qualification's all-stages risk run fits its limit with margin; pull requests keep 90."""
+        workflow = (ROOT / WORKFLOW).read_text(encoding='utf-8')
+        all_stages = "RISK_ALL_STAGES: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}\n"
+        self.assertIn(all_stages, workflow)
+        job = workflow.partition('\n  risk_tests:\n')[2].partition('\n\n  ')[0]
+        limit = re.search(r"\n    timeout-minutes: \$\{\{ github\.event_name == 'workflow_dispatch' "
+                          r"&& (\d+) \|\| (\d+) \}\}\n", job)
+        self.assertIsNotNone(limit, job)
+        assert limit is not None
+        dispatch, pull_request = int(limit[1]), int(limit[2])
+        self.assertEqual(pull_request, 90)
+        # Measured: 48.2 Mac minutes with RISK_ALL_STAGES=1; hosted PR mode ran 1.68x the Mac's estimated 24.2.
+        hosted_estimate = 48.2 * 1.68
+        self.assertGreaterEqual(dispatch - hosted_estimate, 30, (dispatch, hosted_estimate))
+
     def test_integration_route_is_selected_by_the_base_branch(self) -> None:
         """Integration PRs take their own route and check name, so a retargeted PR never passes main."""
         workflow = (ROOT / WORKFLOW).read_text(encoding='utf-8')
@@ -399,7 +456,9 @@ class WorkbookCiMigrationTests(TestCase):
         self.assertIn("|| (startsWith(github.base_ref, 'integration/') && 'Integration workbook checks' "
                       "|| 'Workbook checks') }}", workflow)
         for job, needs in (('fresh_workbooks', 'scope'), ('structure_and_reports', '[scope, fresh_workbooks]'),
-                           ('published_workbook_calc', '[scope, fresh_workbooks]'), ('release_workbook', 'scope')):
+                           ('risk_tests', '[scope, fresh_workbooks]'),
+                           ('published_workbook_calc', '[scope, fresh_workbooks]'), ('engine_facts_calc', 'scope'),
+                           ('release_workbook', 'scope')):
             with self.subTest(job=job):
                 self.assertIn(f"  {job}:\n    needs: {needs}\n    if: ${{{{ contains(fromJSON('[\"full\", "
                               f"\"integration\"]'), needs.scope.outputs.route) }}}}", workflow)
@@ -536,7 +595,7 @@ class WorkbookCiClassifyStepTests(TestCase):
         self.assert_workbook_jobs_run(moved={self.GUIDE: 'docs/model-guide-renamed.md'})
 
     def test_unreadable_base_classifier_keeps_the_core_jobs(self) -> None:
-        """An integration base whose classifier is missing or fails still runs the four core jobs."""
+        """An integration base whose classifier is missing or fails still runs the six core jobs."""
         fragment = {self.FRAGMENT: b'A fictional note.\n'}
         self.assertEqual(self.selected(fragment), 'docs')
         self.assertEqual(self.selected(fragment, base_classifier='tools/missing.py'), 'integration')

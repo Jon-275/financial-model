@@ -47,7 +47,8 @@ class CatalogReportAdmissionTests(unittest.TestCase):
                 mocks.enter_context(patch(dependency))
             for dependency, result in (
                 ('load_state_runtime_scenario', scenario), ('_completed_batch', batch),
-                ('reconcile', {'years': 1, 'values_compared': 1}), ('compared_fields', Compared(1, Counter(trial=1))),
+                ('reconcile', {'years': 1, 'values_compared': 1, 'known_walk_values': 1, 'known_walk_values_differing': 0}),
+                ('compared_fields', Compared(1, Counter(trial=1))),
             ):
                 mocks.enter_context(patch(f'multi_state_native_acceptance.{dependency}', return_value=result))
             model = mocks.enter_context(patch('multi_state_native_acceptance.NativeAnnualModel'))

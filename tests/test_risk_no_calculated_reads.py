@@ -5,11 +5,12 @@ Two checks, neither starts LibreOffice.
 The source check walks every Python file under ``tools``, in any folder, and names each read
 of a saved annual cell: an opening row, a saved sheet of a year, a scenario's saved rows, a
 cell taken by its column letter, or a loader function used or imported. A saved workbook's
-calculated rows may be read in five functions: the loader's four (``_read``, ``_model_rows``,
+calculated rows may be read in six functions: the loader's four (``_read``, ``_model_rows``,
 ``_validate_year``, ``_validate_irmaa_year``), which check a recalculated file, and
-``reconcile``, which compares results with the saved rows. Five more functions are listed
-because they read computed amounts under the workbook's column letters, which the check cannot
-tell from saved cells: each is named with its count and its reason in ``ALLOWED``. A new read
+``reconcile`` with its comparison ``held_to_workbook``, which compare results with the saved
+rows. Six more entries are listed because they read computed amounts under the workbook's
+column letters or the years of the engine's own runs, which the check cannot tell from saved
+cells: each is named with its count and its reason in ``ALLOWED`` and ``COMPUTED``. A new read
 fails even inside a listed function.
 
 The source check is a lint on names. It sees the written forms a reviewer used to get round
@@ -68,9 +69,15 @@ WATCHED = (*OPENING_ROWS, *SAVED_SHEETS, *SHARED_SHEETS, 'years', 'sheet', *LOAD
 # File under ``tools`` and function: the reads it may hold. Nothing else may hold one, and no
 # allowed function may hold more than its count.
 ALLOWED: dict[tuple[str, str], int] = {
-    # Compares results with the saved rows; computes nothing from them. The sixth read finds the
-    # first brokerage sale with a yield in the saved sale column (owner ruling of 2026-12-16).
-    ('risk_engine/annual', 'reconcile'): 6,
+    # Compares runs with the saved rows; computes nothing from them. Five reads take the four saved sheets
+    # (the cash sheet twice: its shortfall column gives the workbook's first shortfall age); the sixth finds
+    # the first brokerage sale with a yield in the saved sale column (owner ruling of 2026-12-16).
+    ('risk_engine/annual', 'held_to_workbook'): 6,
+    # One read hands the scenario's saved rows to ``held_to_workbook``. The other two are not saved cells: the
+    # years of the engine's own two runs (the plan run again, and the run under the workbook's cent requests).
+    ('risk_engine/annual', 'reconcile'): 3,
+    # Not saved cells: the years of the engine's own run under the workbook's cent requests (until unit K-5).
+    ('risk_engine/workbook_cent_requests', 'run'): 1,
     # The loader: checks a recalculated file's saved rows against its inputs and keeps them for ``reconcile``.
     ('risk_engine/scenario', '_validate_year'): 5,
     ('risk_engine/scenario', '_validate_irmaa_year'): 5,
@@ -88,11 +95,18 @@ ALLOWED: dict[tuple[str, str], int] = {
 DYNAMIC: dict[tuple[str, str], int] = {
     ('mfs_synthetic_manifest', '_return_result'): 1,
     ('native_bootstrap', '_trial_row'): 1,
-    ('risk_engine/funding_domain', 'is_higher'): 1,
     ('risk_engine/missouri_editable_tax', 'quote'): 1,
     ('risk_engine/missouri_editable_tax', 'quote_missouri_plan_tax'): 1,
+    # The money cap reads only the fields ``money_cap.FIELDS`` names as money, and their records' fields;
+    # every calculated field is classified as not money (``test_risk_input_cap``).
+    ('risk_engine/money_cap', '_walk'): 1,
+    ('risk_engine/money_cap', 'check_fields'): 1,
     ('risk_engine/quote', 'quote_facts'): 1,
+    # Moved with ``FundingCutoff`` from ``funding_domain`` (transitional, until unit K-5).
+    ('risk_engine/workbook_cent_requests', 'is_higher'): 1,
 }
+# Reads in the functions that load or compare a saved workbook which are not saved cells (the engine's own runs).
+COMPUTED = {('risk_engine/annual', 'reconcile'): 2}
 POISON = float('nan')
 
 
@@ -216,9 +230,12 @@ class SourceTests(TestCase):
         self.assertGreater(len([path for path in files if path.parent == TOOLS]), 20, 'the tools folder itself is covered')
         self.assertGreater(len([path for path in files if path.parent != TOOLS]), 20, 'and every folder under it')
         saved = {place: count for place, count in ALLOWED.items() if place[0] in ('risk_engine/annual', 'risk_engine/scenario')}
-        print(f'\nsaved-cell reads: {sum(saved.values())} in {len(saved)} functions that load or compare a saved workbook; '
-              f'{sum(ALLOWED.values()) - sum(saved.values())} reads of computed amounts by column letter in '
-              f'{len(ALLOWED) - len(saved)} more functions '
+        own = sum(COMPUTED.values())
+        self.assertEqual((sum(saved.values()) - own, len(saved)), (24, 6))
+        print(f'\nsaved-cell reads: {sum(saved.values()) - own} in {len(saved)} functions that load or compare a saved workbook; '
+              f'{sum(ALLOWED.values()) - sum(saved.values()) + own} reads of computed amounts by column letter or of the '
+              f"engine's own runs in {len(ALLOWED) - len(saved)} more functions and in reconcile "
+              f'(total {len(ALLOWED) - len(saved) + len(COMPUTED)} entries) '
               f'({", ".join(f"{module}.{function} {count}" for (module, function), count in ALLOWED.items())}); '
               f'0 elsewhere in {len(files)} files; {sum(DYNAMIC.values())} attribute names worked out at run time, not checked')
 

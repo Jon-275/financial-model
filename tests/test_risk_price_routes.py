@@ -102,14 +102,19 @@ class RecordTests(TestCase):
 class NoMovementTests(TestCase):
     """The engine reproduces the v1.7.0 route on every recorded household path."""
 
-    def test_no_path_changes_its_first_shortfall_age_but_where_stage_s2_names_it(self) -> None:
-        """312 paths on the engine as it is: the recorded first shortfall age, or the one the S2 section names, and the count of audited amounts.
+    def test_no_path_changes_its_first_shortfall_age_but_where_a_stage_names_it(self) -> None:
+        """312 paths on the engine as it is: the recorded first shortfall age, or the one a later stage names, and the count of audited amounts.
 
-        The precision stages move no first shortfall age. Stage S2 (H2) moves six, each set in
-        its file and named in its section; every other path keeps its recorded age.
+        The precision stages move no first shortfall age. Stage S2 (H2) moves six and stage S4a
+        (the cent oracle) two, each set in its file and named in its section; S3, S4b and S4c
+        move none. Every other path keeps its recorded age.
         """
         paths, named = 0, 0
-        values = precision_moves.stage_values('S2')['price_paths']
+        stages = precision_moves.STAGES[precision_moves.STAGES.index('S2'):]
+        values: dict[str, dict[str, object]] = {}
+        for stage in stages:
+            for name, set_values in precision_moves.stage_values(stage).get('price_paths', {}).items():
+                values.setdefault(name, {}).update(set_values)
         for name, expected in record()['households'].items():
             with self.subTest(household=name):
                 found = measured(name)
@@ -120,7 +125,7 @@ class NoMovementTests(TestCase):
                     # The path's own returns start from the plan's account returns, a fact, so its digest moves too.
                     self.assertEqual((found[label]['first_shortfall_age'], found[label]['amounts']),
                                      (age, entry['amounts']), label)
-        self.assertEqual((paths, named), (312, 6))
+        self.assertEqual((paths, named), (312, 8))
 
     @v170_precision.reapplied()
     def test_every_household_path_is_the_v170_routes_by_hex(self) -> None:

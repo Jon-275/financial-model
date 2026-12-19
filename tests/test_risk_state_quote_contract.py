@@ -65,7 +65,8 @@ class StateQuoteContractTests(TestCase):
                               quote[key])
         self.assertIn('(Ref_CaExemptionCredit)', quote['AT'])
         self.assertIn('(Ref_AK)', quote['CaExemptionCredit'])
-        self.assertEqual(quote['TaxBeforeCredit'].count('(Ref_StateOwnerShare)'), 10)
+        # 10 before unit OR-2; its band roundings read the owner's taxable income once more in the bracket tax.
+        self.assertEqual(quote['TaxBeforeCredit'].count('(Ref_StateOwnerShare)'), 11)
         self.assertNotIn('(Ref_StateOwnerShare)', tax_policy.candidate_formulas(cell, MULTI)['StateOwnerShare'])
         self.assertNotIn('StateOwnerShare', tax_policy.candidate_formulas(cell))
 

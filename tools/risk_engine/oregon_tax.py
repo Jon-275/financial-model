@@ -7,8 +7,8 @@ exemption eligibility. Standard deductions apply to Single and Joint returns
 for taxpayers who cannot be claimed as dependents. This quote excludes itemized
 deductions, local taxes, special rate schedules, nonresident tax and other
 credits. The quote uses the chosen chart's base amounts and retains cents.
-New 2027 forecasts use the Legislative Revenue Office 2026 basis and carry its
-amounts forward in nominal dollars pending publication of the 2027 schedule.
+The planner prices the OR-ESTIMATE 2026 basis, indexed in oregon_shared_quote;
+LEGISLATIVE_REVENUE_2026 only reproduces v1.7.0, and no pricer reads it.
 
 Income sources:
 https://www.oregon.gov/dor/forms/FormsPubs/publication-or-estimate_101-026_2026.pdf
@@ -31,7 +31,7 @@ from enum import StrEnum
 from math import inf
 from sys import float_info
 
-from .oregon_indexed_forecast import OregonIndexedIncomeForecast
+from .oregon_indexed_forecast import OregonDorIndexedForecast, OregonIndexedIncomeForecast
 from .state_payroll import _PAID_LEAVE_EMPLOYEE_MAX_SHARE, _PAID_LEAVE_TOTAL_RATE, _STATEWIDE_TRANSIT_RATE
 from .tax import YearTax
 
@@ -50,7 +50,7 @@ class OregonIncomeBasis(StrEnum):
 
     OR_ESTIMATE_2026 = 'or-estimate-2026'
     LEGISLATIVE_REVENUE_2026 = 'legislative-revenue-2026'
-    STATUTORY_INDEX_FORECAST = 'statutory-index-forecast'
+    STATUTORY_INDEX_FORECAST, DOR_INDEX_FORECAST = 'statutory-index-forecast', 'dor-index-forecast'
 
 
 @dataclass(frozen=True, slots=True)
@@ -264,14 +264,14 @@ def _income_chart(joint: bool, basis: OregonIncomeBasis) -> tuple[tuple[float, i
 
 def estimate_oregon_income_tax(
     year: int, filing_status: str, inputs: OregonIncomeInputs, *,
-    basis: OregonIncomeBasis | None = None, forecast: OregonIndexedIncomeForecast | None = None,
+    basis: OregonIncomeBasis | None = None, forecast: OregonIndexedIncomeForecast | OregonDorIndexedForecast | None = None,
 ) -> OregonIncomeTaxQuote:
     """Price state income tax on an identified liability schedule.
 
-    A 2026 quote defaults to OR-ESTIMATE. Choose LEGISLATIVE_REVENUE_2026 for
-    a new 2027 nominal forecast. The explicit OR_ESTIMATE_2026 basis can also
-    reproduce a forecast from the original estimate. For a CPI-indexed quote,
-    supply an explicit forecast for the tax year.
+    A 2026 quote defaults to OR-ESTIMATE, the basis the planner prices. A later
+    year needs an explicit basis: OR_ESTIMATE_2026 carries the estimate forward in
+    nominal dollars; LEGISLATIVE_REVENUE_2026 reproduces v1.7.0. For a CPI-indexed
+    quote, supply an explicit forecast for the tax year; for the DoR basis indexed, an OregonDorIndexedForecast.
     """
     if forecast is None:
         _check_year(year)
@@ -289,9 +289,9 @@ def estimate_oregon_income_tax(
     else:
         if basis is not None:
             raise ValueError('Choose one Oregon income basis for the quote.')
-        if not isinstance(forecast, OregonIndexedIncomeForecast) or type(year) is not int or forecast.year != year:
+        if not isinstance(forecast, (OregonIndexedIncomeForecast, OregonDorIndexedForecast)) or type(year) is not int or forecast.year != year:
             raise ValueError('The Oregon forecast must match the quote tax year.')
-        basis = OregonIncomeBasis.STATUTORY_INDEX_FORECAST
+        basis = OregonIncomeBasis.DOR_INDEX_FORECAST if isinstance(forecast, OregonDorIndexedForecast) else OregonIncomeBasis.STATUTORY_INDEX_FORECAST
         schedule = forecast
         assumption_year = forecast.observed_through_year
         caps = forecast.federal_subtraction_caps

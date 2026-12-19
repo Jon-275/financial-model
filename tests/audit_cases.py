@@ -78,7 +78,8 @@ import re
 import sys
 from argparse import ArgumentParser
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import date
@@ -133,6 +134,21 @@ H2_PREFIX: dict[str, tuple[int | None, int, int]] = {
     'control/nonqualified': (None, 60, 0), 'control/medicare': (None, 5, 0)}
 # An engine first shortfall age that H2 moved, named in the stage S2 section of golden/precision_moves.
 H2_ENGINE_AGE: dict[str, int | None] = {'other/large': 37}
+# TRANSITIONAL, until unit K-5 (lead ruling of 2026-12-17): the workbook asks cents and the engine walks
+# whole dollars. Each case's workbook is held to the engine under the workbook's own cent requests, and
+# what the walk moves is pinned here: the values of the results shown that differ from that run by more
+# than RECONCILED, the years that hold one, and the largest difference to the cent. 15 cases move, 8 do not.
+WALK_MOVES: dict[str, tuple[int, int, float]] = {
+    'age/base': (335, 36, 1.38), 'age/45': (27, 3, 0.43), 'age/65': (341, 31, 1.97), 'age/67': (326, 29, 1.04),
+    'age/all': (0, 0, 0.0), 'age/excess': (751, 36, 1.6), 'age/rmd': (310, 36, 1.18), 'age/early': (1139, 51, 1.91),
+    'age/cpi': (646, 45, 9.3), 'edge/oregon': (168, 5, 748.73), 'edge/pay': (1313, 60, 2.65),
+    'edge/senior': (0, 0, 0.0), 'edge/liquidate': (0, 0, 0.0), 'other/oregon': (85, 5, 2609.47),
+    'other/large': (0, 0, 0.0), 'other/health': (202, 36, 2.07), 'claim/claim45': (1058, 51, 3.89),
+    'claim/employed62': (376, 29, 2.18), 'cohort/default75': (0, 0, 0.0), 'cohort/cohort73': (0, 0, 0.0),
+    'control/smaller': (39, 5, 0.74), 'control/nonqualified': (0, 0, 0.0), 'control/medicare': (0, 0, 0.0)}
+# The first shortfall age of the results shown (the walk) where it differs from the age under the workbook's
+# cent requests, named in the stage S4 section of golden/precision_moves: 2 cases; the other 21 are equal.
+WALK_ENGINE_AGE: dict[str, int | None] = {'edge/oregon': None, 'other/oregon': 67}
 
 Value = float | int | str | None
 Case = Mapping[str, Any]
@@ -323,18 +339,26 @@ def undone_years(engine: Mapping[str, Any]) -> str:
     return f'; with H2 undone {undone["values_differing"]} of {undone["values"]} values differ by more than {RECONCILED}'
 
 
+def walk_moves(engine: Mapping[str, Any]) -> str:
+    """Say what the whole-dollar walk moves against the run the workbook is held to, when the receipt has it."""
+    if 'known_walk_values' not in engine:
+        return ''
+    return (f'; held to the engine under the workbook\'s cent requests; whole-dollar requests move '
+            f'{engine["known_walk_values_differing"]} of {engine["known_walk_values"]} values by more than {RECONCILED}')
+
+
 def compared_years(engine: Mapping[str, Any]) -> str:
     """Say which years the engine leg compared and which it counted as known H2 differences."""
     first = engine.get('first_yielding_sale_year')
     if first is None:
-        return f'engine compared all {engine["years"]} years: no brokerage sale with a yield'
+        return f'engine compared all {engine["years"]} years: no brokerage sale with a yield{walk_moves(engine)}'
     if engine['years_reconciled'] == 0:
         return (f'engine compared no year: its first plan year, {first}, sells from the brokerage account with a yield; '
                 f'all {engine["known_h2_years"]} years ({engine["known_h2_values"]} values) are known H2 differences, '
-                f'not compared{undone_years(engine)}')
+                f'not compared{undone_years(engine)}{walk_moves(engine)}')
     return (f'engine compared {engine["years_reconciled"]} years before the first brokerage sale with a yield in {first}; '
             f'{engine["known_h2_years"]} years ({engine["known_h2_values"]} values) from it are known H2 differences, '
-            f'not compared{undone_years(engine)}')
+            f'not compared{undone_years(engine)}{walk_moves(engine)}')
 
 
 def judge(case: Case, cells: Mapping[str, Value], engine: Mapping[str, Any], *, baseline: bool = False) -> Result:
@@ -359,10 +383,25 @@ def judge(case: Case, cells: Mapping[str, Value], engine: Mapping[str, Any], *, 
         text = f'{text}, recorded {recorded["first_failure_age"]!r}'
         messages.append(text if summary['status'] == 'open' else f'{text} (allowed: {SUMMARY} is fixed)')
         kinds.append('moved' if summary['status'] == 'open' else 'fixed')
+    # The age above is the engine's under the workbook's own cent requests, which the workbook's Summary
+    # is held to. The results shown come from the whole-dollar walk: its age and what it moves are pinned.
+    walk_age, pinned_age = engine['walk_first_failure_age'], WALK_ENGINE_AGE.get(case['id'], age)
+    if walk_age != pinned_age:
+        kinds.append('moved')
+        messages.append(f'engine first shortfall age with whole-dollar requests is {walk_age!r}, pinned {pinned_age!r}')
+    moves = (engine['known_walk_values_differing'], engine['known_walk_years_differing'],
+             round(engine['known_walk_max_difference'], 2))
+    if moves != WALK_MOVES[case['id']]:
+        kinds.append('moved')
+        messages.append(f'whole-dollar requests move (values, years, largest) {moves}, pinned {WALK_MOVES[case["id"]]}')
+    if engine['request_rule_ended_year'] is not None:
+        kinds.append('moved')
+        messages.append(f'the workbook\'s request rule ended in {engine["request_rule_ended_year"]}: '
+                        f'{engine["request_rule_ended_reason"]}')
     if engine['years'] != recorded['years']:
         kinds.append('moved')
         messages.append(f'engine years is {engine["years"]}, recorded {recorded["years"]}')
-    if engine['values_compared'] + engine['known_h2_values'] != recorded['values_compared']:
+    if engine['values_compared'] + engine['known_h2_values'] + engine['unmeasured_values'] != recorded['values_compared']:
         kinds.append('moved')
         messages.append(f'engine values_compared is {engine["values_compared"]} with {engine["known_h2_values"]} known '
                         f'H2 differences, recorded {recorded["values_compared"]}')
@@ -433,14 +472,45 @@ def read_cells(file: Path, cells: Iterable[str]) -> dict[str, Value]:
         return {cell: book[cell.split('!')[0]][cell.split('!')[1]].value for cell in cells}
 
 
+def priced_before_or1(file: Path) -> bool:
+    """Say whether a workbook prices Oregon as v1.7.0 did: its tax table has no indexing guard row.
+
+    Unit OR-1 moved Oregon to the Department of Revenue's 2026 figures and added the guard row
+    to the tax table. The tracked v1.7.0 workbook is rebuilt only at release, so until then it
+    holds the Legislative Revenue Office amounts, and the engine that replays it must too.
+    """
+    import state_tax_table  # here, not at the top: it is a tools module only the engine legs need
+
+    row = state_tax_table.row_numbers()[state_tax_table.GUARD]
+    with Workbook(file) as book:
+        return book[state_tax_table.SHEET][f'A{row}'].value != state_tax_table.GUARD
+
+
+@contextmanager
+def workbook_oregon_amounts(file: Path) -> Iterator[None]:
+    """Run the engine on the Oregon amounts the workbook holds: v1.7.0's (``or1_undone``) when it predates OR-1."""
+    if not priced_before_or1(file):
+        yield
+        return
+    import or1_undone  # here, not at the top, like h2_undone below
+
+    with or1_undone.undone():
+        yield
+
+
 def engine_receipt(file: Path, cells: Iterable[str] = ()) -> dict[str, Any]:
     """Run the Python annual model on a calculated workbook, reconcile it with the sheets and read the named engine cells.
 
     Each named cell (``Sheet!ColumnRow``) is the engine's audited amount of the plan year saved
-    in that row. Both runs hold ``ENGINE_LOCK``: the H2-undone run patches shared engine
-    functions, so no other case may run the engine while it does.
+    in that row, from the run shown (the whole-dollar walk). ``first_failure_age`` is the age
+    under the workbook's own cent requests, which the workbook's Summary is held to;
+    ``walk_first_failure_age`` is the shown run's. A workbook that predates unit OR-1 (the
+    tracked v1.7.0 workbook, until the release rebuild) is replayed on its own Oregon amounts
+    (``workbook_oregon_amounts``). All runs hold ``ENGINE_LOCK``: the
+    H2-undone and cent runs patch shared engine functions, so no other case may run the engine
+    while they do.
     """
-    with ENGINE_LOCK:
+    with ENGINE_LOCK, workbook_oregon_amounts(file):
         return _engine_receipt(file, cells)
 
 
@@ -460,7 +530,14 @@ def _engine_receipt(file: Path, cells: Iterable[str]) -> dict[str, Any]:
 
     with h2_undone.undone():
         undone = reconcile(model, model.run(model.baseline_returns, audit=True))
-    return {'first_failure_age': plan.first_failure_age, **reconcile(model, plan), 'cells': shown,
+    import funding_s3  # here for the same reason
+
+    # The workbook's Summary age is held to the engine under the workbook's own cent requests and the
+    # released shortfall rule (the walk undone); the walk's own age is reported beside it.
+    with funding_s3.undone():
+        cents = model.run(model.baseline_returns, audit=True)
+    return {'first_failure_age': cents.first_failure_age, 'walk_first_failure_age': plan.first_failure_age,
+            **reconcile(model, plan), 'cells': shown,
             'h2_undone': {'values': undone['values_compared'] + undone['known_h2_values'],
                           'values_differing': undone['known_h2_values_differing'],
                           'max_difference': max(undone['max_difference'], undone['known_h2_max_difference'])}}

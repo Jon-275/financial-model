@@ -3,7 +3,7 @@
 These are added before the work that makes them pass. A check that the current workbook does not
 meet yet is an expected failure, so the suite stays green while each one is a named gap; when a
 state is admitted its expected failure becomes an unexpected success, which fails the run until
-the marker is removed.
+the marker is removed. No check is marked today: Kansas and Oregon are admitted.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest import TestCase, expectedFailure, skipUnless
+from unittest import TestCase, skipUnless
 
 from pyopenvba import ExcelFile
 
@@ -150,14 +150,12 @@ class OrdinaryHouseholdTests(TestCase):
         """Texas."""
         self.check_state('TX')
 
-    @expectedFailure
     def test_kansas(self) -> None:
-        """Kansas: the input checks refuse the ordinary plan until Phase 2 routes its state facts."""
+        """Kansas."""
         self.check_state('KS')
 
-    @expectedFailure
     def test_oregon(self) -> None:
-        """Oregon: the input checks refuse the ordinary plan until Phase 2 routes its state facts."""
+        """Oregon."""
         self.check_state('OR')
 
     def test_missouri(self) -> None:

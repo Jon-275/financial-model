@@ -125,9 +125,12 @@ class KansasPlanningYearsTests(unittest.TestCase):
         funded = solve_funding(annual, replace(WAGES, payroll_tax=3825), cash)
         baseline = solve_funding(federal, TaxInputs(50000, payroll_tax=3825), cash)
         self.assertEqual(funded.status, 'Funded')
-        self.assertAlmostEqual(baseline.requested_draw, 32.04)
-        self.assertAlmostEqual(funded.requested_draw, 2022.353)
-        self.assertAlmostEqual(funded.requested_draw - baseline.requested_draw, funded.tax.state_income_tax)
+        # Needs of 32.04 and 2,022.353; the first legal requests are the next whole dollars (P-5).
+        self.assertEqual((baseline.requested_draw, funded.requested_draw), (33, 2023))
+        self.assertAlmostEqual(baseline.margin, .96)
+        self.assertAlmostEqual(funded.margin, .647)
+        self.assertAlmostEqual(funded.requested_draw - funded.margin - baseline.requested_draw + baseline.margin,
+                               funded.tax.state_income_tax)
 
     def test_forecast_is_unavailable_to_archived_candidate_and_workbook_resolver(self) -> None:
         candidate = TaxTables.from_cells(self.cells, state_policy=KANSAS_CANDIDATE_POLICY)

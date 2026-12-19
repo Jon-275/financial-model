@@ -13,13 +13,21 @@ Invariants:
    33 stress codes number for number; each price path's entry from the S1c engine's audited
    amounts, which the S1c record holds by digest, with the S2 moves applied). The release
    tapes do not move.
-4. The engine in this checkout gives the record, by hex.
+4. The engine in this checkout at stage S2, with the plain state classes put back
+   (``precision_moves.ENGINE``), gives the record, by hex.
+5. The cap on money inputs (owner ruling of 2026-12-16, round 3) refuses nothing in any
+   population: the base plans (the audit cases among them), the 2,000 release endings, the 33
+   stress codes and the 312 price paths each run once, the refusals are counted per
+   population and must be 0, and those runs (at stage S2) are the ones held to the record by hex.
 """
 
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Callable
+from functools import cache
 from subprocess import CalledProcessError
+from typing import Any
 from unittest import TestCase
 
 import market_record
@@ -27,11 +35,16 @@ import precision_moves as moves
 import precision_record
 import python_baseline as baseline
 import s2_record as record
+import saved_ledger
+from risk_engine import money_cap as cap
 from test_python_baseline import differences
 
 CENT = 0.005
 MANIFEST_SHA256 = '5356a982e6dda6f5785d6b6ceeab38c57c48d997eeae71b8395c387518f11c06'
 SEEN: Counter[str] = Counter()
+# Money values the cap checks per population when every run is made here, not read from a kept run.
+CHECKED = {'audit_cases': 3749, 'other_households': 4731, moves.RECORDED[1]: 492, moves.ENDINGS: 82,
+           'stress_codes': 656, 'price_paths': 25596}
 
 
 def tearDownModule() -> None:
@@ -41,6 +54,16 @@ def tearDownModule() -> None:
           f'paths by hex; the engine equals it in {SEEN["engine_plans"]} base plans and the whole market part; '
           f'{SEEN["not_compared"]} market entries not compared on this machine; {SEEN["cent"]} endings compared to the '
           f'cent on any machine')
+    if engine_runs.cache_info().currsize:
+        print('money cap, refusals per population: ' + '; '.join(
+            f'{population} {outputs} ({checked} money values checked, {refused} refused)'
+            for population, (outputs, checked, refused) in engine_runs()['cap'].items()))
+
+
+def checked_some(population: str, checked: int) -> None:
+    """Stop when a population's runs showed the cap no money value: its runs were kept from before, not made here."""
+    if checked <= 0:
+        raise AssertionError(f'{population}: 0 money values checked; its runs were not made by the money cap count')
 
 
 def s1c_plan(population: str, name: str) -> moves.Parts:
@@ -52,6 +75,97 @@ def with_s2(population: str, name: str, figures: moves.Parts) -> moves.Parts:
     """Apply the stage S2 shifts and values of one base plan."""
     return moves.placed(moves.shifted(figures, moves.stage_file(record.STAGE)[population].get(name, {})),
                         moves.stage_values(record.STAGE).get(population, {}).get(name, {}))
+
+
+@cache
+def engine_runs() -> dict[str, Any]:
+    """Run every population once on the engine at stage S2 (plain state classes put back), counting per population what the money cap checked and refused.
+
+    The market runs are kept by ``precision_moves``, so the tests below compare these same runs
+    with the record. A refusal is counted and the run left out, never raised past the count.
+    Every run and input kept before (by another module in the same process) is forgotten first,
+    so the cap sees each population whole and the counts do not depend on test order; a
+    population with no money value checked stops the runs.
+    """
+    saved_ledger.forget_inputs()
+    moves.endings_at.cache_clear()
+    moves.market_at.cache_clear()
+    plans: dict[tuple[str, str], moves.Parts] = {}
+    counts: dict[str, tuple[int, int, int]] = {}
+
+    def counted(population: str, runs: dict[str, Callable[[], Any]], outputs: int | None = None,
+                recorded: str | None = None) -> None:
+        """Run each of a population's runs, keep a base plan's figures under its recorded population, and count."""
+        before, refused = cap.SEEN.copy(), 0
+        for name, run in runs.items():
+            try:
+                found = run()
+            except cap.InputAboveCap:
+                refused += 1
+                continue
+            if recorded:
+                plans[(recorded, name)] = found
+        checked = cap.SEEN['checked'] - before['checked']
+        checked_some(population, checked)
+        counts[population] = (outputs or len(runs), checked, refused)
+
+    def plan(population: str, name: str) -> Callable[[], moves.Parts]:
+        """Return the run of one base plan at stage S2 (the plain state classes put back)."""
+        def run() -> moves.Parts:
+            """Run the plan inside the stage S2 engine."""
+            with moves.ENGINE[record.STAGE]():
+                return moves.computed(population, name)
+        return run
+
+    households = moves.names(moves.RECORDED[0])
+    for population, audit in (('audit_cases', True), ('other_households', False)):
+        counted(population, {name: plan(moves.RECORDED[0], name) for name in households
+                             if name.startswith('audit-') == audit}, recorded=moves.RECORDED[0])
+    counted(moves.RECORDED[1], {name: plan(moves.RECORDED[1], name) for name in moves.names(moves.RECORDED[1])},
+            recorded=moves.RECORDED[1])
+    market = record.manifest()['counts']['market']
+    counted(moves.ENDINGS, {baseline.EXAMPLE: lambda: moves.endings_at(record.STAGE)}, market[moves.ENDINGS])
+    counted('stress_codes', {baseline.EXAMPLE: lambda: moves.market_at(record.STAGE, 'stress_codes', baseline.EXAMPLE)},
+            market['stress_codes'])
+    counted('price_paths', {name: (lambda name=name: moves.market_at(record.STAGE, 'price_paths', name))
+                            for name in moves.market_names('price_paths')}, market['price_paths'])
+    return {'plans': plans, 'cap': counts}
+
+
+class CapTests(TestCase):
+    """On any machine: the cap on money inputs refuses nothing in any population."""
+
+    def test_no_population_has_a_refusal(self) -> None:
+        """Every run of every population passes the cap; the base plans and audit cases number 55."""
+        counts = engine_runs()['cap']
+        self.assertEqual({population: refused for population, (_, _, refused) in counts.items()},
+                         dict.fromkeys(counts, 0))
+        self.assertEqual({population: outputs for population, (outputs, _, _) in counts.items()},
+                         {'audit_cases': 23, 'other_households': 29, moves.RECORDED[1]: 3, moves.ENDINGS: 2000,
+                          'stress_codes': 33, 'price_paths': 312})
+        self.assertEqual(len(engine_runs()['plans']), 55)
+        self.assertEqual({population: checked for population, (_, checked, _) in counts.items()}, CHECKED)
+
+    def test_runs_another_module_kept_are_run_and_counted_again(self) -> None:
+        """Market runs kept before this module (``test_risk_s3_record`` keeps the S2 price paths) are counted in full.
+
+        Run after another module in one process, the cap counted 0 money values for the price
+        paths, because their runs were already kept and the cap never saw them.
+        """
+        moves.endings_at(record.STAGE)
+        moves.market_at(record.STAGE, 'stress_codes', baseline.EXAMPLE)
+        for name in moves.market_names('price_paths'):
+            moves.market_at(record.STAGE, 'price_paths', name)
+        engine_runs.cache_clear()
+        self.addCleanup(engine_runs.cache_clear)
+        counts = engine_runs()['cap']
+        self.assertEqual({population: checked for population, (_, checked, _) in counts.items()}, CHECKED)
+
+    def test_a_population_with_no_value_checked_stops_the_runs(self) -> None:
+        """A population whose runs show the cap no money value is an error, never a pass with 0 checked."""
+        with self.assertRaisesRegex(AssertionError, 'price_paths: 0 money values checked'):
+            checked_some('price_paths', 0)
+        checked_some('price_paths', 1)
 
 
 class RecorderTests(TestCase):
@@ -100,7 +214,7 @@ class RecordTests(TestCase):
             self.assertEqual(precision_record.digest(record.GOLDEN / name), digest, name)
         self.assertEqual(found['counts']['market'], market_record.counts(record.read_market()))
         self.assertEqual(found['counts']['households']['plans'] + found['counts']['older_plans']['plans'], 55)
-        self.assertEqual(record.STAGE, moves.STAGES[-1])
+        self.assertEqual(moves.previous('S3'), record.STAGE)
 
     def test_the_s1c_base_plans_with_the_s2_movement_are_the_record(self) -> None:
         """All 55 base plans, every number and every value, by hex; stage S1c moves none of them."""
@@ -166,11 +280,13 @@ class MarketTests(TestCase):
         self.assertEqual(SEEN['paths'], 312)
 
     def test_the_engine_is_the_record(self) -> None:
-        """The engine as it is gives every base plan and the whole market part by hex."""
+        """The engine at stage S2 (the plain state classes put back) gives every base plan and the whole market part by hex."""
         for population in moves.RECORDED:
             for name in moves.names(population):
                 with self.subTest(population=population, plan=name):
-                    self.assertEqual(differences(record.read(population, name), moves.computed(population, name))[:12], [])
+                    found = engine_runs()['plans'][(population, name)]
+                    self.assertEqual(differences(record.read(population, name), found)[:12], [])
+                    self.assertEqual(record.read(population, name), found)
                     SEEN['engine_plans'] += 1
         self.assertEqual(market_record.measured(record.STAGE), record.read_market())
 
