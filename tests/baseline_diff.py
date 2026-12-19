@@ -14,6 +14,7 @@ from argparse import ArgumentParser
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from functools import cache
 from hashlib import sha256
 from operator import eq
 from pathlib import Path
@@ -210,10 +211,16 @@ def field_key(case: str, field: str) -> str:
     """
     if case == TEXAS or '!' in field:
         return field
-    for registered in ledger_fields.load():
-        if registered.name == field and registered.v170_column:
-            return f'{registered.sheet}!{registered.v170_column}'
-    raise ValueError(f'{field!r} is not a ledger field of v1.7.0 (contracts/ledger_fields.json).')
+    names = field_names()
+    if field not in names:
+        raise ValueError(f'{field!r} is not a ledger field of v1.7.0 (contracts/ledger_fields.json).')
+    return names[field]
+
+
+@cache
+def field_names() -> dict[str, str]:
+    """Map each v1.7.0 ledger field's name to its ``Sheet!Column``, reading the registry once per process."""
+    return {field.name: f'{field.sheet}!{field.v170_column}' for field in ledger_fields.load() if field.v170_column}
 
 
 def _in_scope(case: str, texas: bool | None) -> bool:
@@ -328,12 +335,20 @@ def unlisted(stored: Snapshot, fresh: Snapshot, files: Mapping[str, Mapping[str,
     happen: ``state_problems``, which sees all twelve cases, does.
     """
     chosen = load_expected() if files is None else files
+    problems: list[str] = []
+    listed: dict[Key, Value | None] = {}
     # A chain of units keeps the last file's value: files are read so that each follows its earlier unit.
-    listed = {(entry['case'], entry['path'], year, field_key(entry['case'], entry['field'])): new
-              for name in _order(chosen) for entry in chosen[name].get('moves', ())
-              for year, new in zip(entry['years'], entry['new'])}
-    return [f'{move.key} moved ({move.old!r} -> {move.new!r}) but no file lists it with that new value.'
-            for move in moves(stored, fresh) if move.key not in listed or not _same(listed[move.key], move.new)]
+    for name in _order(chosen):
+        for entry in chosen[name].get('moves', ()):
+            try:
+                field = field_key(entry['case'], entry['field'])
+            except ValueError as error:
+                problems.append(f'{name}: {error}')
+                continue
+            for year, new in zip(entry['years'], entry['new']):
+                listed[(entry['case'], entry['path'], year, field)] = new
+    return problems + [f'{move.key} moved ({move.old!r} -> {move.new!r}) but no file lists it with that new value.'
+                       for move in moves(stored, fresh) if move.key not in listed or not _same(listed[move.key], move.new)]
 
 
 def state_problems(captured: Snapshot, files: Mapping[str, Mapping[str, object]] | None = None) -> list[str]:

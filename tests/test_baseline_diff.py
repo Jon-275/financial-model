@@ -360,6 +360,20 @@ class StateComparisonTests(TestCase):
         named['x-1.json']['moves'][0]['field'] = 'cash_flow.no_such_field'
         problems = diff.state_problems(self.captured, named)
         self.assertIn("x-1.json: 'cash_flow.no_such_field' is not a ledger field of v1.7.0", problems[0])
+        stored = {'tx-single': baseline.read(next(case for case in baseline.CASES if case.name == 'tx-single'))}
+        reported = diff.unlisted(stored, {'tx-single': self.captured['tx-single']}, named)
+        self.assertIn("x-1.json: 'cash_flow.no_such_field' is not a ledger field of v1.7.0", reported[0])
+
+    def test_the_registry_is_read_once_per_comparison(self) -> None:
+        """Naming fields does not read the ledger registry again for every entry."""
+        named = deepcopy(self.files)
+        named['x-1.json']['moves'][0]['field'] = 'cash_flow.age'
+        real = diff.ledger_fields.load
+        with patch.object(diff.ledger_fields, 'load', side_effect=real) as load:
+            diff.field_names.cache_clear()
+            for _ in range(3):
+                self.assertEqual(diff.state_problems(self.captured, named), [])
+        self.assertEqual(load.call_count, 1)
 
     def test_the_expected_moves_files_name_their_annual_fields(self) -> None:
         """Every state entry on a year row names a registered field, never a hand-written column."""
