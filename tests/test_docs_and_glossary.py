@@ -1,6 +1,7 @@
 """Automated checks for documentation links, glossary acronym coverage and prose hygiene."""
 
 import ast
+import json
 from pathlib import Path
 import re
 import unittest
@@ -227,6 +228,102 @@ class TestFactsTestCounts(unittest.TestCase):
         _, mac_calc = _facts_test_counts('test_engine_facts_mac')
         self.assertIn(f'test_engine_facts_export its {NUMBER_WORDS[export_calc]} facts parity tests', note)
         self.assertIn(f'test_engine_facts_mac skips its {NUMBER_WORDS[mac_calc]} Calc tests', note)
+
+
+RECORD = ROOT / 'docs/decisions/engine-architecture.md'
+
+
+def _rule_21_section() -> str:
+    """Return the text of the record's rule 21 header section, up to the next heading."""
+    text = RECORD.read_text(encoding='utf-8')
+    match = re.search(r'^### Rule 21 headers\n(.*?)(?=^#{2,3} )', text, re.M | re.S)
+    assert match is not None, 'the record has no "Rule 21 headers" section'
+    return match.group(1)
+
+
+def _defines(dotted: str) -> bool:
+    """Say whether a ``package.module:qualname`` name is a function or method of a file under tools/.
+
+    The qualname is a top-level function, or a class and a method of it joined by a dot.
+    """
+    module, _, qualname = dotted.partition(':')
+    path = ROOT / 'tools' / (module.replace('.', '/') + '.py')
+    if not path.exists() or not qualname:
+        return False
+    body: list[ast.stmt] = ast.parse(path.read_text(encoding='utf-8')).body
+    *owners, name = qualname.split('.')
+    for owner in owners:
+        found = [node for node in body if isinstance(node, ast.ClassDef) and node.name == owner]
+        if not found:
+            return False
+        body = found[0].body
+    return any(isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name for node in body)
+
+
+class TestPortRule21Record(unittest.TestCase):
+    """The record's port rule 21 names the header fields, and its example resolves."""
+
+    def test_the_rule_row_names_the_fields_and_points_to_the_section(self) -> None:
+        text = RECORD.read_text(encoding='utf-8')
+        row = re.search(r'^\| 21 \| .*$', text, re.M)
+        assert row is not None
+        for part in ('`Rule:`', '`Source:`', '`Python:`', '(#rule-21-headers)',
+                     'Raw-text scan for the comment line; review for the fields'):
+            self.assertIn(part, row.group(0))
+
+    def test_the_section_names_the_four_source_kinds(self) -> None:
+        section = _rule_21_section()
+        for kind in ('`law:<id>`', '`table:<id>`', '`record:<anchor>`', '`doc:<path>#<anchor>`'):
+            self.assertIn(kind, section)
+
+    def test_the_example_header_has_every_field_and_resolves(self) -> None:
+        block = re.search(r'```vba\n(.*?)```', _rule_21_section(), re.S)
+        assert block is not None, 'the section has no vba example'
+        header = [line[2:] for line in block.group(1).splitlines() if line.startswith("' ")]
+        fields = {key: value.strip() for key, _, value in (line.partition(':') for line in header)
+                  if key in ('Rule', 'Source', 'Python')}
+        self.assertEqual(set(fields), {'Rule', 'Source', 'Python'})
+        self.assertNotIn(header[0].partition(':')[0], fields, 'the first line says what the procedure does')
+        law_ids = {item['id'] for item in json.loads(
+            (ROOT / 'tests/reference/law.json').read_text(encoding='utf-8'))['fixtures']}
+        anchors = _anchors_in_markdown(RECORD)
+        for item in (part.strip() for part in fields['Source'].split(',')):
+            kind, _, name = item.partition(':')
+            self.assertIn(kind, ('law', 'record'), f'{item}: the example cites only kinds that resolve today')
+            self.assertIn(name, law_ids if kind == 'law' else anchors, item)
+        self.assertTrue(_defines(fields['Python']), fields['Python'])
+        procedure = re.search(r'^Public (?:Sub|Function) (\w+)', block.group(1), re.M)
+        assert procedure is not None
+        module = procedure.group(1).split('_')[0]
+        source = (ROOT / 'tools/vba/engine' / f'{module}.bas').read_text(encoding='ascii')
+        self.assertIn(procedure.group(0), source, 'the example is a real engine procedure')
+
+    def test_a_python_name_resolves_to_a_function_or_a_method(self) -> None:
+        section = _rule_21_section()
+        method = re.search(r'`(risk_engine\.[\w.]+:\w+\.\w+)`', section)
+        assert method is not None, 'the section gives a method as an example of module:qualname'
+        self.assertIn('as `module:qualname`', section)
+        self.assertTrue(_defines(method.group(1)), method.group(1))
+        self.assertTrue(_defines('risk_engine.facts:plan_facts'))
+        for missing in ('risk_engine.tax:TaxTables.for_years', 'risk_engine.tax:TaxTable.for_year',
+                        'risk_engine.taxes:TaxTables.for_year', 'risk_engine.tax:'):
+            self.assertFalse(_defines(missing), missing)
+
+    def test_the_section_names_every_open_gap(self) -> None:
+        section = ' '.join(_rule_21_section().split())
+        self.assertIn('not a comment-only line with text. A bare `\'` line, code with a comment after it and a '
+                      'blank line each count as no header. It does not read the fields yet.', section)
+        for gap in ("The lint's list of rules left to review does not name rule 21, although its fields are "
+                    'reviewed.',
+                    'No `table:` id exists until plan unit L-2b adds the `Tax_Tables` source blocks',
+                    'No step register exists until D-2a, so no test checks that a `Python:` line names a step',
+                    'name the Python counterpart in free text, not as `module:qualname`.'):
+            self.assertIn(gap, section)
+        record = ' '.join(RECORD.read_text(encoding='utf-8').split())
+        self.assertIn('The header fields of rule 21 are also left to review, and the list does not name them '
+                      '(see [rule 21 headers](#rule-21-headers)).', record)
+        guide = ' '.join((ROOT / 'tests/README.md').read_text(encoding='utf-8').split())
+        self.assertIn('**Not in that list: the header fields of rule 21.**', guide)
 
 
 if __name__ == '__main__':
