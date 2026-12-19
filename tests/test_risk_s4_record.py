@@ -177,7 +177,7 @@ class MarketTests(TestCase):
         """The engine of stage S4 gives every base plan and the whole market part by hex.
 
         Since OR-1 that engine is the one in this checkout with the v1.7.0 Oregon amounts put back
-        (``precision_moves.ENGINE['S4c']``); ``test_risk_or1_record`` holds the engine as it is.
+        (``precision_moves.ENGINE['S4c']``); ``test_risk_or2_record`` holds the engine as it is.
         """
         for population in moves.RECORDED:
             for name in moves.names(population):
