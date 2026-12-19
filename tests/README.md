@@ -92,9 +92,21 @@ The check verifies the state and filing dropdowns in all three slots and traces 
 `tests/workbook_budget.json` holds two sets of ceilings. `tracked` limits the released workbook
 in the repository. `build` limits a workbook built from the current source, which CI measures
 through `RISK_FRESH_WORKBOOK`; that test is skipped when the variable is not set. Both start at
-the v1.7.0 values, except the worksheet XML ceiling for a build: the CI build stores 80 more
-bytes of worksheet XML than the released file (153,736,317 against 153,736,237) with every
-formula figure equal, so that ceiling is 153,740,000.
+the v1.7.0 values. The CI build stores 80 more bytes of worksheet XML than a Mac build of the
+same source (153,736,317 against 153,736,237 at v1.7.0) with every formula figure equal.
+
+Three build ceilings are higher than the released file's, because the Oregon units change the
+formulas a build writes and the released file is not rebuilt until the release:
+
+| Unit | Worksheet XML | Formula cells | Formula characters | What grew |
+| --- | ---: | ---: | ---: | --- |
+| OR-1 (merge `9d14e8ee`) | +46,519 | +4 | +41,844 | The indexing guard: each indexed amount adds the state's guard before rounding, and Tax_Tables gains the guard row. Funding_Calc +20,818 bytes, Trial_Funding_Calc +20,824, Tax_Tables +4,386, Targeting_Calc +491. |
+| OR-2 (merge `743af017`) | +761,544 | +2,290 | +469,747 | Chart band rounding: nine band-rounding amounts per year row (1,125 cells in Funding_Calc and in Trial_Funding_Calc, 9 in Targeting_Calc), 10 cells that read them in each of those sheets, and the switch row on Tax_Tables. Funding_Calc +372,347 bytes, Trial_Funding_Calc +374,567, Targeting_Calc +13,950, Tax_Tables +680. |
+
+A Mac build then measures 154,544,300 bytes of worksheet XML, 1,650,688 formula cells and
+48,046,755 formula characters; the CI build measured 154,544,380 bytes. The build ceilings are
+154,550,000 bytes (5,620 above the CI build), 1,650,688 formula cells and 48,046,755 formula
+characters (both exact). The tracked ceilings stay at the v1.7.0 values.
 
 The figures are file size, worksheet XML, formula cells, the longest formula, formulas over 500
 characters, total formula characters, array and data-table formulas, formulas that call a
