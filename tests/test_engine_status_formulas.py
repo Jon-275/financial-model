@@ -139,7 +139,7 @@ class ExactNumbers(CalcTestCase):
         values = [value + 0.0 for value in values]
         saved = self.recalculated(written)
         after = self.numbers(saved, len(values))
-        short = [float(f'{value:.15g}') == value and bits(value) != bits(-0.0) for value in values]
+        short = [float(f'{value:.15g}') == value for value in values]
         moved = [bits(one) != bits(other) for one, other in zip(values, after, strict=True)]
         kept_short = sum(fits and not changed for fits, changed in zip(short, moved))
         print(f'\nLibreOffice save: {sum(short)} of {len(values)} numbers need at most 15 digits and {kept_short} '
